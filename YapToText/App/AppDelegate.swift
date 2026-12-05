@@ -1866,12 +1866,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          waveformTint: waveformTint())
     }
 
-    /// The waveform visualizer color. The value is fixed grey. At standby the icon
-    /// stays a template and adapts to the menu bar. The grey marks a live session only.
+    /// The waveform visualizer color: the stored visualizer color, else the stored
+    /// accent. Nil keeps the template look. Load pins both values to grey.
     private func waveformTint() -> NSColor? {
         guard state.settings.menuBarIconStyle == .waveform else { return nil }
+        // At standby the icon is a template and adapts to the bar. A tint marks a
+        // live session only.
         guard state.controller.isRecording || state.controller.isBusy else { return nil }
-        return NSColor(white: 0.62, alpha: 1)
+        if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return NSColor(c) }
+        if let accent = state.settings.customAccent { return NSColor(accent) }
+        return nil
     }
 
     // MARK: Menu bar blink

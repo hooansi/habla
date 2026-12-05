@@ -38,7 +38,7 @@ struct PreviewChrome: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-            .fill(Color.black.opacity(0.82))
+            .fill(Color.primary.opacity(0.08))
             .overlay {
                 if let tint, tintStrength > 0.01 {
                     RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)

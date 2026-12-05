@@ -30,20 +30,11 @@ enum Metrics {
     static let pageWidth: CGFloat = 680
 }
 
-/// The brand gradient. The theme is fixed monochrome, so the gradient runs from the
-/// accent to mid grey. No user control changes it.
 extension LinearGradient {
     static let yapAccent = LinearGradient(colors: [.accentColor, Color(white: 0.55)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing)
     static let yapAccentWide = LinearGradient(colors: [.accentColor, Color(white: 0.55), Color(white: 0.82)],
                                               startPoint: .leading, endPoint: .trailing)
-}
-
-/// The fixed theme. The pop-up background is near-black. The wave is mid grey and
-/// steps to white. No setting changes these values.
-enum YapTheme {
-    static let panel = Color(white: 0.06)
-    static let wave = Color(white: 0.62)
 }
 
 /// The app window's frosted backdrop: the behind-window blur plus a whisper of darkening so
@@ -567,23 +558,55 @@ extension AppSettings {
         guard let hex = accentColorHex else { return nil }
         return Color(hexString: hex)
     }
-    /// The pop-up wave color. The value is fixed grey. No setting changes it.
-    var waveTint: Color? { YapTheme.wave }
-    /// The wave never cycles the spectrum. The theme is fixed.
-    var waveIsRGB: Bool { false }
-    /// The wave treatment for the dictation pop-up. All values are fixed.
+    /// The pop-up wave color. A nil value follows the app accent.
+    var waveTint: Color? {
+        switch waveColorStyle {
+        case .accent: return customAccent
+        case .rgb:    return nil
+        case .custom: return waveColorHex.flatMap { Color(hexString: $0) }
+        }
+    }
+    /// True when the wave cycles the spectrum.
+    var waveIsRGB: Bool { waveColorStyle == .rgb }
+    /// The wave treatment for the dictation pop-up.
     var waveStyle: WaveStyle {
-        WaveStyle(tint: YapTheme.wave, rainbow: false, strength: 1)
+        WaveStyle(tint: waveTint, rainbow: waveIsRGB, strength: waveStrength,
+                  rgbSpeed: waveRGBSpeed, rgbSpread: waveRGBSpread)
     }
-    /// The wave treatment for the Quick Edit card. The card uses the same fixed grey
-    /// as the dictation pop-up.
+    /// The wave and glass treatment for the Quick Edit card.
     var quickEditWaveStyle: WaveStyle {
-        WaveStyle(tint: YapTheme.wave, rainbow: false, strength: 1)
+        let tint: Color?
+        switch quickEditWaveColorStyle {
+        case .accent: tint = customAccent
+        case .rgb: tint = nil
+        case .custom: tint = quickEditWaveColorHex.flatMap { Color(hexString: $0) }
+        }
+        return WaveStyle(tint: tint, rainbow: quickEditWaveColorStyle == .rgb, strength: quickEditWaveStrength,
+                         rgbSpeed: quickEditWaveRGBSpeed, rgbSpread: quickEditWaveRGBSpread)
     }
-    /// The Quick Edit card background. The value is fixed near-black.
-    var quickEditTint: Color? { YapTheme.panel }
-    /// The dictation pop-up background. The value is fixed near-black.
-    var panelTint: Color? { YapTheme.panel }
+    var quickEditTint: Color? {
+        guard quickEditTintStrength > 0.01 else { return nil }
+        switch quickEditTintStyle {
+        case .off: return nil
+        case .accent: return customAccent ?? .accentColor
+        case .custom: return quickEditTintHex.flatMap { Color(hexString: $0) }
+        case .rainbow:
+            let hue = (Date().timeIntervalSinceReferenceDate * quickEditRGBSpeed / 12).truncatingRemainder(dividingBy: 1)
+            return Color(hue: hue < 0 ? hue + 1 : hue, saturation: 0.85, brightness: 1)
+        }
+    }
+    var panelTint: Color? {
+        guard panelTintStrength > 0.01 else { return nil }
+        switch panelTintStyle {
+        case .off: return nil
+        case .accent: return customAccent ?? .accentColor
+        case .custom: return panelTintHex.flatMap { Color(hexString: $0) }
+        case .rainbow:
+            // The live panel runs its own hue cycle. This value feeds previews only.
+            let hue = (Date().timeIntervalSinceReferenceDate * panelRGBSpeed / 12).truncatingRemainder(dividingBy: 1)
+            return Color(hue: hue < 0 ? hue + 1 : hue, saturation: 0.85, brightness: 1)
+        }
+    }
 }
 
 /// Debug-only "older macOS" look preview: launching with YAP_LEGACY_LOOK=1 forces every
