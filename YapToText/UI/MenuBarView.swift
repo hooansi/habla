@@ -42,8 +42,8 @@ struct MenuBarView: View {
             // and the thing they clicked to open it always look like the same app.
             Group {
                 switch state.settings.menuBarIconStyle {
-                case .capybara:
-                    Image("CapyGlyph")
+                case .habla:
+                    Image("HablaGlyph")
                         .renderingMode(.template).resizable().scaledToFit()
                 case .microphone:
                     Image(systemName: "mic.fill").font(.system(size: 20, weight: .medium))

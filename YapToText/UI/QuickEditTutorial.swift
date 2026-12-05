@@ -368,7 +368,7 @@ struct WhatsNewView: View {
     private var featuresPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                AnimatedCapy(size: 44)
+                AnimatedMark(size: 44)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Welcome to version \(Changelog.currentVersion)").font(.title2.weight(.bold))
                     Text("Here's what's new since your last update.").font(.callout).foregroundStyle(.secondary)

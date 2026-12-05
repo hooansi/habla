@@ -86,9 +86,9 @@ real number, "insert smiley face" types the emoji.
 
 ![The whole app, right in your menu bar](Marketing/posters/07-menubar.jpg)
 
-Click the capybara to start a dictation, switch mode or microphone, transcribe a file,
-regenerate your last dictation as any mode, or insert it again. His speech bubble turns
-red while recording, spins while transcribing, and flashes green when your text lands.
+Click the Habla icon to start a dictation, switch mode or microphone, transcribe a file,
+regenerate your last dictation as any mode, or insert it again. The icon turns
+red while recording, shows a spinner while transcribing, and flashes green when your text lands.
 
 ![AI pipelines, tuned your way](Marketing/posters/08-ai-pipelines.jpg)
 

@@ -22,12 +22,12 @@ struct YapToTextApp: App {
     }
 }
 
-/// Renders the menu bar mark as a fixed-size NSImage. The capybara body is drawn in the menu bar's
-/// own color; only the speech bubble reflects the live dictation stage:
-///  - idle: the normal (adaptive) speech bubble
-///  - recording: the bubble turns red and blinks (a recording light)
-///  - processing (transcribing / AI cleanup): the bubble vanishes and a small loader spins by his head
-///  - inserting: a green bubble; error: orange
+/// Renders the menu bar mark as a fixed-size NSImage. The Habla dot-waveform mark is drawn in
+/// the menu bar's own color; its tint reflects the live dictation stage:
+///  - idle: the normal (adaptive) mark
+///  - recording: the mark turns red and breathes (a recording light)
+///  - processing (transcribing / AI cleanup): a small loader spins at the mark's top-right
+///  - inserting: a green mark; error: orange
 /// Idle is a TEMPLATE image so it adapts to a light/dark menu bar; active stages are colored. All
 /// motion is driven by low-rate timers on the controller (menuPulse / menuSpin) so the icon costs
 /// almost nothing - a display-linked animation would re-set the status image every frame and peg CPU.
@@ -38,17 +38,17 @@ enum MenuBarIcon {
     // CONTENT box to fill this frame. The box is wider than tall to match the content's aspect,
     // which is still a normal menu-bar footprint.
     // INTEGRAL canvas only: a fractional image size (27.1x20.9) made AppKit place the whole
-    // bitmap between pixels, resampling every edge - that read as a permanently blurry capy.
+    // bitmap between pixels, resampling every edge - that read as a permanently blurry mark.
     private static let box = NSSize(width: 27, height: 23)
-    // Where the visible content sits inside the square art canvas (fractions, top-down):
-    // x 0.033-0.969, y 0.135-0.861 - measured from the 512 art.
-    private static let contentW = 0.9355, contentH = 0.7266
-    private static let contentCX = 0.5010, contentCY = 0.4980
-    // Speech-bubble geometry measured from the 512x512 art (fractions), so the processing spinner
-    // lands EXACTLY on the bubble.
-    private static let bubbleFX = 0.8165   // centroid x, fraction from the left
-    private static let bubbleFY = 0.2541   // centroid y, fraction from the top
-    private static let bubbleFR = 0.1328   // radius, fraction of the width
+    // Where the visible content sits inside the square art canvas (fractions, top-down),
+    // measured from the simplified 1024 glyph art: x 0.144-0.856, y 0.162-0.874.
+    private static let contentW = 0.7119, contentH = 0.7119
+    private static let contentCX = 0.5, contentCY = 0.5183
+    // Spinner placement inside a small badge rect (fractions of that rect), kept from the
+    // original art so the symbol, dot, and microphone styles keep their corner spinner.
+    private static let spinnerFX = 0.8165   // centroid x, fraction from the left
+    private static let spinnerFY = 0.2541   // centroid y, fraction from the top
+    private static let spinnerFR = 0.1328   // radius, fraction of the width
 
     /// Diagnostics kill switch (debug builds, toggled via the yap.debug.freezeMenuIcon
     /// notification): when true the label always returns ONE cached static image, so the status
@@ -58,25 +58,18 @@ enum MenuBarIcon {
     nonisolated(unsafe) static var frozenForDiagnostics = false
     nonisolated(unsafe) private static var frozenImage: NSImage?
 
-    // Eye geometry (fractions of the square art, top-down) - same measurements AnimatedCapy uses,
-    // so the menu-bar blink matches the in-app capy's.
-    private static let eyeFX = 0.414, eyeFY = 0.398, eyeFR = 0.032
-    // Speech-bubble dots (same fractions AnimatedCapy bounces in the app).
-    private static let dotFX: [Double] = [0.750, 0.818, 0.887]
-    private static let dotFY = 0.252, dotFR = 0.019
-
-    static func image(phase: DictationController.Phase, pulse: Double, spin: Double, lid: Double = 0,
-                      clock: Double = 0, style: MenuBarIconStyle = .capybara, colored: Bool = true,
+    static func image(phase: DictationController.Phase, pulse: Double, spin: Double,
+                      style: MenuBarIconStyle = .habla, colored: Bool = true,
                       levels: [Float] = [], waveformTint: NSColor? = nil) -> NSImage {
         if frozenForDiagnostics {
             if let frozenImage { return frozenImage }
-            let still = render(phase: .idle, pulse: 0, spin: 0, lid: 0, clock: 0)
+            let still = renderMark(phase: .idle, pulse: 0, spin: 0, colored: colored)
             frozenImage = still
             return still
         }
         switch style {
-        case .capybara:
-            return render(phase: phase, pulse: pulse, spin: spin, lid: lid, clock: clock, colored: colored)
+        case .habla:
+            return renderMark(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .microphone:
             return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:
@@ -97,7 +90,7 @@ enum MenuBarIcon {
         let size = NSSize(width: 20, height: 18)
         let processing: Bool
         switch phase { case .transcribing, .transforming: processing = true; default: processing = false }
-        let tint: NSColor? = colored ? bubbleTint(phase, pulse: pulse) : nil
+        let tint: NSColor? = colored ? stateTint(phase, pulse: pulse) : nil
         let symbolName = phase == .recording ? filled : outline
         let image = NSImage(size: size, flipped: false) { rect in
             let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
@@ -131,7 +124,7 @@ enum MenuBarIcon {
         let size = NSSize(width: 16, height: 18)
         let processing: Bool
         switch phase { case .transcribing, .transforming: processing = true; default: processing = false }
-        let tint: NSColor? = colored ? bubbleTint(phase, pulse: pulse) : nil
+        let tint: NSColor? = colored ? stateTint(phase, pulse: pulse) : nil
         let image = NSImage(size: size, flipped: false) { rect in
             let base: CGFloat = phase == .recording ? 7 + 2 * CGFloat(pulse) : 7
             let dot = NSRect(x: rect.midX - base / 2, y: rect.midY - base / 2, width: base, height: base)
@@ -154,7 +147,7 @@ enum MenuBarIcon {
         let size = NSSize(width: 20, height: 18)
         let processing: Bool
         switch phase { case .transcribing, .transforming: processing = true; default: processing = false }
-        let tint: NSColor? = colored ? bubbleTint(phase, pulse: pulse) : nil
+        let tint: NSColor? = colored ? stateTint(phase, pulse: pulse) : nil
         let symbolName = phase == .recording ? "mic.fill" : "mic"
         let image = NSImage(size: size, flipped: false) { rect in
             let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
@@ -227,78 +220,49 @@ enum MenuBarIcon {
         return image
     }
 
-    private static func render(phase: DictationController.Phase, pulse: Double, spin: Double, lid: Double, clock: Double, colored: Bool = true) -> NSImage {
+    /// The Habla dot-waveform mark: one template glyph tinted by dictation state. Idle is the
+    /// adaptive template; recording breathes red, insert is green, error is orange, and
+    /// processing adds a small spinner at the mark's top-right corner.
+    private static func renderMark(phase: DictationController.Phase, pulse: Double, spin: Double, colored: Bool = true) -> NSImage {
         let processing: Bool
         switch phase { case .transcribing, .transforming: processing = true; default: processing = false }
         // colored=false (the "no color changes" setting): every state renders as the adaptive
-        // monochrome template - the bubble never tints, matching the idle look.
-        let tint = colored ? bubbleTint(phase, pulse: pulse) : nil   // nil = adaptive template
+        // monochrome template, matching the idle look.
+        let tint = colored ? stateTint(phase, pulse: pulse) : nil   // nil = adaptive template
         let image = NSImage(size: box, flipped: false) { rect in
             let dst = fitted(rect)   // where the square art is drawn
-            drawLayer("CapyBody", in: dst, color: .labelColor)
-            // Blink: the eye is a transparent hole in the art; the eyelid is a body-colored
-            // ellipse that squashes shut over it (lid 0 = open, 1 = shut).
-            if lid > 0.01 {
-                let rx = eyeFR * dst.width, ry = rx * lid
-                let ex = dst.minX + eyeFX * dst.width
-                let ey = dst.minY + (1 - eyeFY) * dst.height
-                NSColor.labelColor.setFill()
-                NSBezierPath(ovalIn: NSRect(x: ex - rx, y: ey - ry, width: 2 * rx, height: 2 * ry)).fill()
-            }
+            drawLayer("HablaGlyph", in: dst, color: tint ?? .labelColor)
             if processing {
-                drawSpinner(in: dst, spin: spin)   // bubble becomes a spinner, right where it sat
-            } else {
-                let bubbleColor = tint ?? .labelColor
-                drawLayer("CapyBubble", in: dst, color: bubbleColor)
-                // While recording, the bubble's dots bounce like the in-app typing indicator:
-                // cover the static dot holes with the bubble color, then punch new holes at the
-                // bounced positions (destinationOut cuts real transparency).
-                if phase == .recording {
-                    let r = dotFR * dst.width
-                    bubbleColor.setFill()
-                    for fx in dotFX {
-                        let cx = dst.minX + fx * dst.width
-                        let cy = dst.minY + (1 - dotFY) * dst.height
-                        NSBezierPath(ovalIn: NSRect(x: cx - r * 1.3, y: cy - r * 1.3, width: r * 2.6, height: r * 2.6)).fill()
-                    }
-                    NSGraphicsContext.current?.compositingOperation = .destinationOut
-                    NSColor.black.setFill()
-                    for (i, fx) in dotFX.enumerated() {
-                        let bounce = max(0, sin(clock * 3.2 - Double(i) * 0.55)) * r * 1.7
-                        let cx = dst.minX + fx * dst.width
-                        let cy = dst.minY + (1 - dotFY) * dst.height + bounce
-                        NSBezierPath(ovalIn: NSRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)).fill()
-                    }
-                    NSGraphicsContext.current?.compositingOperation = .sourceOver
-                }
+                // Small spinner just outside the mark's top-right corner.
+                drawSpinner(center: NSPoint(x: dst.minX + dst.width * 0.90, y: dst.minY + dst.height * 0.90),
+                            outerRadius: 3.0, spin: spin)
             }
             return true
         }
-        image.isTemplate = (phase == .idle) || (!colored && !processing)
+        image.isTemplate = (tint == nil && !processing)
         image.accessibilityDescription = "YapToText"
         return image
     }
 
-    /// The square art canvas positioned so its CONTENT box fills `rect` - one shared frame so the
-    /// layers and the spinner all use the same coordinate mapping. The canvas extends past `rect`
-    /// on all sides; only transparent margin gets cropped.
+    /// The square art canvas positioned so its CONTENT box fills `rect`. The canvas extends
+    /// past `rect` on all sides; only transparent margin gets cropped.
     private static func fitted(_ rect: NSRect) -> NSRect {
         // Art size is pinned to a 21pt reference, NOT the canvas height: the canvas is taller
-        // (23pt) purely as headroom so the raised mark can't crop against its own image edge.
+        // (23pt) purely as headroom so the mark can't crop against its own image edge.
         let side = min(rect.width / contentW, 21.0 / contentH)
         // Content center in bottom-up canvas coordinates is (contentCX, 1 - contentCY).
         // Snap to the retina pixel grid (0.5pt) - fractional offsets resample every edge and
         // made the whole mark blurry.
         func snap(_ v: CGFloat) -> CGFloat { (v * 2).rounded() / 2 }
-        // Optical balance: the art is bottom-heavy (the capy body), so it sits centered with
-        // a 1pt UPWARD bias - centered still read low against the bottom-heavy art.
+        // The mark is symmetric left-to-right, so there is no optical bias; the
+        // measured content center does the vertical placement.
         return NSRect(x: snap(rect.midX - side * contentCX),
-                      y: snap(rect.midY - side * (1 - contentCY) + 1.0),
+                      y: snap(rect.midY - side * (1 - contentCY)),
                       width: snap(side), height: snap(side))
     }
 
     /// Draw a glyph layer into `dst`, tinted `color`. The tint is baked in an ISOLATED image so its
-    /// fill can't recolor other layers already on the canvas (that made the whole capy go red).
+    /// fill can't recolor other layers already on the canvas.
     private static func drawLayer(_ name: String, in dst: NSRect, color: NSColor) {
         guard let glyph = NSImage(named: name) else { return }
         let tinted = NSImage(size: glyph.size, flipped: false) { r in
@@ -311,14 +275,19 @@ enum MenuBarIcon {
         tinted.draw(in: dst, from: .zero, operation: .sourceOver, fraction: 1)
     }
 
-    /// An activity spinner centered exactly on the speech bubble: eight clock-position spokes,
-    /// each fading behind the one leading the rotation (not a cohesive arc). Drawn in the
-    /// label color of the menu bar it sits in, so it is white over a dark bar and black
-    /// over a light one - it used to be hard-coded white and vanished on light wallpapers.
+    /// An activity spinner inside a badge rect: eight clock-position spokes, each fading
+    /// behind the one leading the rotation (not a cohesive arc). Drawn in the label color of
+    /// the menu bar it sits in, so it is white over a dark bar and black over a light one -
+    /// it used to be hard-coded white and vanished on light wallpapers.
     private static func drawSpinner(in dst: NSRect, spin: Double) {
-        let cx = dst.minX + bubbleFX * dst.width
-        let cy = dst.minY + (1 - bubbleFY) * dst.height   // art measured top-down; canvas is bottom-up
-        let rOuter = bubbleFR * dst.width
+        drawSpinner(center: NSPoint(x: dst.minX + spinnerFX * dst.width,
+                                    y: dst.minY + (1 - spinnerFY) * dst.height),
+                    outerRadius: spinnerFR * dst.width, spin: spin)
+    }
+
+    private static func drawSpinner(center: NSPoint, outerRadius: CGFloat, spin: Double) {
+        let cx = center.x, cy = center.y
+        let rOuter = outerRadius
         let rInner = rOuter * 0.42
         let count = 8
         var head = spin.truncatingRemainder(dividingBy: 1.0)
@@ -344,7 +313,7 @@ enum MenuBarIcon {
         }
     }
 
-    private static func bubbleTint(_ phase: DictationController.Phase, pulse: Double) -> NSColor? {
+    private static func stateTint(_ phase: DictationController.Phase, pulse: Double) -> NSColor? {
         switch phase {
         case .idle: return nil
         case .recording:

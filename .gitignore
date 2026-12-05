@@ -10,6 +10,7 @@ xcuserdata/
 
 Marketing/*
 !Marketing/posters/
+!Marketing/icon/
 Scripts/*
 !Scripts/release-homebrew.sh
 DESIGN.md

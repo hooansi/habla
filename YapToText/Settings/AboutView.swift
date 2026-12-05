@@ -236,8 +236,8 @@ struct AboutView: View {
     }
 }
 
-/// The About hero: the capybara mark alive (its signature typing-dots + blink) over a soft accent
-/// glow - no enclosing disc, just the mark itself.
+/// The About hero: the Habla dot-waveform mark alive (a soft emphasis wave travels across
+/// its dots) over a soft accent glow - no enclosing disc, just the mark itself.
 private struct AboutHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
@@ -252,7 +252,7 @@ private struct AboutHero: View {
                     .fill(Color.accentColor.opacity(0.14 + 0.10 * glow))
                     .frame(width: 116, height: 116)
                     .blur(radius: 28)
-                AnimatedCapy(size: 84, tint: .accentColor)
+                AnimatedMark(size: 84, tint: .accentColor)
             }
             .frame(width: 104, height: 104)
         }

@@ -124,7 +124,7 @@ private struct RatingPromptView: View {
     private var ask: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                AnimatedCapy(size: 48)
+                AnimatedMark(size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Enjoying YapToText?").font(.title3.weight(.bold))
                     Text("You've dictated over \(RatingPrompt.wordsNeeded.formatted()) words with it.")
@@ -158,7 +158,7 @@ private struct RatingPromptView: View {
                         .opacity(burst ? 0 : 1)
                         .animation(.easeOut(duration: 0.9).delay(0.05 * Double(i % 3)), value: burst)
                 }
-                AnimatedCapy(size: 64)
+                AnimatedMark(size: 64)
                     .scaleEffect(burst ? 1 : 0.6)
                     .animation(.spring(response: 0.45, dampingFraction: 0.55), value: burst)
             }
