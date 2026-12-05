@@ -174,6 +174,7 @@ This list covers each path in `git status`. No other file has a change.
 | M | `YapToText/UI/WaveformView.swift` | The default ribbons use white and grey. A grey tint steps brightness only. | Give the wave one grey scale. Do not add color to a grey tint. | All waveform views that use the default style. The success and failure ring keeps green and red as a status signal. |
 | M | `YapToText/UI/WelcomeView.swift` | The appearance step is now Pop-up layout. The aurora uses white and grey. | Name the step for the controls that remain. | Onboarding only. |
 | M | `YapToTextTests/AccentContrastTests.swift` | The test now writes bright stored colors and checks the fixed result. A reload must hold `#0F0F0F` and `#9E9E9E`. | Keep the fixed theme under test. | Test target only. No effect on the app. |
+| M | `YapToText.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
 
 Files with the old name string that have no change, with reason:
 
@@ -185,6 +186,6 @@ Files with the old name string that have no change, with reason:
   links. A link opens only after a click. It is not a network call of the app
   and not an identifier of this build.
 - `YapToText.xcodeproj/project.pbxproj` keeps the upstream team ID and test
-  bundle ID. `build.sh` overrides the app bundle ID and re-signs the product.
-  The product has none of those values. Edit the project file only if you
-  start to build without `build.sh`.
+  bundle ID. The Debug app bundle ID is `com.whoansi.habla.debug` in the
+  project. The Release app bundle ID stays `com.whoansi.habla`. `build.sh`
+  passes the Release ID on the command line and re-signs the product.
