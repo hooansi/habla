@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The dedicated "Quick Edit" page: everything about editing text by voice - the key
-/// and whether it is on, spoken corrections after a dictation, where the pop-up appears
-/// and its own colors, the model that applies the edits, and how the flow works.
+/// and whether it is on, spoken corrections after a dictation, where the pop-up appears,
+/// the model that applies the edits, and how the flow works.
 struct QuickEditPage: View {
     @Environment(AppState.self) private var state
 
@@ -102,90 +102,10 @@ struct QuickEditPage: View {
                     }
                 }
 
-                CardSection("Pop-up colors") {
-                    // The real card, cycling listening -> applying -> done, in its own colors.
+                CardSection("Pop-up") {
+                    // The real card, cycling listening -> applying -> done. The theme is
+                    // fixed black with a grey wave. No color control exists.
                     QuickEditPopupPreview(settings: settings)
-                    Picker("Card background color", selection: $settings.quickEditTintStyle) {
-                        ForEach(PanelTintStyle.allCases) { Text($0.label).tag($0) }
-                    }
-                    if settings.quickEditTintStyle != .off {
-                        SubOptions {
-                            if settings.quickEditTintStyle == .custom {
-                                HStack {
-                                    Text("Color").font(.caption).foregroundStyle(.secondary)
-                                    Spacer()
-                                    ForEach(GeneralSettingsView.accentPresets, id: \.hex) { preset in
-                                        Button { settings.quickEditTintHex = preset.hex } label: {
-                                            Circle().fill(preset.color).frame(width: 16, height: 16)
-                                                .overlay(Circle().strokeBorder(.primary.opacity(
-                                                    settings.quickEditTintHex == preset.hex ? 0.6 : 0), lineWidth: 1.5))
-                                        }
-                                        .buttonStyle(.plain).help(preset.name).accessibilityLabel(Text(verbatim: preset.name))
-                                    }
-                                    ColorPicker("Card color", selection: quickEditTintBinding, supportsOpacity: false)
-                                        .labelsHidden().controlSize(.small).help("Pick any color")
-                                }
-                            }
-                            HStack {
-                                Text("Strength").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $settings.quickEditTintStrength, in: 0.05...1).accessibilityLabel("Tint strength")
-                            }
-                            if settings.quickEditTintStyle == .rainbow {
-                                HStack {
-                                    Text("RGB speed").font(.caption).foregroundStyle(.secondary)
-                                    Slider(value: $settings.quickEditRGBSpeed, in: 0.2...3).accessibilityLabel("Tint RGB speed")
-                                }
-                            }
-                        }
-                    }
-                    Picker("Card waveform color", selection: $settings.quickEditWaveColorStyle) {
-                        ForEach(WaveColorStyle.allCases) { Text($0.label).tag($0) }
-                    }
-                    SubOptions {
-                        if settings.quickEditWaveColorStyle == .custom {
-                            HStack {
-                                Text("Color").font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                ForEach(GeneralSettingsView.accentPresets, id: \.hex) { preset in
-                                    Button { settings.quickEditWaveColorHex = preset.hex } label: {
-                                        Circle().fill(preset.color).frame(width: 16, height: 16)
-                                            .overlay(Circle().strokeBorder(.primary.opacity(
-                                                settings.quickEditWaveColorHex == preset.hex ? 0.6 : 0), lineWidth: 1.5))
-                                    }
-                                    .buttonStyle(.plain).help(preset.name).accessibilityLabel(Text(verbatim: preset.name))
-                                }
-                                ColorPicker("Wave color", selection: quickEditWaveColorBinding, supportsOpacity: false)
-                                    .labelsHidden().controlSize(.small).help("Pick any color")
-                            }
-                        }
-                        HStack {
-                            Text("Strength").font(.caption).foregroundStyle(.secondary)
-                            Slider(value: $settings.quickEditWaveStrength, in: 0.15...1).accessibilityLabel("Wave strength")
-                        }
-                        if settings.quickEditWaveColorStyle == .rgb {
-                            HStack {
-                                Text("RGB speed").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $settings.quickEditWaveRGBSpeed, in: 0.2...3).accessibilityLabel("Wave RGB speed")
-                            }
-                            HStack {
-                                Text("RGB spread").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $settings.quickEditWaveRGBSpread, in: 0...0.33).accessibilityLabel("Wave RGB spread")
-                            }
-                        }
-                        Caption("These colors belong to the Quick Edit card alone, so it never looks like a dictation. Purple out of the box.")
-                        Button("Match the dictation pop-up") {
-                            settings.quickEditTintStyle = settings.panelTintStyle
-                            settings.quickEditTintHex = settings.panelTintHex
-                            settings.quickEditTintStrength = settings.panelTintStrength
-                            settings.quickEditRGBSpeed = settings.panelRGBSpeed
-                            settings.quickEditWaveColorStyle = settings.waveColorStyle
-                            settings.quickEditWaveColorHex = settings.waveColorHex
-                            settings.quickEditWaveStrength = settings.waveStrength
-                            settings.quickEditWaveRGBSpeed = settings.waveRGBSpeed
-                            settings.quickEditWaveRGBSpread = settings.waveRGBSpread
-                        }
-                        .buttonStyle(.solidSecondary).controlSize(.small)
-                    }
                 }
 
                 CardSection("Intelligence") {
@@ -218,19 +138,5 @@ struct QuickEditPage: View {
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Quick Edit")
-    }
-
-    private var quickEditTintBinding: Binding<Color> {
-        Binding(
-            get: { state.settings.quickEditTintHex.flatMap { Color(hexString: $0) } ?? .purple },
-            set: { state.settings.quickEditTintHex = $0.hexString }
-        )
-    }
-
-    private var quickEditWaveColorBinding: Binding<Color> {
-        Binding(
-            get: { state.settings.quickEditWaveColorHex.flatMap { Color(hexString: $0) } ?? state.settings.customAccent ?? .accentColor },
-            set: { state.settings.quickEditWaveColorHex = $0.hexString }
-        )
     }
 }

@@ -400,9 +400,11 @@ struct QuickEditPopupView: View {
                 // The settings-page preview uses a flat fill: a system material inside a
                 // scrolled page leaves ghost copies of neighboring controls behind it.
                 if previewData != nil {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.08))
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.82))
                 } else {
                     RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial)
+                    // Fixed theme: the card base is black in light mode and dark mode.
+                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.55))
                 }
                 if let tint = glassTint {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -410,6 +412,9 @@ struct QuickEditPopupView: View {
                 }
             }
         }
+        // Fixed theme: the card is black, so the content uses the dark scheme and
+        // text stays white in light mode and dark mode.
+        .environment(\.colorScheme, .dark)
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.06)],
                                          startPoint: .top, endPoint: .bottom), lineWidth: 0.8))

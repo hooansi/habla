@@ -30,13 +30,20 @@ enum Metrics {
     static let pageWidth: CGFloat = 680
 }
 
-/// The brand gradient - used for icon tints, accents, and highlights so nothing sits as a
-/// single solid color.
+/// The brand gradient. The theme is fixed monochrome, so the gradient runs from the
+/// accent to mid grey. No user control changes it.
 extension LinearGradient {
-    static let yapAccent = LinearGradient(colors: [.accentColor, .cyan],
+    static let yapAccent = LinearGradient(colors: [.accentColor, Color(white: 0.55)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let yapAccentWide = LinearGradient(colors: [.accentColor, .cyan, .mint],
+    static let yapAccentWide = LinearGradient(colors: [.accentColor, Color(white: 0.55), Color(white: 0.82)],
                                               startPoint: .leading, endPoint: .trailing)
+}
+
+/// The fixed theme. The pop-up background is near-black. The wave is mid grey and
+/// steps to white. No setting changes these values.
+enum YapTheme {
+    static let panel = Color(white: 0.06)
+    static let wave = Color(white: 0.62)
 }
 
 /// The app window's frosted backdrop: the behind-window blur plus a whisper of darkening so
@@ -509,11 +516,11 @@ extension Color {
     static let yapRecord = Color(red: 0.80, green: 0.31, blue: 0.33)
 }
 
-// MARK: Custom accent (user-chosen colors)
+// MARK: Stored color values
 
 extension Color {
-    /// Parse "#RRGGBB" / "RRGGBB" into a Color. Invalid strings return nil so a corrupted
-    /// setting falls back to the system accent instead of rendering black.
+    /// Parse "#RRGGBB" / "RRGGBB" into a Color. An invalid string returns nil.
+    /// The caller uses a safe fallback value.
     init?(hexString: String) {
         var hex = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
         if hex.hasPrefix("#") { hex.removeFirst() }
@@ -523,7 +530,7 @@ extension Color {
                   blue: Double(value & 0xFF) / 255)
     }
 
-    /// "#RRGGBB" for persisting a picked color. sRGB-converted so system dynamic colors resolve.
+    /// "#RRGGBB" for storage. The conversion uses sRGB. System colors resolve first.
     var hexString: String {
         let ns = NSColor(self).usingColorSpace(.sRGB) ?? .controlAccentColor
         return String(format: "#%02X%02X%02X",
@@ -554,63 +561,29 @@ extension Color {
 }
 
 extension AppSettings {
-    /// The user's accent, or nil to follow the system. Applied via .tint at every root.
+    /// The stored accent from an old file. The fixed theme does not use it. The value
+    /// stays in storage so old files load without loss.
     var customAccent: Color? {
         guard let hex = accentColorHex else { return nil }
         return Color(hexString: hex)
     }
-    /// The pop-up waveform's accent. nil means "follow the app accent", which is exactly
-    /// what the ribbons' stock colours already do - so nil needs no special handling.
-    var waveTint: Color? {
-        switch waveColorStyle {
-        case .accent: return customAccent
-        case .rgb:    return nil                      // the wave cycles; handled in the view
-        case .custom: return waveColorHex.flatMap { Color(hexString: $0) }
-        }
-    }
-    /// True when the WAVE itself should cycle the spectrum.
-    var waveIsRGB: Bool { waveColorStyle == .rgb }
-    /// The wave's full colour treatment, ready to hand to a WaveformView.
+    /// The pop-up wave color. The value is fixed grey. No setting changes it.
+    var waveTint: Color? { YapTheme.wave }
+    /// The wave never cycles the spectrum. The theme is fixed.
+    var waveIsRGB: Bool { false }
+    /// The wave treatment for the dictation pop-up. All values are fixed.
     var waveStyle: WaveStyle {
-        WaveStyle(tint: waveTint, rainbow: waveIsRGB, strength: waveStrength,
-                  rgbSpeed: waveRGBSpeed, rgbSpread: waveRGBSpread)
+        WaveStyle(tint: YapTheme.wave, rainbow: false, strength: 1)
     }
-    /// The Quick Edit card's wave and glass, resolved the same way as the dictation pop-up's
-    /// but from its own settings.
+    /// The wave treatment for the Quick Edit card. The card uses the same fixed grey
+    /// as the dictation pop-up.
     var quickEditWaveStyle: WaveStyle {
-        let tint: Color?
-        switch quickEditWaveColorStyle {
-        case .accent: tint = customAccent
-        case .rgb: tint = nil
-        case .custom: tint = quickEditWaveColorHex.flatMap { Color(hexString: $0) }
-        }
-        return WaveStyle(tint: tint, rainbow: quickEditWaveColorStyle == .rgb, strength: quickEditWaveStrength,
-                         rgbSpeed: quickEditWaveRGBSpeed, rgbSpread: quickEditWaveRGBSpread)
+        WaveStyle(tint: YapTheme.wave, rainbow: false, strength: 1)
     }
-    var quickEditTint: Color? {
-        guard quickEditTintStrength > 0.01 else { return nil }
-        switch quickEditTintStyle {
-        case .off: return nil
-        case .accent: return customAccent ?? .accentColor
-        case .custom: return quickEditTintHex.flatMap { Color(hexString: $0) }
-        case .rainbow:
-            let hue = (Date().timeIntervalSinceReferenceDate * quickEditRGBSpeed / 12).truncatingRemainder(dividingBy: 1)
-            return Color(hue: hue < 0 ? hue + 1 : hue, saturation: 0.85, brightness: 1)
-        }
-    }
-    var panelTint: Color? {
-        guard panelTintStrength > 0.01 else { return nil }
-        switch panelTintStyle {
-        case .off: return nil
-        case .accent: return customAccent ?? .accentColor
-        case .custom: return panelTintHex.flatMap { Color(hexString: $0) }
-        case .rainbow:
-            // The live panel animates its own glass hue (RecordingPanel's discrete-render
-            // RGB timer); this static resolution only feeds previews.
-            let hue = (Date().timeIntervalSinceReferenceDate * panelRGBSpeed / 12).truncatingRemainder(dividingBy: 1)
-            return Color(hue: hue < 0 ? hue + 1 : hue, saturation: 0.85, brightness: 1)
-        }
-    }
+    /// The Quick Edit card background. The value is fixed near-black.
+    var quickEditTint: Color? { YapTheme.panel }
+    /// The dictation pop-up background. The value is fixed near-black.
+    var panelTint: Color? { YapTheme.panel }
 }
 
 /// Debug-only "older macOS" look preview: launching with YAP_LEGACY_LOOK=1 forces every
