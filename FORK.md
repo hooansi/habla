@@ -2,8 +2,9 @@
 
 This file records the changes of this fork and the run procedure.
 Read this file before you change identity, signing, or model data.
-Run every end-to-end test in the Tart VM: read the E2E section of this
-file first. Do not launch a test build on the host desktop.
+Run every hands-on session in the Tart VM: dogfooding, QA, and E2E
+tests. Read the Tart VM section of this file first. Do not launch a
+test build on the host desktop.
 
 ## Identity
 
@@ -122,10 +123,14 @@ Known failures on the untouched upstream base (13, do not chase them here):
 `LLMGauntletTests` needs the bundled Phi model of a Release build;
 `AutoContextBenchTests` (2) and `CommandStoreTests` (1) fail upstream too.
 
-## End-to-end test in the Tart VM
+## Hands-on runs in the Tart VM
 
-Use the VM for every end-to-end (E2E) run: launch the app, drive its
-surfaces, and take screenshots. Do not run a test build on the host desktop.
+Use the VM for every session that runs the app by hand. The rule covers
+dogfooding (daily use of a test build), QA and exploratory test sessions,
+manual verification of a change, acceptance checks, bug reproduction,
+regression hunts, UI and screenshot review, and end-to-end (E2E) tests.
+Unit tests need no VM: run them with `xcodebuild test` on the host.
+Do not run a test build on the host desktop for any hands-on purpose.
 The host has the installed app in daily use. A test build on the host can
 quit that app, share its settings, and fight its hotkeys.
 
