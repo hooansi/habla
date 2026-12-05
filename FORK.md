@@ -2,6 +2,8 @@
 
 This file records the changes of this fork and the run procedure.
 Read this file before you change identity, signing, or model data.
+Run every end-to-end test in the Tart VM: read the E2E section of this
+file first. Do not launch a test build on the host desktop.
 
 ## Identity
 
@@ -119,6 +121,75 @@ xcodebuild test -project YapToText.xcodeproj -scheme YapToText -configuration De
 Known failures on the untouched upstream base (13, do not chase them here):
 `LLMGauntletTests` needs the bundled Phi model of a Release build;
 `AutoContextBenchTests` (2) and `CommandStoreTests` (1) fail upstream too.
+
+## End-to-end test in the Tart VM
+
+Use the VM for every end-to-end (E2E) run: launch the app, drive its
+surfaces, and take screenshots. Do not run a test build on the host desktop.
+The host has the installed app in daily use. A test build on the host can
+quit that app, share its settings, and fight its hotkeys.
+
+Facts:
+
+- Tool: Tart 2.42.0. The app is at `/Applications/tart.app`. The CLI link is
+  `/opt/homebrew/bin/tart`. The Homebrew tap no longer ships Tart. Get new
+  versions from the `cirruslabs/tart` GitHub releases (`tart.tar.gz`).
+- VM: `habla-debug`, from `ghcr.io/cirruslabs/macos-tahoe-xcode:latest`.
+  The VM disk is at `~/.tart/vms/habla-debug` (140 GB). The guest runs
+  macOS 26 with the same Xcode as the host.
+- Guest user: `admin`, password `admin`. Use SSH. `tart exec` does not work
+  on this image (exit 125, no agent). Do not debug that path again.
+- The Debug app has its own package, `com.whoansi.habla.debug`. It has its
+  own container, settings, and TCC grants. It never touches host state.
+  Give real dictation tests to the host only after a user request: VM audio
+  input is not proven.
+
+Procedure:
+
+1. Start the VM with the repo and the staged models as shared folders:
+
+   ```sh
+   tart run --dir=habla:/Users/whoansi/Development/habla --dir=models:"/Users/whoansi/Library/Application Support/YapToText-bundled-models" habla-debug
+   ```
+
+   Use the graphics form. The `--no-graphics` form gave no IP on first use.
+   The Tart window may stay open during the run.
+2. Get the guest IP: `tart ip habla-debug`. Wait until ping answers. Early
+   SSH attempts can fail while the route settles.
+3. Connect with password-only SSH (key offers break the login):
+
+   ```sh
+   sshpass -p admin ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -o IdentitiesOnly=yes admin@<ip>
+   ```
+
+4. In the guest: clone the branch from the shared `.git`, put the models in
+   place, and build Debug:
+
+   ```sh
+   git clone "/Volumes/My Shared Files/habla/.git" ~/habla-src
+   cd ~/habla-src && git checkout <branch>
+   mkdir -p ~/Library/Application\ Support/YapToText-bundled-models
+   cp "/Volumes/My Shared Files/models/"* ~/Library/Application\ Support/YapToText-bundled-models/
+   xcodebuild build -project YapToText.xcodeproj -scheme YapToText -configuration Debug -derivedDataPath ~/build
+   ```
+
+   Check the product: `defaults read ~/build/Build/Products/Debug/YapToText.app/Contents/Info CFBundleIdentifier` must print `com.whoansi.habla.debug`.
+5. Launch the Debug app, then drive it with the `yap.debug.*` hooks
+   (`stagepanel`, `qestage`, `welcome`, `goto`). These hooks exist in Debug
+   builds only. Post each notification with a small Swift helper through
+   `DistributedNotificationCenter` with `deliverImmediately: true`;
+   `notifyutil` does not reach that center. First post
+   `yap.debug.marketing on`: it suspends settings writes for the session.
+6. Take screenshots inside the guest with `screencapture -x -l <window-id>`.
+   Pull each file to the host with `scp`. Quit the Debug app at the end
+   (`tell application id "com.whoansi.habla.debug" to quit`).
+7. Stop the VM from the host: `tart stop habla-debug`. Leave the VM disk in
+   place for the next run.
+
+Review screenshots live on the `review-images-fixed-theme` branch under
+`review-images/fixed-theme/`. The repo is private: embed each file in a PR
+comment with its `blob/<branch>/<path>?raw=true` URL. A raw
+`raw.githubusercontent.com` URL does not render for logged-in readers.
 
 ## Phase 4 note: muffle mode (not built)
 
