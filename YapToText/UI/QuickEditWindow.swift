@@ -410,6 +410,9 @@ struct QuickEditPopupView: View {
                 }
             }
         }
+        // The pinned tint is near-black. Force the dark scheme so text stays
+        // white in light mode and dark mode.
+        .environment(\.colorScheme, .dark)
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.06)],
                                          startPoint: .top, endPoint: .bottom), lineWidth: 0.8))

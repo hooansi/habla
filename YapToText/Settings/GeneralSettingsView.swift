@@ -158,36 +158,6 @@ struct GeneralSettingsView: View {
 
             LanguageCard()
 
-            CardSection("Appearance") {
-                HStack {
-                    Text("App accent color")
-                    Spacer()
-                    ForEach(GeneralSettingsView.accentPresets, id: \.hex) { preset in
-                        Button {
-                            settings.accentColorHex = preset.hex
-                        } label: {
-                            Circle().fill(preset.color).frame(width: 16, height: 16)
-                                .overlay(Circle().strokeBorder(.primary.opacity(
-                                    settings.accentColorHex == preset.hex ? 0.6 : 0), lineWidth: 1.5))
-                        }
-                        .buttonStyle(.plain).help(preset.name).accessibilityLabel(Text(verbatim: preset.name))
-                    }
-                    ColorPicker("Custom accent color", selection: accentBinding, supportsOpacity: false)
-                        .labelsHidden().controlSize(.small).help("Pick any color")
-                }
-                SubOptions {
-                    Caption("Text, icons, buttons, and controls always use the static app colors. This color does not change them.")
-                    Caption(settings.accentColorHex == nil
-                            ? "Surfaces set to Match accent use your system accent color."
-                            : "Surfaces set to Match accent use this color. Set a surface to Match accent on the Dictation or Quick Edit page.")
-                    if settings.accentColorHex != nil {
-                        Button("Use the system accent") { settings.accentColorHex = nil }
-                            .buttonStyle(.solidSecondary).controlSize(.small)
-                    }
-                    LinkCaption("The pop-up's layout, position, and colors are on the [Dictation page](yap://dictation).")
-                }
-            }
-
             CardSection("System") {
                 Toggle("Launch YapToText at login", isOn: $settings.launchAtLogin)
                     .toggleStyle(.switch).controlSize(.small)
@@ -203,24 +173,6 @@ struct GeneralSettingsView: View {
                     Caption(settings.menuBarColoredStatus
                             ? "The icon tints with the dictation state: red while recording, green on insert."
                             : "The icon stays monochrome in every state and adapts to the menu bar.")
-                    if settings.menuBarIconStyle == .waveform, settings.menuBarColoredStatus {
-                        HStack {
-                            Text("Visualizer color")
-                            Spacer()
-                            if settings.visualizerColorHex != nil {
-                                Button("Match accent") {
-                                    settings.visualizerColorHex = nil
-                                    AppDelegate.shared?.refreshStatusIcon()
-                                }
-                                    .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-                            }
-                            ColorPicker("Custom visualizer color", selection: visualizerColorBinding, supportsOpacity: false)
-                                .labelsHidden().controlSize(.small)
-                        }
-                        Caption(settings.visualizerColorHex == nil
-                                ? "The live bars use your accent color. Pick any color to override it."
-                                : "The live bars use this color.")
-                    }
                 }
                 HStack(spacing: 12) {
                     permissionPill(granted: state.permissions.microphoneGranted, on: String(localized: "Microphone"), off: String(localized: "Microphone needed"))
@@ -234,39 +186,6 @@ struct GeneralSettingsView: View {
         .navigationTitle("Preferences")
         .onAppear { state.permissions.refresh() }
     }
-
-    // MARK: Appearance helpers
-
-    static let accentPresets: [(name: String, hex: String, color: Color)] = [
-        (String(localized: "Blue"), "#0A84FF", Color(hexString: "#0A84FF") ?? .blue),
-        (String(localized: "Purple"), "#BF5AF2", Color(hexString: "#BF5AF2") ?? .purple),
-        (String(localized: "Pink"), "#FF375F", Color(hexString: "#FF375F") ?? .pink),
-        (String(localized: "Orange"), "#FF9F0A", Color(hexString: "#FF9F0A") ?? .orange),
-        (String(localized: "Green"), "#30D158", Color(hexString: "#30D158") ?? .green),
-        (String(localized: "Teal"), "#64D2FF", Color(hexString: "#64D2FF") ?? .teal),
-    ]
-
-    private var accentBinding: Binding<Color> {
-        Binding(
-            get: { state.settings.customAccent ?? .accentColor },
-            set: { state.settings.accentColorHex = $0.hexString }
-        )
-    }
-
-
-    private var visualizerColorBinding: Binding<Color> {
-        Binding(
-            get: {
-                if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return c }
-                return state.settings.customAccent ?? .accentColor
-            },
-            set: {
-                state.settings.visualizerColorHex = $0.hexString
-                AppDelegate.shared?.refreshStatusIcon()
-            }
-        )
-    }
-
 
     private func soundPicker(_ label: String, _ selection: Binding<String>) -> some View {
         Picker(label, selection: Binding(

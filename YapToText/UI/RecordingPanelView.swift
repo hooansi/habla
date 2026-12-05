@@ -25,6 +25,9 @@ struct RecordingPanelView: View {
 
     var body: some View {
         card
+            // The pinned tint is near-black. Force the dark scheme so text stays
+            // white in light mode and dark mode.
+            .environment(\.colorScheme, .dark)
             .contentShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .windowDragArea()
             // Fill the fixed-size window and pin the card to its anchored edge, so as the card

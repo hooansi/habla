@@ -1866,13 +1866,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          waveformTint: waveformTint())
     }
 
-    /// The waveform visualizer's color: the dedicated visualizer color if the user picked one,
-    /// otherwise their custom accent. nil = classic monochrome.
+    /// The waveform visualizer color: the stored visualizer color, else the stored
+    /// accent. Nil keeps the template look. Load pins both values to grey.
     private func waveformTint() -> NSColor? {
         guard state.settings.menuBarIconStyle == .waveform else { return nil }
-        // AT STANDBY the icon is a TEMPLATE like every other menu bar item - monochrome,
-        // adapting to the bar. The accent color only lights it while a session is live,
-        // so color means "listening/working", not "always blue".
+        // At standby the icon is a template and adapts to the bar. A tint marks a
+        // live session only.
         guard state.controller.isRecording || state.controller.isBusy else { return nil }
         if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return NSColor(c) }
         if let accent = state.settings.customAccent { return NSColor(accent) }

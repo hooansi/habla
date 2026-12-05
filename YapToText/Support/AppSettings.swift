@@ -490,26 +490,18 @@ final class AppSettings {
     var showMenuBarIcon: Bool { didSet { save() } }
     var menuBarIconStyle: MenuBarIconStyle { didSet { save() } }
     var menuBarColoredStatus: Bool { didSet { save() } }   // off = all icon styles stay monochrome
-    // Appearance: user-chosen colors. nil = follow the system accent.
+    // Stored color values. The fixed theme uses none of these values for the
+    // pop-up surfaces. The fields stay in storage so old files load cleanly.
     var accentColorHex: String? { didSet { save() } }
     var panelTintHex: String? { didSet { save() } }
-    /// The pop-up WAVEFORM's own accent. nil = follow the app accent. Independent of the
-    /// pop-up's glass tint, so the wave can sing in a different colour than its background.
     var waveColorHex: String? { didSet { save() } }
     var waveColorStyle: WaveColorStyle { didSet { save() } }
-    /// Vividness of the wave's ribbons: 0 = washed out pastel, 1 = full saturation.
     var waveStrength: Double { didSet { save() } }
-    /// RGB mode dials - how fast the spectrum cycles, and how far apart the ribbons sit
-    /// in hue (0 = all one colour at once, high = a full rainbow spread across the wave).
     var waveRGBSpeed: Double { didSet { save() } }
     var waveRGBSpread: Double { didSet { save() } }
-    /// How fast the pop-up's GLASS drifts through the spectrum in RGB mode.
     var panelRGBSpeed: Double { didSet { save() } }
-    var panelTintStrength: Double { didSet { save() } }   // 0 = off ... 1 = strong
-    /// Pop-up tint style: on by default, mapped to the accent color; custom and rainbow for fun.
+    var panelTintStrength: Double { didSet { save() } }
     var panelTintStyle: PanelTintStyle { didSet { save() } }
-    /// The Quick Edit card's OWN colors, independent of the dictation pop-up so the two
-    /// read as different things at a glance. Purple out of the box.
     var quickEditTintStyle: PanelTintStyle { didSet { save() } }
     var quickEditTintHex: String? { didSet { save() } }
     var quickEditTintStrength: Double { didSet { save() } }
@@ -775,6 +767,22 @@ final class AppSettings {
         quickEditWaveStrength = loaded?.quickEditWaveStrength ?? 1.0
         quickEditWaveRGBSpeed = loaded?.quickEditWaveRGBSpeed ?? 1.0
         quickEditWaveRGBSpread = loaded?.quickEditWaveRGBSpread ?? 0.12
+        // Fixed monochrome theme. Force the stored color values to the fixed theme on
+        // every load. Old files keep no other color, and no code path reads a stored
+        // color for the pop-up surfaces.
+        panelTintStyle = .custom
+        panelTintHex = "#0F0F0F"
+        panelTintStrength = 1
+        waveColorStyle = .custom
+        waveColorHex = "#9E9E9E"
+        waveStrength = 1
+        quickEditTintStyle = .custom
+        quickEditTintHex = "#0F0F0F"
+        quickEditTintStrength = 1
+        quickEditWaveColorStyle = .custom
+        quickEditWaveColorHex = "#9E9E9E"
+        quickEditWaveStrength = 1
+        visualizerColorHex = "#9E9E9E"
         let sStart = loaded?.soundStart ?? "Purr"
         let sStop = loaded?.soundStop ?? "Bottle"
         let sError = loaded?.soundError ?? "Blow"
@@ -1034,13 +1042,13 @@ final class AppSettings {
             stagedLook = snapshot()
             AppSettings.writesSuspended = true
             var s = snapshot()
-            s.accentColorHex = "#0A84FF"
-            s.panelTintStyle = .accent; s.panelTintHex = nil; s.panelTintStrength = 0.35
-            s.waveColorStyle = .accent; s.waveColorHex = nil; s.waveStrength = 1
+            s.accentColorHex = "#111111"
+            s.panelTintStyle = .custom; s.panelTintHex = "#0F0F0F"; s.panelTintStrength = 1
+            s.waveColorStyle = .custom; s.waveColorHex = "#9E9E9E"; s.waveStrength = 1
             s.panelStyle = .expanded; s.panelPosition = .bottomCenter; s.panelSnapsBack = true
             s.panelDraggedX = nil; s.panelDraggedY = nil
-            s.quickEditTintStyle = .custom; s.quickEditTintHex = "#BF5AF2"; s.quickEditTintStrength = 0.35
-            s.quickEditWaveColorStyle = .custom; s.quickEditWaveColorHex = "#BF5AF2"; s.quickEditWaveStrength = 1
+            s.quickEditTintStyle = .custom; s.quickEditTintHex = "#0F0F0F"; s.quickEditTintStrength = 1
+            s.quickEditWaveColorStyle = .custom; s.quickEditWaveColorHex = "#9E9E9E"; s.quickEditWaveStrength = 1
             s.quickEditPosition = .bottomCenter; s.quickEditSnapsBack = true
             s.quickEditDraggedX = nil; s.quickEditDraggedY = nil
             s.showRecordingPanel = true; s.hasCompletedOnboarding = true
