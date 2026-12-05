@@ -1042,13 +1042,13 @@ final class AppSettings {
             stagedLook = snapshot()
             AppSettings.writesSuspended = true
             var s = snapshot()
-            s.accentColorHex = "#0A84FF"
-            s.panelTintStyle = .accent; s.panelTintHex = nil; s.panelTintStrength = 0.35
-            s.waveColorStyle = .accent; s.waveColorHex = nil; s.waveStrength = 1
+            s.accentColorHex = "#111111"
+            s.panelTintStyle = .custom; s.panelTintHex = "#0F0F0F"; s.panelTintStrength = 1
+            s.waveColorStyle = .custom; s.waveColorHex = "#9E9E9E"; s.waveStrength = 1
             s.panelStyle = .expanded; s.panelPosition = .bottomCenter; s.panelSnapsBack = true
             s.panelDraggedX = nil; s.panelDraggedY = nil
-            s.quickEditTintStyle = .custom; s.quickEditTintHex = "#BF5AF2"; s.quickEditTintStrength = 0.35
-            s.quickEditWaveColorStyle = .custom; s.quickEditWaveColorHex = "#BF5AF2"; s.quickEditWaveStrength = 1
+            s.quickEditTintStyle = .custom; s.quickEditTintHex = "#0F0F0F"; s.quickEditTintStrength = 1
+            s.quickEditWaveColorStyle = .custom; s.quickEditWaveColorHex = "#9E9E9E"; s.quickEditWaveStrength = 1
             s.quickEditPosition = .bottomCenter; s.quickEditSnapsBack = true
             s.quickEditDraggedX = nil; s.quickEditDraggedY = nil
             s.showRecordingPanel = true; s.hasCompletedOnboarding = true
