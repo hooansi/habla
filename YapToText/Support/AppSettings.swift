@@ -552,7 +552,7 @@ final class AppSettings {
 
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private static let defaultsKey = "com.whoansi.yaptotext.settings"
+    @ObservationIgnored private static let defaultsKey = "com.whoansi.habla.settings"
 
     struct Snapshot: Codable {
         var localeIdentifier: String
@@ -884,7 +884,7 @@ final class AppSettings {
     /// the login item (a system registration the toggle must keep matching).
     func restoreDefaults() {
         let previous = snapshot()
-        let suite = "com.whoansi.yaptotext.restore-scratch"
+        let suite = "com.whoansi.habla.restore-scratch"
         let scratch = UserDefaults(suiteName: suite) ?? .standard
         scratch.removePersistentDomain(forName: suite)
         var fresh = AppSettings(defaults: scratch).snapshot()

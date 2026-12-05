@@ -5,7 +5,7 @@ Read this file before you change identity, signing, or model data.
 
 ## Identity
 
-- Bundle ID: `com.whoansi.yaptotext`
+- Bundle ID: `com.whoansi.habla`
 - Signing certificate: Apple Development: juan.goncalves@hey.com
 - Team ID of the certificate: `WNKA29C7J3`
 - The project file keeps the upstream team ID. Do not trust the project file.
@@ -42,7 +42,7 @@ codesign -dv build/Build/Products/Release/YapToText.app
 defaults read "$PWD/build/Build/Products/Release/YapToText.app/Contents/Info" CFBundleIdentifier
 ```
 
-Expect `Identifier=com.whoansi.yaptotext` and the Apple Development authority.
+Expect `Identifier=com.whoansi.habla` and the Apple Development authority.
 `spctl` rejects the app. That result is normal for a development certificate.
 The app is not notarized. Use the app only on this Mac.
 
@@ -151,8 +151,8 @@ This list covers each path in `git status`. No other file has a change.
 | A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
 | A | `FORK.md` | This file. | Record identity, procedure, and decisions in one place. | Documentation only. |
 | M | `YapToText/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
-| M | `YapToText/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.yaptotext.settings`. The restore scratch suite is `com.whoansi.yaptotext.restore-scratch`. | Do not store audio by default. Do not use the upstream settings key. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. |
-| M | `YapToText/Support/PresetPorter.swift` | The settings key is `com.whoansi.yaptotext.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
+| M | `YapToText/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.habla.settings`. The restore scratch suite is `com.whoansi.habla.restore-scratch`. | Do not store audio by default. Do not use the upstream settings key. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. |
+| M | `YapToText/Support/PresetPorter.swift` | The settings key is `com.whoansi.habla.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
 | D | `YapToText/Support/TipJarService.swift` | File deleted. It held the StoreKit product IDs and the purchase code. | The products belong to the upstream App Store account. They cannot work under the bundle ID of this fork. | No payment code in the build. No effect on dictation, models, or history. |
 | M | `YapToText/Settings/SupportSettingsView.swift` | The StoreKit view is replaced by a small links-only view. It has no product list, no purchase action, and no restore action. | Show support links. Do not show a dead payment UI. | Support window only. |
 | M | `YapToText/Support/SupportWindow.swift` | Window title is now Support YapToText. The header comment matches the new view. | The old title named a donation flow that does not exist here. | Support window title and comments only. |

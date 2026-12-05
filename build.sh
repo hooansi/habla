@@ -32,7 +32,7 @@ xcodebuild \
   -configuration Release \
   -derivedDataPath build \
   build \
-  PRODUCT_BUNDLE_IDENTIFIER=com.whoansi.yaptotext \
+  PRODUCT_BUNDLE_IDENTIFIER=com.whoansi.habla \
   CODE_SIGN_IDENTITY="-"
 
 # Re-sign the whole bundle with the stable certificate. Keep the entitlements
