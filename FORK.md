@@ -1,0 +1,176 @@
+# Fork notes
+
+This file records the changes of this fork and the run procedure.
+Read this file before you change identity, signing, or model data.
+
+## Identity
+
+- Bundle ID: `com.whoansi.yaptotext`
+- Signing certificate: Apple Development: juan.goncalves@hey.com
+- Team ID of the certificate: `WNKA29C7J3`
+- The project file keeps the upstream team ID. Do not trust the project file.
+  `build.sh` sets the bundle ID at build time and re-signs the product.
+- Do not run the upstream build and this fork at the same time.
+  The app exits when a second instance starts.
+
+## Build
+
+Run one command:
+
+```sh
+./build.sh
+```
+
+Product: `build/Build/Products/Release/YapToText.app`
+
+`build.sh` does these steps:
+
+1. Build the Release configuration with `xcodebuild`.
+   Release has optimization on, assertions off, and no DEBUG code paths.
+   Do not use a Debug build for daily use. The model-bundle phase copies
+   the two staged models (next section) into the app.
+2. Re-sign the whole app with the local Apple Development certificate.
+   Do not remove this step. Xcode builds this project ad-hoc.
+   An ad-hoc signature changes at every build and macOS drops the TCC
+   permissions. The certificate gives a stable designated requirement.
+   That requirement keeps the Microphone and Accessibility grants.
+
+To check the result:
+
+```sh
+codesign -dv build/Build/Products/Release/YapToText.app
+defaults read "$PWD/build/Build/Products/Release/YapToText.app/Contents/Info" CFBundleIdentifier
+```
+
+Expect `Identifier=com.whoansi.yaptotext` and the Apple Development authority.
+`spctl` rejects the app. That result is normal for a development certificate.
+The app is not notarized. Use the app only on this Mac.
+
+## Bundled models
+
+The app ships with two models inside the bundle. Dictation works at the
+first start. No model download is necessary.
+
+Staging folder: `~/Library/Application Support/YapToText-bundled-models/`
+Keep both files in that folder. Each Release build copies them from there.
+
+| File | SHA-256 | Source |
+|---|---|---|
+| `ggml-large-v3-turbo-q5_0.bin` | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` | ggerganov/whisper.cpp at `5359861c739e955e79d9a303bcbc70fb988958b1` |
+| `Phi-3.5-mini-instruct-Q4_K_M.gguf` | `e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5` | bartowski/Phi-3.5-mini-instruct-GGUF at `6d70da17e749a471ccb62ade694486011a75cda3` |
+
+To check a staged file, run `shasum -a 256 <file>` and compare the table.
+A wrong file in the staging folder goes into the bundle without a check.
+The build phase does not verify the hash. Verify by hand after a change.
+
+## Safe defaults of this fork
+
+- Audio saving is off by default (`saveAudio`, fresh installs only).
+  Text history stays on. Retention stays at 30 days.
+- Model downloads use fixed Hugging Face commits, not `resolve/main`.
+  Each catalog entry sets `sha256`. The downloader verifies the hash.
+  Hash source: Hugging Face LFS metadata at the pinned commit.
+  To update a model: change the commit and the hash together.
+  Run `ModelCatalogTests` after the change.
+- The Tip Jar is removed. This fork has no StoreKit product code.
+  The Support view shows links to the upstream project only.
+- The custom hotkey default stays Ctrl+Option+Space.
+  The primary trigger stays Right Command.
+  To use Option+Space: open Settings and record Option+Space as the hotkey.
+
+## First run (manual steps)
+
+Do these steps by hand. Grant each permission only when you decide to.
+
+1. Copy the app to a stable place: `cp -R build/Build/Products/Release/YapToText.app /Applications/`
+2. Start the app from `/Applications/YapToText.app`.
+3. Finish onboarding. Grant Microphone when the app asks.
+4. Grant Accessibility in System Settings > Privacy & Security > Accessibility.
+   Dictation and paste work without it. Accessibility adds selected-text
+   reading and per-app context.
+5. The two recommended models are inside the app. Download no model.
+   The AI Models page shows both as installed. Other models are optional
+   downloads. The app stores downloaded models in its sandbox container.
+6. Test: focus a text field in another app, tap Right Command, speak,
+   tap Right Command again. The text goes to the focused app.
+7. Check History in the app. Each dictation shows text and target app.
+   No audio file exists for new dictations.
+
+## Network check
+
+Use LuLu or Little Snitch in alert mode.
+
+1. Block nothing. Start the app. Expect no connection at all.
+   The bundled models need no download.
+2. Download one optional model. Expect connections to `huggingface.co` and
+   its CDN storage host only.
+3. Deny any other host and report the host name.
+   The app has no telemetry, no updater, and no account server.
+
+## Tests
+
+Tests use the Debug test action (the test target needs testability).
+The app for daily use comes from `./build.sh` and is always Release.
+
+```sh
+xcodebuild test -project YapToText.xcodeproj -scheme YapToText -configuration Debug -derivedDataPath build -only-testing:YapToTextTests/ModelCatalogTests
+```
+
+Known failures on the untouched upstream base (13, do not chase them here):
+`LLMGauntletTests` needs the bundled Phi model of a Release build;
+`AutoContextBenchTests` (2) and `CommandStoreTests` (1) fail upstream too.
+
+## Phase 4 note: muffle mode (not built)
+
+Goal: duck background audio during dictation instead of pause.
+
+Facts from the current code:
+
+- `DictationController` calls `MediaPauser.pauseIfPlaying()` at start and
+  `resumeIfPaused()` at end. The setting is `pauseMediaDuringDictation`.
+- `AudioRecorder.disableOtherAudioDucking` sets the voice-processing ducking
+  level to `.min`. The app disables the system duck on purpose.
+
+Plan for a later change:
+
+1. Add a setting with three values: pause, duck, off. Keep pause as default.
+2. Add the hook in `DictationController` at the same points as the pause calls.
+3. For duck mode, test the system voice-processing duck first.
+   It needs no new permission. Measure the effect on Music and browsers.
+4. True system-wide muffle needs capture of the system output mix and
+   custom processing. That needs a new audio path and new permissions.
+   Do not add it without a design decision and a permission review.
+
+## Change list of this fork
+
+Status key: M = modified file, D = deleted file, A = added file.
+This list covers each path in `git status`. No other file has a change.
+
+| Status | File | What changed | Why | What it affects |
+|---|---|---|---|---|
+| A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
+| A | `FORK.md` | This file. | Record identity, procedure, and decisions in one place. | Documentation only. |
+| M | `YapToText/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
+| M | `YapToText/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.yaptotext.settings`. The restore scratch suite is `com.whoansi.yaptotext.restore-scratch`. | Do not store audio by default. Do not use the upstream settings key. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. |
+| M | `YapToText/Support/PresetPorter.swift` | The settings key is `com.whoansi.yaptotext.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
+| D | `YapToText/Support/TipJarService.swift` | File deleted. It held the StoreKit product IDs and the purchase code. | The products belong to the upstream App Store account. They cannot work under the bundle ID of this fork. | No payment code in the build. No effect on dictation, models, or history. |
+| M | `YapToText/Settings/SupportSettingsView.swift` | The StoreKit view is replaced by a small links-only view. It has no product list, no purchase action, and no restore action. | Show support links. Do not show a dead payment UI. | Support window only. |
+| M | `YapToText/Support/SupportWindow.swift` | Window title is now Support YapToText. The header comment matches the new view. | The old title named a donation flow that does not exist here. | Support window title and comments only. |
+| M | `YapToText/Settings/AboutView.swift` | The support box text says this fork has no in-app tips. The button label is Support. One comment uses the same word. | Remove tip wording that does not apply to this fork. | About view text only. The button still opens the Support window. |
+| M | `YapToText/UI/ContentView.swift` | The sidebar button and help text say Support. The search entry says Support with upstream-link keywords. | Same reason: no tip flow in this fork. | Sidebar labels and settings search only. The button action does not change. |
+| M | `YapToText/UI/MenuBarView.swift` | The heart button help text and accessibility label say Support YapToText. | Same reason: no tip flow in this fork. | Menu bar tooltip and VoiceOver label only. The button action does not change. |
+| M | `YapToTextTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
+
+Files with the old name string that have no change, with reason:
+
+- `YapToText/Audio/AudioRecorder.swift` keeps two dispatch-queue labels with
+  the upstream name. They are internal labels. They are not a bundle ID, not a
+  team ID, and not a permission key. The file is a high-risk transcription
+  file. Do not edit it for a label.
+- `YapToText/Support/SupportLinks.swift` and the About view keep upstream web
+  links. A link opens only after a click. It is not a network call of the app
+  and not an identifier of this build.
+- `YapToText.xcodeproj/project.pbxproj` keeps the upstream team ID and test
+  bundle ID. `build.sh` overrides the app bundle ID and re-signs the product.
+  The product has none of those values. Edit the project file only if you
+  start to build without `build.sh`.

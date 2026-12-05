@@ -552,7 +552,7 @@ final class AppSettings {
 
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private static let defaultsKey = "com.ryleighnewman.YapToText.settings"
+    @ObservationIgnored private static let defaultsKey = "com.whoansi.yaptotext.settings"
 
     struct Snapshot: Codable {
         var localeIdentifier: String
@@ -804,7 +804,7 @@ final class AppSettings {
         saveHistory = loaded?.saveHistory ?? true
         historyRetention = loaded?.historyRetention ?? .last500
         clearHistoryOnQuit = loaded?.clearHistoryOnQuit ?? false
-        saveAudio = loaded?.saveAudio ?? true
+        saveAudio = loaded?.saveAudio ?? false  // fork default: keep text history only; do not store audio files
         recordCancelledDictations = loaded?.recordCancelledDictations ?? true
         autoDeleteDays = loaded?.autoDeleteDays ?? 30
         launchAtLogin = loaded?.launchAtLogin ?? false
@@ -884,7 +884,7 @@ final class AppSettings {
     /// the login item (a system registration the toggle must keep matching).
     func restoreDefaults() {
         let previous = snapshot()
-        let suite = "com.ryleighnewman.YapToText.restore-scratch"
+        let suite = "com.whoansi.yaptotext.restore-scratch"
         let scratch = UserDefaults(suiteName: suite) ?? .standard
         scratch.removePersistentDomain(forName: suite)
         var fresh = AppSettings(defaults: scratch).snapshot()

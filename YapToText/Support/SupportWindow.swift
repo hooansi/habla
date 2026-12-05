@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// Opens Support (tip jar + links) in its own window, mirroring InputConfig's
-/// TipJarWindowController rather than burying it in a settings tab.
+/// Opens the Support view in its own window. This fork has no tip jar.
+/// The view shows links to the upstream project only.
 @MainActor
 final class SupportWindowController {
     static let shared = SupportWindowController()
@@ -19,7 +19,7 @@ final class SupportWindowController {
             .environment(state)
             .background(AppWindowBackground()))
         let win = NSWindow(contentViewController: hosting)
-        win.title = String(localized: "Donate to YapToText")
+        win.title = String(localized: "Support YapToText")
         win.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
         win.titlebarAppearsTransparent = true
         win.isOpaque = false

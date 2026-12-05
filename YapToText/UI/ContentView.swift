@@ -364,8 +364,8 @@ struct ContentView: View {
                   keywords: "export import preset backup share setup", destination: .settings, tab: .advanced),
         SearchHit(title: String(localized: "Per-app modes"), subtitle: String(localized: "Settings > Advanced"), icon: "app.badge",
                   keywords: "per app modes override automatic application", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "Donate"), subtitle: String(localized: "Tip jar window"), icon: "heart",
-                  keywords: "support tip jar donate heart restore purchases subscription", opensSupport: true),
+        SearchHit(title: String(localized: "Support"), subtitle: String(localized: "Upstream project links"), icon: "heart",
+                  keywords: "support upstream github heart", opensSupport: true),
     ]
 
     private var searchResults: [SearchHit] {
@@ -408,12 +408,12 @@ struct ContentView: View {
             Button { SupportWindowController.shared.show(state: state) } label: {
                 HStack(spacing: 3) {
                     Image(systemName: "heart").font(.system(size: 11))
-                    Text("Donate").font(.caption)
+                    Text("Support").font(.caption)
                 }
                 .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Donate to YapToText")
+            .help("Support YapToText")
             Spacer()
         }
         .padding(.horizontal, 10).padding(.vertical, 6)

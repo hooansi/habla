@@ -135,7 +135,7 @@ struct AboutView: View {
 
     private var sourceAndSupport: some View {
         // One fixed height for BOTH boxes, everything centered on the same vertical axis, and the
-        // Donate button pinned to the right edge of its box - so neither box ever looks taller or
+        // Support button pinned to the right edge of its box - so neither box ever looks taller or
         // misaligned because of the button.
         let boxHeight: CGFloat = 76
         return HStack(spacing: Metrics.gap) {
@@ -164,11 +164,11 @@ struct AboutView: View {
                 Image(systemName: "heart.fill")
                     .iconTint(.pink)
                     .frame(width: 22)
-                Text("Free forever. A tip is never expected, but would truly mean the world.")
+                Text("Free software. This fork has no in-app tips.")
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Space.m)
-                Button("Donate") {
+                Button("Support") {
                     NSApp.activate(ignoringOtherApps: true)
                     SupportWindowController.shared.show(state: state)
                 }

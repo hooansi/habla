@@ -501,7 +501,7 @@ struct MenuBarView: View {
             } label: {
                 Image(systemName: "heart.fill").iconTint(.pink)
             }
-            .buttonStyle(.plain).help("Donate to YapToText").accessibilityLabel("Donate to YapToText")
+            .buttonStyle(.plain).help("Support YapToText").accessibilityLabel("Support YapToText")
             Spacer()
             iconButton("macwindow", String(localized: "Open the window")) { openMainWindow(destination: .yapShowHome) }
             iconButton("gearshape", String(localized: "Settings")) { openMainWindow(destination: .yapShowSettings) }

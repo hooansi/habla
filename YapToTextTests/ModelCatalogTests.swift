@@ -40,6 +40,18 @@ final class ModelCatalogTests: XCTestCase {
         }
     }
 
+    func testDownloadableModelsArePinnedAndVerified() {
+        // Fork rule: no mutable resolve/main URLs and no unverified downloads.
+        for model in ModelCatalog.all where !model.isBuiltIn {
+            let url = model.downloadURL?.absoluteString ?? ""
+            XCTAssertFalse(url.contains("/resolve/main/"), "\(model.id) uses a mutable URL: \(url)")
+            XCTAssertTrue(url.contains("/resolve/"), "\(model.id) URL is not commit-pinned: \(url)")
+            let hash = model.sha256 ?? ""
+            XCTAssertEqual(hash.count, 64, "\(model.id) sha256 must be 64 hex characters")
+            XCTAssertTrue(hash.allSatisfy { $0.isHexDigit }, "\(model.id) sha256 is not hex: \(hash)")
+        }
+    }
+
     func testCatalogHasBothKinds() {
         XCTAssertTrue(ModelCatalog.all.contains { $0.kind == .speech })
         XCTAssertTrue(ModelCatalog.all.contains { $0.kind == .language })

@@ -6,7 +6,7 @@ import AppKit
 /// History and audio are deliberately excluded (personal content, not configuration).
 @MainActor
 enum PresetPorter {
-    private static let settingsKey = "com.ryleighnewman.YapToText.settings"
+    private static let settingsKey = "com.whoansi.yaptotext.settings"
     private static let files = ["modes.json", "vocabulary.json", "commands.json", "aiactions.json"]
 
     struct Bundle_: Codable {
