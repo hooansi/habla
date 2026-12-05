@@ -160,6 +160,7 @@ This list covers each path in `git status`. No other file has a change.
 | M | `YapToText/UI/ContentView.swift` | The sidebar button and help text say Support. The search entry says Support with upstream-link keywords. | Same reason: no tip flow in this fork. | Sidebar labels and settings search only. The button action does not change. |
 | M | `YapToText/UI/MenuBarView.swift` | The heart button help text and accessibility label say Support YapToText. | Same reason: no tip flow in this fork. | Menu bar tooltip and VoiceOver label only. The button action does not change. |
 | M | `YapToTextTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
+| M | `YapToText.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
 
 Files with the old name string that have no change, with reason:
 
@@ -171,6 +172,6 @@ Files with the old name string that have no change, with reason:
   links. A link opens only after a click. It is not a network call of the app
   and not an identifier of this build.
 - `YapToText.xcodeproj/project.pbxproj` keeps the upstream team ID and test
-  bundle ID. `build.sh` overrides the app bundle ID and re-signs the product.
-  The product has none of those values. Edit the project file only if you
-  start to build without `build.sh`.
+  bundle ID. The Debug app bundle ID is `com.whoansi.habla.debug` in the
+  project. The Release app bundle ID stays `com.whoansi.habla`. `build.sh`
+  passes the Release ID on the command line and re-signs the product.
