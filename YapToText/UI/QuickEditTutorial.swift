@@ -124,44 +124,17 @@ struct QuickEditTutorial: View {
     }
 }
 
-/// Appearance chooser shared by onboarding and the What's New sheet: the app accent, then
-/// the REAL dictation pop-up and the REAL Quick Edit card, live, each with its own layout,
-/// position, and color controls. Every choice applies instantly, so both flows are a real
-/// "pick what you want" moment, not a description.
+/// Layout picker for onboarding. The view shows the real dictation pop-up and the
+/// real Quick Edit card. The user picks layout and position. The theme is fixed
+/// black with a grey wave, so the view has no color control.
 struct AppearanceQuickPicker: View {
     @Environment(AppState.self) private var state
-    /// Live demo: until the user clicks ANYTHING, the accent color cycles through the presets
-    /// on its own so the styles show themselves - nobody should have to guess from swatches.
-    /// The first click stops the show and keeps whatever the user chose; leaving without
-    /// choosing restores the color they came in with.
-    @State private var autoCycling = true
-    @State private var cycleTask: Task<Void, Never>?
-    @State private var originalAccentHex: String??
     enum Which: Hashable { case dictation, quickEdit }
     @State private var which: Which = .dictation
 
     var body: some View {
         @Bindable var settings = state.settings
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("App accent").font(.callout)
-                Spacer()
-                Button {
-                    choose { settings.accentColorHex = nil }
-                } label: {
-                    Text("System").font(.caption2)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(.secondary.opacity(settings.accentColorHex == nil ? 0.25 : 0.1), in: Capsule())
-                }
-                .buttonStyle(.plain).help("Follow the system accent color")
-                presetRow(selected: settings.accentColorHex) { hex in choose { settings.accentColorHex = hex } }
-                ColorPicker("Custom accent color", selection: Binding(
-                    get: { state.settings.customAccent ?? .accentColor },
-                    set: { c in choose { settings.accentColorHex = c.hexString } }),
-                            supportsOpacity: false)
-                    .labelsHidden().controlSize(.small).help("Pick any color")
-            }
-
             Picker("Preview", selection: $which) {
                 Text("Dictation pop-up").tag(Which.dictation)
                 Text("Quick Edit card").tag(Which.quickEdit)
@@ -172,172 +145,34 @@ struct AppearanceQuickPicker: View {
                 // The real recording panel, in the layout and position chosen right here.
                 DictationPopupPreview(settings: settings)
                 HStack(spacing: 12) {
-                    Picker("Layout", selection: Binding(
-                        get: { settings.panelStyle },
-                        set: { v in choose { settings.panelStyle = v } })) {
+                    Picker("Layout", selection: $settings.panelStyle) {
                         ForEach(PanelStyle.allCases) { Text($0.label).tag($0) }
                     }
                     Picker("Position", selection: Binding(
                         get: { settings.panelPosition },
-                        set: { v in choose { settings.panelPosition = v; settings.panelDraggedX = nil; settings.panelDraggedY = nil } })) {
+                        set: { v in settings.panelPosition = v; settings.panelDraggedX = nil; settings.panelDraggedY = nil })) {
                         ForEach(PanelPosition.allCases) { Text($0.label).tag($0) }
                     }
                 }
                 .font(.callout)
-                Picker("Pop-up background", selection: Binding(
-                    get: { settings.panelTintStyle },
-                    set: { v in choose { settings.panelTintStyle = v } })) {
-                    ForEach(PanelTintStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .font(.callout)
-                if settings.panelTintStyle == .custom {
-                    HStack {
-                        Text("Background color").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        presetRow(selected: settings.panelTintHex) { hex in choose { settings.panelTintHex = hex } }
-                        ColorPicker("Background color", selection: Binding(
-                            get: { state.settings.panelTint ?? .blue },
-                            set: { c in choose { settings.panelTintHex = c.hexString } }), supportsOpacity: false)
-                            .labelsHidden().controlSize(.small)
-                    }
-                }
-                // The third color: the wave itself, separate from the app accent and from the
-                // glass it floats on - with its own vividness dial and RGB controls.
-                Picker("Pop-up waveform", selection: Binding(
-                    get: { settings.waveColorStyle },
-                    set: { v in choose { settings.waveColorStyle = v } })) {
-                    ForEach(WaveColorStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .font(.callout)
-                if settings.waveColorStyle == .custom {
-                    HStack {
-                        Text("Wave color").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        presetRow(selected: settings.waveColorHex) { hex in choose { settings.waveColorHex = hex } }
-                        ColorPicker("Wave color", selection: Binding(
-                            get: { state.settings.waveTint ?? state.settings.customAccent ?? .accentColor },
-                            set: { c in choose { settings.waveColorHex = c.hexString } }),
-                                    supportsOpacity: false)
-                            .labelsHidden().controlSize(.small).help("Pick any color")
-                    }
-                }
-                HStack {
-                    Text("Wave strength").font(.caption).foregroundStyle(.secondary)
-                    Slider(value: Binding(get: { settings.waveStrength },
-                                          set: { v in choose { settings.waveStrength = v } }), in: 0.15...1)
-                        .accessibilityLabel("Wave strength")
-                }
-                if settings.waveColorStyle == .rgb {
-                    HStack {
-                        Text("RGB speed").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { settings.waveRGBSpeed },
-                                              set: { v in choose { settings.waveRGBSpeed = v } }), in: 0.2...3)
-                            .accessibilityLabel("RGB speed")
-                    }
-                    HStack {
-                        Text("RGB spread").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { settings.waveRGBSpread },
-                                              set: { v in choose { settings.waveRGBSpread = v } }), in: 0...0.33)
-                            .accessibilityLabel("RGB spread")
-                    }
-                }
             } else {
-                // The real Quick Edit card, cycling through its stages in its own colors.
+                // The real Quick Edit card, cycling through its stages.
                 QuickEditPopupPreview(settings: settings)
-                Picker("Card background", selection: Binding(
-                    get: { settings.quickEditTintStyle },
-                    set: { v in choose { settings.quickEditTintStyle = v } })) {
-                    ForEach(PanelTintStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .font(.callout)
-                if settings.quickEditTintStyle == .custom {
-                    HStack {
-                        Text("Background color").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        presetRow(selected: settings.quickEditTintHex) { hex in choose { settings.quickEditTintHex = hex } }
-                        ColorPicker("Background color", selection: Binding(
-                            get: { state.settings.quickEditTintHex.flatMap { Color(hexString: $0) } ?? .purple },
-                            set: { c in choose { settings.quickEditTintHex = c.hexString } }), supportsOpacity: false)
-                            .labelsHidden().controlSize(.small)
-                    }
-                }
-                Picker("Card waveform", selection: Binding(
-                    get: { settings.quickEditWaveColorStyle },
-                    set: { v in choose { settings.quickEditWaveColorStyle = v } })) {
-                    ForEach(WaveColorStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .font(.callout)
-                if settings.quickEditWaveColorStyle == .custom {
-                    HStack {
-                        Text("Wave color").font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        presetRow(selected: settings.quickEditWaveColorHex) { hex in choose { settings.quickEditWaveColorHex = hex } }
-                        ColorPicker("Wave color", selection: Binding(
-                            get: { state.settings.quickEditWaveColorHex.flatMap { Color(hexString: $0) } ?? .purple },
-                            set: { c in choose { settings.quickEditWaveColorHex = c.hexString } }), supportsOpacity: false)
-                            .labelsHidden().controlSize(.small)
-                    }
-                }
-                HStack {
-                    Text("Wave strength").font(.caption).foregroundStyle(.secondary)
-                    Slider(value: Binding(get: { settings.quickEditWaveStrength },
-                                          set: { v in choose { settings.quickEditWaveStrength = v } }), in: 0.15...1)
-                        .accessibilityLabel("Wave strength")
-                }
-                Text("Its own colors, so an edit never looks like a dictation. Position, snap-back, and more live on the Quick Edit page.")
+                Text("Position and snap-back live on the Quick Edit page.")
                     .font(.caption2).foregroundStyle(.tertiary)
             }
 
             HStack {
                 Picker("Menu bar icon", selection: Binding(
                     get: { settings.menuBarIconStyle },
-                    set: { v in choose { settings.menuBarIconStyle = v; AppDelegate.shared?.refreshStatusIcon() } })) {
+                    set: { v in settings.menuBarIconStyle = v; AppDelegate.shared?.refreshStatusIcon() })) {
                     ForEach(MenuBarIconStyle.allCases) { Text($0.label).tag($0) }
                 }
                 .font(.callout)
             }
-            Text("Change these any time: the accent in Settings, the pop-ups on the Dictation and Quick Edit pages.")
+            Text("Change layout and position any time on the Dictation and Quick Edit pages.")
                 .font(.caption2).foregroundStyle(.tertiary)
         }
-        .onAppear {
-            originalAccentHex = settings.accentColorHex
-            cycleTask = Task { @MainActor in
-                let presets = GeneralSettingsView.accentPresets
-                var i = 0
-                while !Task.isCancelled && autoCycling {
-                    try? await Task.sleep(nanoseconds: 1_300_000_000)
-                    guard !Task.isCancelled && autoCycling else { break }
-                    withAnimation(.easeInOut(duration: 0.4)) {
-                        settings.accentColorHex = presets[i % presets.count].hex
-                    }
-                    i += 1
-                }
-            }
-        }
-        .onDisappear {
-            cycleTask?.cancel()
-            if autoCycling, let original = originalAccentHex {
-                settings.accentColorHex = original   // no choice made: leave things as they were
-            }
-        }
-    }
-
-    /// The six preset dots, highlighting the one that matches `selected`.
-    private func presetRow(selected: String?, pick: @escaping (String) -> Void) -> some View {
-        ForEach(GeneralSettingsView.accentPresets, id: \.hex) { preset in
-            Button { pick(preset.hex) } label: {
-                Circle().fill(preset.color).frame(width: 16, height: 16)
-                    .overlay(Circle().strokeBorder(.primary.opacity(selected == preset.hex ? 0.6 : 0), lineWidth: 1.5))
-            }
-            .buttonStyle(.plain).help(preset.name).accessibilityLabel(Text(verbatim: preset.name))
-        }
-    }
-
-    /// A real user choice: stop the demo for good, then apply what they picked.
-    private func choose(_ apply: () -> Void) {
-        autoCycling = false
-        cycleTask?.cancel()
-        apply()
     }
 }
 

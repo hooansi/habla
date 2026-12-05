@@ -137,7 +137,7 @@ enum HelpContent {
             title: "The floating panel",
             summary: "Your voice as a wave, your words as they form.",
             blocks: [
-                .paragraph("The round buttons are pause, stop and insert, and cancel. Drag the panel anywhere and it stays there. Size, position, and colors are on the Dictation page, with a live preview."),
+                .paragraph("The round buttons are pause, stop and insert, and cancel. Drag the panel anywhere and it stays there. Size and position are on the Dictation page, with a live preview."),
                 .tip("You can turn the panel off on the Dictation page. Dictation works the same without it."),
             ]),
 

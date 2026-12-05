@@ -83,7 +83,8 @@ struct DictationPage: View {
 
                 CardSection("Pop-up") {
                     if settings.showRecordingPanel {
-                        // The real panel, live: layout, position anchoring, and colors as set below.
+                        // The real panel, live: layout and position as set below. The
+                        // theme is fixed black with a grey wave.
                         DictationPopupPreview(settings: settings)
                     }
                     Toggle("Show the floating recording panel", isOn: $settings.showRecordingPanel).toggleStyle(.switch).controlSize(.small)
@@ -116,84 +117,6 @@ struct DictationPage: View {
                     }
                 }
 
-                CardSection("Pop-up colors") {
-                    Caption("The pop-up above follows every change here as you make it.")
-                    Picker("Pop-up background color", selection: $settings.panelTintStyle) {
-                        ForEach(PanelTintStyle.allCases) { Text($0.label).tag($0) }
-                }
-                if settings.panelTintStyle != .off {
-                    SubOptions {
-                        if settings.panelTintStyle == .custom {
-                            HStack {
-                                Text("Color").font(.caption).foregroundStyle(.secondary)
-                                Spacer()
-                                ColorPicker("Pop-up color", selection: panelTintBinding, supportsOpacity: false)
-                                    .labelsHidden().controlSize(.small)
-                            }
-                        }
-                        HStack {
-                            Text("Strength").font(.caption).foregroundStyle(.secondary)
-                            Slider(value: $settings.panelTintStrength, in: 0.05...1).accessibilityLabel("Tint strength")
-                        }
-                        if settings.panelTintStyle == .rainbow {
-                            HStack {
-                                Text("RGB speed").font(.caption).foregroundStyle(.secondary)
-                                Slider(value: $settings.panelRGBSpeed, in: 0.2...3).accessibilityLabel("Tint RGB speed")
-                            }
-                        }
-                        if settings.panelTintStyle != .rainbow {
-                            Caption(settings.panelTintStyle == .accent
-                                    ? "The panel's glass is washed with your accent color."
-                                    : "Washes the floating recording panel's glass with this color. The next time the panel appears, it uses the new tint.")
-                        }
-                    }
-                }
-                // THIRD color: the wave itself, independent of both the app accent and the
-                // glass behind it - so the ribbons can sing against their own background.
-                Picker("Pop-up waveform color", selection: $settings.waveColorStyle) {
-                    ForEach(WaveColorStyle.allCases) { Text($0.label).tag($0) }
-                }
-                SubOptions {
-                    if settings.waveColorStyle == .custom {
-                        HStack {
-                            Text("Color").font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            ForEach(GeneralSettingsView.accentPresets, id: \.hex) { preset in
-                                Button {
-                                    settings.waveColorHex = preset.hex
-                                } label: {
-                                    Circle().fill(preset.color).frame(width: 16, height: 16)
-                                        .overlay(Circle().strokeBorder(.primary.opacity(
-                                            settings.waveColorHex == preset.hex ? 0.6 : 0), lineWidth: 1.5))
-                                }
-                                .buttonStyle(.plain).help(preset.name).accessibilityLabel(Text(verbatim: preset.name))
-                            }
-                            ColorPicker("Wave color", selection: waveColorBinding, supportsOpacity: false)
-                                .labelsHidden().controlSize(.small).help("Pick any color")
-                        }
-                    }
-                    HStack {
-                        Text("Strength").font(.caption).foregroundStyle(.secondary)
-                        Slider(value: $settings.waveStrength, in: 0.15...1).accessibilityLabel("Wave strength")
-                    }
-                    if settings.waveColorStyle == .rgb {
-                        HStack {
-                            Text("RGB speed").font(.caption).foregroundStyle(.secondary)
-                            Slider(value: $settings.waveRGBSpeed, in: 0.2...3).accessibilityLabel("Wave RGB speed")
-                        }
-                        HStack {
-                            Text("RGB spread").font(.caption).foregroundStyle(.secondary)
-                            Slider(value: $settings.waveRGBSpread, in: 0...0.33).accessibilityLabel("Wave RGB spread")
-                        }
-                    }
-                    Caption(settings.waveColorStyle == .rgb
-                            ? "The ribbons ride the spectrum. Speed sets the cycle rate; spread fans the ribbons apart in hue - all the way down pulses the whole wave as one color."
-                            : settings.waveColorStyle == .accent
-                            ? "The wave follows your app accent color. Strength sets how vivid the ribbons are."
-                            : "The wave uses this color and its neighboring shades. Strength sets how vivid the ribbons are.")
-                }
-                }
-
                 LinkCaption("Every remaining option - insertion method, input device, sounds, backup shortcuts - lives in [Settings](yap://settings).")
                 .padding(.horizontal, 4)
             }
@@ -209,104 +132,6 @@ struct DictationPage: View {
         settings.panelDraggedY = nil
     }
 
-    private var waveColorBinding: Binding<Color> {
-        Binding(
-            get: {
-                if let c = state.settings.waveTint { return c }
-                return state.settings.customAccent ?? .accentColor
-            },
-            set: { state.settings.waveColorHex = $0.hexString }
-        )
-    }
-
-    private var panelTintBinding: Binding<Color> {
-        Binding(
-            get: { state.settings.panelTint ?? .blue },
-            set: { state.settings.panelTintHex = $0.hexString }
-        )
-    }
-}
-
-    /// The pop-up color cards' living thumbnail of a pop-up: a real WaveformView fed
-    /// synthesized "speech" (nothing is recorded), on a material card washed with the chosen tint.
-struct PanelTintPreview: View {
-    enum Source { case dictation, quickEdit }
-    let settings: AppSettings
-    var source: Source = .dictation
-    @State private var fake = AudioVisualData(bands: 26)
-    @State private var driver: Task<Void, Never>?
-    /// Rainbow glass in the thumbnail: integrated per tick like the live panels, so the RGB
-    /// speed slider changes pace instead of jumping to a random hue.
-    @State private var rgbPhase = 0.0
-    @State private var rgbTick = 0
-
-    private var rainbowOn: Bool { source == .dictation ? settings.panelTintStyle == .rainbow : settings.quickEditTintStyle == .rainbow }
-    private var rgbSpeed: Double { source == .dictation ? settings.panelRGBSpeed : settings.quickEditRGBSpeed }
-    private var tint: Color? {
-        _ = rgbTick
-        if rainbowOn {
-            guard strength > 0.01 else { return nil }
-            let h = rgbPhase.truncatingRemainder(dividingBy: 1)
-            return Color(hue: h < 0 ? h + 1 : h, saturation: 0.85, brightness: 1)
-        }
-        return source == .dictation ? settings.panelTint : settings.quickEditTint
-    }
-    private var strength: Double { source == .dictation ? settings.panelTintStrength : settings.quickEditTintStrength }
-    private var style: WaveStyle { source == .dictation ? settings.waveStyle : settings.quickEditWaveStyle }
-
-    var body: some View {
-        WaveformView(data: fake, isActive: true, scale: 0.8,
-                     style: style)
-            .frame(height: 40)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.ultraThinMaterial)
-                    if let tint {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(tint.opacity(0.12 + 0.38 * min(max(strength, 0), 1)))
-                    }
-                }
-            }
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.white.opacity(0.15), lineWidth: 0.8))
-            .onAppear {
-                driver?.cancel()
-                driver = Task { @MainActor in
-                    // Lively synthetic speech at 30fps, only while this card is visible.
-                    // The old rhythm sat at ZERO for half of a ~7s cycle (it read as a
-                    // static line); this one always breathes - a constant floor with
-                    // overlapping fast bursts, so the preview visibly dances the whole time.
-                    var t = 0.0
-                    var i = 0
-                    while !Task.isCancelled {
-                        i += 1
-                        if rainbowOn {
-                            rgbPhase += 0.033 * rgbSpeed / 12
-                            if i % 3 == 0 { rgbTick &+= 1 }   // 10 Hz re-resolve of the wash
-                        }
-                        let pulse: Double = 0.5 + 0.5 * sin(t * 2.3)
-                        let chatter: Double = 0.5 + 0.5 * sin(t * 6.1 + 1.3)
-                        let burst: Double = 0.25 + 0.75 * pulse * chatter
-                        fake.level = Float(0.2 + 0.6 * burst)
-                        var bands = [Float](repeating: 0, count: 26)
-                        for i in 0..<26 {
-                            let u: Double = Double(i) / 25.0
-                            let shape: Double = sin(u * .pi)
-                            let ripple: Double = 0.55 + 0.45 * sin(t * 7.0 + u * 11.0)
-                            let floorGlow: Double = 0.12 * shape
-                            bands[i] = Float(max(0.0, floorGlow + burst * shape * ripple))
-                        }
-                        fake.spectrum = bands
-                        try? await Task.sleep(nanoseconds: 33_000_000)
-                        t += 0.033
-                    }
-                }
-            }
-            .onDisappear { driver?.cancel(); driver = nil }
-            .accessibilityHidden(true)
-    }
 }
 
 /// A labeled slider with its value readout, shared by the Dictation page and Settings.

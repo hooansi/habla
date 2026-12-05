@@ -39,7 +39,7 @@ enum WaveRGBClock {
 }
 
 struct WaveStyle: Equatable {
-    /// nil = the stock accent palette (accent -> cyan -> mint).
+    /// nil = the fixed grey palette. The ribbons run from white to mid grey.
     var tint: Color? = nil
     /// The ribbons cycle the spectrum instead of using a fixed palette.
     var rainbow: Bool = false
@@ -391,12 +391,21 @@ struct WaveformView: View {
             .opacity(Double(a))
     }
 
-    /// Three analogous steps from one color: the chosen hue, then +0.06 and +0.12 turns,
-    /// with saturation/brightness floored so the wave always glows against the dark glass.
+    /// Three steps from one color. A color with hue steps at +0.06 and +0.12 turns.
+    /// A grey keeps saturation at zero and steps brightness only, so the wave stays
+    /// grey and white. Saturation and brightness have floors so the wave stays
+    /// visible on the black panel.
     static func family(_ tint: Color) -> (Color, Color, Color) {
         let ns = NSColor(tint).usingColorSpace(.deviceRGB) ?? .systemBlue
         var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         ns.getHue(&h, saturation: &sat, brightness: &b, alpha: &a)
+        if sat < 0.08 {
+            let b2 = max(0.45, min(1, b))
+            func greyStep(_ d: CGFloat) -> Color {
+                Color(hue: 0, saturation: 0, brightness: Double(min(1, b2 + d)))
+            }
+            return (greyStep(0), greyStep(0.14), greyStep(0.28))
+        }
         let s2 = max(0.5, min(1, sat)), b2 = max(0.85, min(1, b))
         func step(_ d: CGFloat) -> Color {
             Color(hue: Double((h + d).truncatingRemainder(dividingBy: 1)),
@@ -407,11 +416,11 @@ struct WaveformView: View {
 
     private static let ribbons: [Ribbon] = [
         Ribbon(cycles: 1.7, basePhase: 0.0,  swayAmp: 0.9, swayRate: 0.65, lowBias: 0.75,
-               colors: [.accentColor, .cyan], lineWidth: 2.4, opacity: 0.95),
+               colors: [.white, Color(white: 0.72)], lineWidth: 2.4, opacity: 0.95),
         Ribbon(cycles: 1.9, basePhase: 0.85, swayAmp: 1.1, swayRate: 0.5,  lowBias: 0.55,
-               colors: [.cyan, .mint], lineWidth: 1.9, opacity: 0.6),
+               colors: [Color(white: 0.72), Color(white: 0.5)], lineWidth: 1.9, opacity: 0.6),
         Ribbon(cycles: 2.2, basePhase: 1.7,  swayAmp: 0.8, swayRate: 0.85, lowBias: 0.35,
-               colors: [.mint, .accentColor.opacity(0.8)], lineWidth: 1.5, opacity: 0.42),
+               colors: [Color(white: 0.5), Color.white.opacity(0.8)], lineWidth: 1.5, opacity: 0.42),
         Ribbon(cycles: 1.7, basePhase: 0.28, swayAmp: 0.9, swayRate: 0.65, lowBias: 0.75,
                colors: [.white.opacity(0.9), .white.opacity(0.5)], lineWidth: 0.9, opacity: 0.75),
     ]

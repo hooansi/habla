@@ -363,8 +363,8 @@ struct WelcomeView: View {
     }
 
     private var appearanceStep: some View {
-        stepScaffold(icon: "paintpalette.fill", title: String(localized: "Make it yours"),
-                     subtitle: String(localized: "The dictation pop-up and the Quick Edit card, live: pick their layout, position, and colors. Everything applies instantly.")) {
+        stepScaffold(icon: "rectangle.on.rectangle", title: String(localized: "Pop-up layout"),
+                     subtitle: String(localized: "The dictation pop-up and the Quick Edit card, live. Pick layout and position. The theme is fixed: black pop-ups, grey wave.")) {
             AppearanceQuickPicker()
                 .frame(maxWidth: 520)
         }
@@ -872,9 +872,9 @@ private struct AuroraBackground: View {
     var reduceMotion: Bool
 
     private let colors: [Color] = [
-        .accentColor.opacity(0.55), .cyan.opacity(0.40), .mint.opacity(0.45),
-        .cyan.opacity(0.40), .accentColor.opacity(0.45), .cyan.opacity(0.40),
-        .mint.opacity(0.40), .accentColor.opacity(0.45), .cyan.opacity(0.50),
+        Color.white.opacity(0.35), Color(white: 0.55).opacity(0.30), Color(white: 0.75).opacity(0.32),
+        Color(white: 0.55).opacity(0.30), Color.white.opacity(0.30), Color(white: 0.55).opacity(0.30),
+        Color(white: 0.75).opacity(0.28), Color.white.opacity(0.30), Color(white: 0.65).opacity(0.34),
     ]
 
     var body: some View {

@@ -25,6 +25,9 @@ struct RecordingPanelView: View {
 
     var body: some View {
         card
+            // Fixed theme: the card is black, so the content uses the dark scheme and
+            // text stays white in light mode and dark mode.
+            .environment(\.colorScheme, .dark)
             .contentShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .windowDragArea()
             // Fill the fixed-size window and pin the card to its anchored edge, so as the card
@@ -928,6 +931,11 @@ struct PanelChrome: View {
     var body: some View {
         Color.clear
             .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .overlay {
+                // Fixed theme: the card base is black in light mode and dark mode.
+                RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
+                    .fill(Color.black.opacity(0.42))
+            }
             .overlay {
                 if let tint, tintStrength > 0.01 {
                     RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
