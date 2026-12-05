@@ -139,7 +139,6 @@ struct ContentView: View {
         // varying opacities (an element of transparency in the secondary layers) instead of one
         // flat solid fill - no gradients.
         .symbolRenderingMode(.hierarchical)
-        .yapAccent(state.settings)
         .onAppear {
             if !state.settings.hasCompletedOnboarding {
                 showWelcome = true

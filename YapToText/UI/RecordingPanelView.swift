@@ -224,7 +224,6 @@ struct RecordingPanelView: View {
             }
             onCardSize?(predicted)
         }
-        .yapAccent(settings)
         .onGeometryChange(for: CGSize.self, of: \.size) { size in
             // DEBOUNCE the chrome hand-off: during an animated resize this fires every frame,
             // and pushing each one would re-render the glass per frame - the crash path the

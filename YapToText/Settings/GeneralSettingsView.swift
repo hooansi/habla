@@ -176,9 +176,10 @@ struct GeneralSettingsView: View {
                         .labelsHidden().controlSize(.small).help("Pick any color")
                 }
                 SubOptions {
+                    Caption("Text, icons, buttons, and controls always use the static app colors. This color does not change them.")
                     Caption(settings.accentColorHex == nil
-                            ? "Buttons and highlights follow your system accent color."
-                            : "Buttons and highlights use your custom color everywhere in the app.")
+                            ? "Surfaces set to Match accent use your system accent color."
+                            : "Surfaces set to Match accent use this color. Set a surface to Match accent on the Dictation or Quick Edit page.")
                     if settings.accentColorHex != nil {
                         Button("Use the system accent") { settings.accentColorHex = nil }
                             .buttonStyle(.solidSecondary).controlSize(.small)

@@ -29,7 +29,6 @@ struct MenuBarView: View {
         }
         .padding(12)
         .frame(width: 320)
-        .yapAccent(state.settings)
         .symbolRenderingMode(.hierarchical)
         .focusEffectDisabled()   // nothing pre-selected when the popover opens
         .yapWindowBackground()

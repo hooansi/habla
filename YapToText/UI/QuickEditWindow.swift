@@ -263,7 +263,7 @@ final class QuickEditWindow {
         panel.setAccessibilityTitle(String(localized: "Quick Edit card"))
         if let settings = AppDelegate.shared?.state.settings {
             let root = QuickEditPopupView(model: model, controller: controller, settings: settings, previewData: previewData)
-            panel.contentView = NSHostingView(rootView: AnyView(root.yapAccent(settings)))
+            panel.contentView = NSHostingView(rootView: AnyView(root))
         } else {
             let root = QuickEditPopupView(model: model, controller: controller, settings: nil, previewData: previewData)
             panel.contentView = NSHostingView(rootView: AnyView(root))

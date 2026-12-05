@@ -487,12 +487,13 @@ struct SolidButton: ButtonStyle {
             .font(.body.weight(.medium))
             // Secondary buttons with a non-default tint (e.g. .red for destructive) carry the
             // tint in the LABEL on the neutral capsule, matching Apple's destructive-text idiom.
-            .foregroundStyle(prominent ? AnyShapeStyle(.white)
+            .foregroundStyle(prominent ? AnyShapeStyle(tint.readableForeground)
                              : (tint == .accentColor ? AnyShapeStyle(.primary) : AnyShapeStyle(tint)))
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(prominent ? AnyShapeStyle(tint) : AnyShapeStyle(Color.secondary.opacity(0.16)),
                         in: Capsule())
+            .overlay { if prominent { Capsule().stroke(Color.primary.opacity(0.14), lineWidth: 0.5) } }
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1.0) : 0.4)
     }
@@ -530,6 +531,26 @@ extension Color {
                       Int(round(ns.greenComponent * 255)),
                       Int(round(ns.blueComponent * 255)))
     }
+
+    var srgbComponents: (red: Double, green: Double, blue: Double)? {
+        guard let ns = NSColor(self).usingColorSpace(.sRGB) else { return nil }
+        return (Double(ns.redComponent), Double(ns.greenComponent), Double(ns.blueComponent))
+    }
+
+    var relativeLuminance: Double? {
+        guard let c = srgbComponents else { return nil }
+        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(c.red) + 0.7152 * linear(c.green) + 0.0722 * linear(c.blue)
+    }
+
+    static func contrastRatio(luminance a: Double, luminance b: Double) -> Double {
+        (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    var readableForeground: Color {
+        guard let lum = relativeLuminance else { return .white }
+        return Self.contrastRatio(luminance: lum, luminance: 1) >= 3 ? .white : .black
+    }
 }
 
 extension AppSettings {
@@ -542,7 +563,7 @@ extension AppSettings {
     /// what the ribbons' stock colours already do - so nil needs no special handling.
     var waveTint: Color? {
         switch waveColorStyle {
-        case .accent: return nil                      // nil = the stock accent palette
+        case .accent: return customAccent
         case .rgb:    return nil                      // the wave cycles; handled in the view
         case .custom: return waveColorHex.flatMap { Color(hexString: $0) }
         }
@@ -559,7 +580,8 @@ extension AppSettings {
     var quickEditWaveStyle: WaveStyle {
         let tint: Color?
         switch quickEditWaveColorStyle {
-        case .accent, .rgb: tint = nil
+        case .accent: tint = customAccent
+        case .rgb: tint = nil
         case .custom: tint = quickEditWaveColorHex.flatMap { Color(hexString: $0) }
         }
         return WaveStyle(tint: tint, rainbow: quickEditWaveColorStyle == .rgb, strength: quickEditWaveStrength,
@@ -706,23 +728,3 @@ struct FolderCaption: View {
     }
 }
 
-extension View {
-    /// Apply the user's custom accent (if set) to this hierarchy. Both modifiers on purpose:
-    /// .tint drives control styles; .accentColor drives every `Color.accentColor` reference.
-    func yapAccent(_ settings: AppSettings) -> some View {
-        // ONE branch, always: an if/else here gave the subtree two IDENTITIES, so resetting
-        // the accent rebuilt every page from scratch (scroll position jumped to the top).
-        // tint(nil)/accentColor(nil) restore the system default with no identity change.
-        self.tint(settings.customAccent).accentColor(settings.customAccent)
-    }
-
-    @available(*, deprecated, message: "unused - kept only if an old call site slips through")
-    @ViewBuilder
-    fileprivate func yapAccentLegacy(_ settings: AppSettings) -> some View {
-        if let accent = settings.customAccent {
-            self.tint(accent).accentColor(accent)
-        } else {
-            self
-        }
-    }
-}
