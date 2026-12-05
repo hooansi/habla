@@ -45,7 +45,7 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            AnimatedCapy(size: 76)
+            AnimatedMark(size: 76)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("Welcome to YapToText").font(.title.weight(.semibold))
                 // Tiny gray version, part of the same line - still the release-notes button.

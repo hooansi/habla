@@ -83,8 +83,8 @@ enum PanelAnimation: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum MenuBarIconStyle: String, Codable, CaseIterable, Identifiable {
-    case capybara
+enum MenuBarIconStyle: String, CaseIterable, Identifiable {
+    case habla
     case microphone
     case waveform
     case bubble
@@ -92,12 +92,30 @@ enum MenuBarIconStyle: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .capybara: return String(localized: "Capybara")
+        case .habla: return String(localized: "Habla")
         case .microphone: return String(localized: "Microphone")
         case .waveform: return String(localized: "Mini waveform")
         case .bubble: return String(localized: "Speech bubble")
         case .dot: return String(localized: "Minimal dot")
         }
+    }
+}
+
+extension MenuBarIconStyle: Codable {
+    /// Custom decode so saved settings keep working across renames: the old
+    /// default case was stored as "capybara" and now decodes as .habla. An
+    /// unknown raw value would fail the whole settings snapshot decode, so
+    /// any unrecognized string also falls back to .habla.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "capybara": self = .habla
+        default: self = MenuBarIconStyle(rawValue: raw) ?? .habla
+        }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(rawValue)
     }
 }
 
@@ -738,7 +756,7 @@ final class AppSettings {
         q5SwitchOfferShown = loaded?.q5SwitchOfferShown ?? false
         selectedLanguageModelID = loaded?.selectedLanguageModelID ?? "phi-3.5-mini-instruct-q4"   // the bundled Phi is the DEFAULT cleanup brain - fully self-contained, no Apple Intelligence dependency
         showMenuBarIcon = loaded?.showMenuBarIcon ?? true
-        menuBarIconStyle = loaded?.menuBarIconStyle ?? .capybara
+        menuBarIconStyle = loaded?.menuBarIconStyle ?? .habla
         menuBarColoredStatus = loaded?.menuBarColoredStatus ?? true
         accentColorHex = loaded?.accentColorHex
         panelTintHex = loaded?.panelTintHex
@@ -1053,7 +1071,7 @@ final class AppSettings {
             s.quickEditDraggedX = nil; s.quickEditDraggedY = nil
             s.showRecordingPanel = true; s.hasCompletedOnboarding = true
             s.lastSeenWhatsNewVersion = Changelog.whatsNewKey
-            s.userName = ""; s.menuBarIconStyle = .capybara; s.showMenuBarIcon = true; s.showDockIcon = true
+            s.userName = ""; s.menuBarIconStyle = .habla; s.showMenuBarIcon = true; s.showDockIcon = true
             apply(s)
             yapdiag("settings: marketing look staged")
         } else {

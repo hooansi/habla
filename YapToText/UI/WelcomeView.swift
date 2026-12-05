@@ -143,7 +143,7 @@ struct WelcomeView: View {
     // Page 1 - just the alive mark (no disc), the name, and the pitch.
     private var welcomeStep: some View {
         VStack(spacing: 22) {
-            AnimatedCapy(size: 132, tint: .accentColor)
+            AnimatedMark(size: 132, tint: .accentColor)
                 .shadow(color: .accentColor.opacity(0.25), radius: 22, y: 4)
             VStack(spacing: 12) {
                 Text("Welcome to YapToText").font(.largeTitle.weight(.bold))

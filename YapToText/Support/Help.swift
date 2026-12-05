@@ -220,11 +220,11 @@ enum HelpContent {
 
         HelpArticle(
             id: "menubar", section: "Around the app", icon: "menubar.rectangle",
-            title: "The menu bar capybara",
+            title: "The menu bar icon",
             summary: "Status at a glance, controls one click away.",
             blocks: [
-                .paragraph("His speech bubble turns red while recording, spins while transcribing, and flashes green when text was inserted. He also blinks. He is alive."),
-                .paragraph("Click him to start a dictation, switch mode or microphone, transcribe a file, regenerate the last dictation as any mode, or insert it again."),
+                .paragraph("The Habla mark turns red while recording, shows a spinner while transcribing, and flashes green when text was inserted."),
+                .paragraph("Click it to start a dictation, switch mode or microphone, transcribe a file, regenerate the last dictation as any mode, or insert it again."),
                 .tip("Other icon styles are in the Icons card on the Home page."),
             ]),
 

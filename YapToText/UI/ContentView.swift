@@ -348,7 +348,7 @@ struct ContentView: View {
         SearchHit(title: String(localized: "Launch at login"), subtitle: String(localized: "Settings > General"), icon: "power",
                   keywords: "launch login startup boot", destination: .settings, tab: .general),
         SearchHit(title: String(localized: "Menu bar icon"), subtitle: String(localized: "Home > Icons"), icon: "menubar.rectangle",
-                  keywords: "menu bar icon capybara hide show", destination: .home),
+                  keywords: "menu bar icon habla hide show", destination: .home),
         SearchHit(title: String(localized: "Dock icon"), subtitle: String(localized: "Home > Icons"), icon: "dock.rectangle",
                   keywords: "dock icon hide show", destination: .home),
         SearchHit(title: String(localized: "Permissions"), subtitle: String(localized: "Home > Get set up"), icon: "lock.shield",
@@ -473,14 +473,14 @@ struct StatusStrip: View {
         if controller.isPaused { return "pause.fill" }
         if controller.isRecording {
             switch style {
-            case .capybara, .microphone: return "mic.fill"
+            case .habla, .microphone: return "mic.fill"
             case .waveform: return "waveform"
             case .bubble: return "bubble.left.fill"
             case .dot: return "circle.fill"
             }
         }
         switch style {
-        case .capybara, .microphone: return "mic"
+        case .habla, .microphone: return "mic"
         case .waveform: return "waveform"
         case .bubble: return "bubble.left"
         case .dot: return "circle.fill"
@@ -494,9 +494,9 @@ struct StatusStrip: View {
             // and a spinner while processing (the same story the menu bar icon tells). Stable
             // ZStack structure per the glass rules - pieces cross-fade, never swap.
             ZStack {
-                if state.settings.menuBarIconStyle == .capybara, !controller.isPaused {
-                    // Capybara in every state, like the menu bar: record-red while listening.
-                    Image("CapyGlyph")
+                if state.settings.menuBarIconStyle == .habla, !controller.isPaused {
+                    // The Habla mark in every state, like the menu bar: record-red while listening.
+                    Image("HablaGlyph")
                         .renderingMode(.template).resizable().scaledToFit()
                         .padding(5)
                         .iconTint(controller.isRecording ? .yapRecord : .primary)

@@ -121,14 +121,12 @@ final class DictationController {
     /// that just finished (drives the brief green "updated" flash in History).
     private(set) var regeneratingIDs: Set<UUID> = []
     private(set) var lastRegeneratedID: UUID?
-    /// Drives the menu bar bubble's recording blink. A low-rate timer flips this only while
+    /// Drives the menu bar mark's recording pulse. A low-rate timer flips this only while
     /// recording; a display-linked animation in the menu bar label would peg the CPU.
     private(set) var menuPulseLevel = 0.0
     /// Rotation for the menu bar's little processing spinner (advances only while transcribing or
     /// cleaning up). Unbounded; the renderer takes it mod 360.
     private(set) var menuSpin: Double = 0
-    /// Free-running clock while recording (seconds); drives the menu bar bubble's bouncing dots.
-    private(set) var menuClock: Double = 0
     /// The app that was frontmost when recording began - the one the user is dictating into.
     /// finish() re-activates it before pasting so text lands there, not in whatever happens to
     /// be frontmost when transcription completes (a window the user clicked, or YapToText).
@@ -2552,8 +2550,7 @@ final class DictationController {
     }
 
     /// Drive the menu bar icon's live state with a single low-rate timer (so the icon costs almost
-    /// nothing): a red bubble blink while recording, a spinner-above-the-head while processing, and
-    /// nothing when idle.
+    /// nothing): a red pulse while recording, a spinner while processing, and nothing when idle.
     private func updateMenuAnimation(for phase: Phase) {
         menuPulseTimer?.cancel()
         menuPulseTimer = nil
@@ -2563,13 +2560,12 @@ final class DictationController {
             // Smooth breathing pulse: a continuous level (0..1) on a ~1.9s sine, updated at a
             // modest 12.5fps only while recording - no hard light/dark flash.
             menuPulseTimer = Task { @MainActor [weak self] in
-                // ~30fps while recording: smooth enough for the color gradient AND the bubble's
-                // bouncing dots (plain AppKit image swaps; nothing runs when idle).
+                // ~30fps while recording: smooth enough for the color gradient
+                // (plain AppKit image swaps; nothing runs when idle).
                 var t = 0.0
                 while !Task.isCancelled {
                     guard let self, self.isRecording else { return }
                     self.menuPulseLevel = 0.5 - 0.5 * cos(t * 2 * .pi / 1.9)
-                    self.menuClock = t
                     self.onMenuStateChanged?()
                     try? await Task.sleep(nanoseconds: 33_000_000)
                     t += 0.033

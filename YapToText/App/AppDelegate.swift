@@ -1774,11 +1774,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu bar item (manual NSStatusItem - never SwiftUI)
 
-    /// The menu bar capy is a plain AppKit status item. Its image is redrawn by direct
+    /// The menu bar mark is a plain AppKit status item. Its image is redrawn by direct
     /// `button.image` assignment (driven by the controller's onMenuStateChanged callback), which
     /// creates ZERO SwiftUI render transactions - a MenuBarExtra label re-rendering inside the
     /// system's glass menu bar was a macOS 26.5 DesignLibrary crash surface during every dictation
-    /// (blink ~1.6Hz while recording, spinner ~14fps while processing).
+    /// (pulse ~1.6Hz while recording, spinner ~14fps while processing).
     private var statusItem: NSStatusItem?
     private var menuPopover: NSPopover?
 
@@ -1803,7 +1803,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.button?.action = #selector(toggleMenuPopover(_:))
             statusItem = item
             refreshStatusIcon()
-            startMenuBlink()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.rescueHiddenStatusItemIfNeeded() }
         } else if let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
@@ -1858,8 +1857,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
                                          spin: state.controller.menuSpin,
-                                         lid: menuBlinkLid,
-                                         clock: state.controller.menuClock,
                                          style: state.settings.menuBarIconStyle,
                                          colored: state.settings.menuBarColoredStatus,
                                          levels: levels,
@@ -1876,35 +1873,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return NSColor(c) }
         if let accent = state.settings.customAccent { return NSColor(accent) }
         return nil
-    }
-
-    // MARK: Menu bar blink
-
-    /// The same periodic blink the in-app capy does, at menu-bar cost: ~6 frames every ~5s
-    /// (plain AppKit image swaps, zero SwiftUI transactions, nothing when the item is hidden).
-    private var menuBlinkLid: Double = 0
-    private var blinkTimer: Timer?
-
-    func startMenuBlink() {
-        guard blinkTimer == nil else { return }
-        let timer = Timer(timeInterval: 5.2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.runBlink() }
-        }
-        timer.tolerance = 1.0   // let the system coalesce wakeups; exact timing doesn't matter
-        RunLoop.main.add(timer, forMode: .common)
-        blinkTimer = timer
-    }
-
-    private func runBlink() {
-        guard statusItem != nil else { return }
-        let frames: [Double] = [0.45, 0.95, 1.0, 0.7, 0.3, 0]
-        for (i, lid) in frames.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.035) { [weak self] in
-                guard let self else { return }
-                self.menuBlinkLid = lid
-                self.refreshStatusIcon()
-            }
-        }
     }
 
     func closeMenuPopover() { menuPopover?.performClose(nil) }
