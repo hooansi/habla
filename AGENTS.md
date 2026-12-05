@@ -95,8 +95,18 @@ boot rejoins the same node. Do not run `tailscale up` again unless
 - SSH user: `admin`
 - Auth: the ed25519 key with comment `hatch` in `~/.ssh/authorized_keys`
 - Remote Login: On
-- Repo: `/Users/admin/AdLab`, branch `main`, remote `git@github.com:hooansi/habla.git`
+- Repo: `/Users/admin/AdLab`, branch `main`, remote `https://github.com/hooansi/habla.git`
 - Models: `~/Library/Application Support/YapToText-bundled-models/` (both files are present)
+- Signing: the Apple Development identity `AF507C74BF2B2E80EEE0D9116722D721F210DEB1` is in the guest login keychain. `build.sh` uses this hash. Do not export the key again.
+
+The guest has no IPv4 route to the internet. GitHub SSH on port 22 times out.
+Git and `gh` use HTTPS through a CONNECT proxy on the host Tart bridge:
+`http://192.168.64.1:8888`. The host agent
+`com.whoansi.habla-vm-github-proxy` starts that proxy at login.
+The script is `~/.grok/habla-vm-github-proxy.py` on the host.
+Do not switch the remote back to `git@github.com`.
+`gh` in the guest is logged in as `hooansi`.
+Do not print that token. The guest copy is the same token as the host `gh` login.
 
 Connect:
 
