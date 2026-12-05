@@ -2,6 +2,9 @@
 
 This file records the changes of this fork and the run procedure.
 Read this file before you change identity, signing, or model data.
+Run every hands-on session in the Tart VM: dogfooding, QA, and E2E
+tests. Read `AGENTS.md` first. Do not launch a test build on the host
+desktop.
 
 ## Identity
 
@@ -120,6 +123,11 @@ Known failures on the untouched upstream base (13, do not chase them here):
 `LLMGauntletTests` needs the bundled Phi model of a Release build;
 `AutoContextBenchTests` (2) and `CommandStoreTests` (1) fail upstream too.
 
+## Agent rules
+
+Agent process rules live in `AGENTS.md`: hands-on runs in the Tart VM and
+PR screenshots by attachment. Read that file before any hands-on run.
+
 ## Phase 4 note: muffle mode (not built)
 
 Goal: duck background audio during dictation instead of pause.
@@ -150,6 +158,7 @@ This list covers each path in `git status`. No other file has a change.
 |---|---|---|---|---|
 | A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
 | A | `FORK.md` | This file. | Record identity, procedure, and decisions in one place. | Documentation only. |
+| A | `AGENTS.md` | Agent instructions: hands-on runs in the Tart VM, and PR screenshots by attachment. | Keep agent process rules out of the fork record. Give agents one entry point. | No product effect. |
 | M | `YapToText/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
 | M | `YapToText/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.habla.settings`. The restore scratch suite is `com.whoansi.habla.restore-scratch`. | Do not store audio by default. Do not use the upstream settings key. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. |
 | M | `YapToText/Support/PresetPorter.swift` | The settings key is `com.whoansi.habla.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
@@ -160,6 +169,7 @@ This list covers each path in `git status`. No other file has a change.
 | M | `YapToText/UI/ContentView.swift` | The sidebar button and help text say Support. The search entry says Support with upstream-link keywords. | Same reason: no tip flow in this fork. | Sidebar labels and settings search only. The button action does not change. |
 | M | `YapToText/UI/MenuBarView.swift` | The heart button help text and accessibility label say Support YapToText. | Same reason: no tip flow in this fork. | Menu bar tooltip and VoiceOver label only. The button action does not change. |
 | M | `YapToTextTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
+| M | `YapToText.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
 
 Files with the old name string that have no change, with reason:
 
@@ -171,6 +181,6 @@ Files with the old name string that have no change, with reason:
   links. A link opens only after a click. It is not a network call of the app
   and not an identifier of this build.
 - `YapToText.xcodeproj/project.pbxproj` keeps the upstream team ID and test
-  bundle ID. `build.sh` overrides the app bundle ID and re-signs the product.
-  The product has none of those values. Edit the project file only if you
-  start to build without `build.sh`.
+  bundle ID. The Debug app bundle ID is `com.whoansi.habla.debug` in the
+  project. The Release app bundle ID stays `com.whoansi.habla`. `build.sh`
+  passes the Release ID on the command line and re-signs the product.
