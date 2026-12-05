@@ -1,6 +1,6 @@
 # Agent instructions
 
-Read this file before a hands-on run or a PR screenshot.
+Read this file before a hands-on run, a remote VM session, or a PR screenshot.
 Product facts are in `FORK.md`.
 
 ## Hands-on runs: use the Tart VM
@@ -17,8 +17,15 @@ Facts:
 - Tart 2.42.0: `/Applications/tart.app`. CLI: `/opt/homebrew/bin/tart`.
   Get new versions from `cirruslabs/tart` GitHub releases.
 - VM: `habla-debug` (`macos-tahoe-xcode` image, 140 GB).
-  Guest: macOS 26, user `admin`, password `admin`. Use SSH.
-  `tart exec` fails on this image (exit 125). Do not retry it.
+  Guest: macOS 26.6.2, Xcode 27.2, user `admin`, password `admin`.
+  Use SSH from the host. `tart exec habla-debug <command>` also works.
+  The form `tart exec habla-debug -- <command>` fails (exit 125).
+- The guest disk persists at `~/.tart/vms/habla-debug/disk.img`.
+  `tart run habla-debug` boots this same disk. `tart stop` keeps it.
+  A new VM appears only after `tart clone` or `tart delete habla-debug`.
+  The OCI rows in `tart list` are the base image. Do not boot them
+  for this work. Do not repeat Tailscale login, SSH keys, or the
+  Git clone on a later boot.
 - The Debug app is `com.whoansi.habla.debug`. It has its own container,
   settings, and TCC grants. Host state stays clean.
 - VM audio input is not proven. Do real-voice dictation on the host
@@ -65,7 +72,45 @@ Procedure:
    Post `yap.debug.marketing on` first: it stops settings writes.
 7. Capture with `screencapture -x -l <window-id>` in the guest.
    Pull the file to the host `/tmp` with `scp`. Attach it (next section).
-   Quit the Debug app by its `.debug` ID. Stop the VM: `tart stop habla-debug`.
+   Quit the Debug app by its `.debug` ID. Leave the VM running.
+   Stop it only when the user asks: `tart stop habla-debug`.
+
+`~/habla-src` is a checkout of the shared host folder for a branch
+that is not on GitHub yet. The durable GitHub checkout is `~/AdLab`
+(next section). Models in the guest home folder are already on the
+disk. The `--dir` shares exist only while `tart run` has those flags.
+
+## Remote agent: same VM
+
+Muse (Bungo) uses this same VM over Tailscale. The host Mac does not
+run Tailscale. Bungo joins the tailnet from its own machine.
+
+The node state is on the guest disk (`/Library/Tailscale`). A later
+boot rejoins the same node. Do not run `tailscale up` again unless
+`tailscale status` says `NeedsLogin`.
+
+- Name: `habla-debug`
+- DNS: `habla-debug.tail80ee71.ts.net`
+- IP: `100.69.43.54` (use the DNS name; this IP belongs to the node)
+- SSH user: `admin`
+- Auth: the ed25519 key with comment `hatch` in `~/.ssh/authorized_keys`
+- Remote Login: On
+- Repo: `/Users/admin/AdLab`, branch `main`, remote `git@github.com:hooansi/habla.git`
+- Models: `~/Library/Application Support/YapToText-bundled-models/` (both files are present)
+
+Connect:
+
+```sh
+ssh -o StrictHostKeyChecking=accept-new admin@habla-debug.tail80ee71.ts.net
+```
+
+Do not use `tart ip` for this path. That address is local to the host
+and can change. Do not send the VM password to the remote agent.
+Do not install a second key.
+
+If that SSH fails, the VM process is stopped or the host Mac is asleep.
+Ask the user to start the VM with the `tart run` command above.
+The remote agent cannot start Tart.
 
 ## PR screenshots: attach, never commit
 
