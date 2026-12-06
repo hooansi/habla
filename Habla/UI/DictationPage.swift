@@ -46,6 +46,14 @@ struct DictationPage: View {
                     SubOptions {
                         Caption("App-wide defaults; any mode can override the timings in its editor. Playback pauses when dictation starts and resumes at full quality when it ends.")
                     }
+                    Toggle("Muffle other audio while dictating", isOn: $settings.mufflePlayback)
+                        .toggleStyle(.switch).controlSize(.small)
+                        .onChange(of: settings.mufflePlayback) { _, on in
+                            if !on { SystemMuffle.shared.cancel() }
+                        }
+                    SubOptions {
+                        Caption("On a Bluetooth headset, other apps keep playing but sound as if they are in the next room, so the headset's drop to phone quality stays hidden. Needs system audio access. Pausing above takes its place when both are on.")
+                    }
 
                 }
 

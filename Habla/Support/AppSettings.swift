@@ -505,6 +505,9 @@ final class AppSettings {
     var appAdaptOverrides: [String: Bool] { didSet { save() } }
     /// Pause whatever's playing (music, video) when dictation starts, resume when it ends.
     var pauseMediaDuringDictation: Bool { didSet { save() } }
+    /// Muffle other apps' audio while dictating on a Bluetooth headset, so the drop to the
+    /// headset's voice link sounds like a next room instead of a broken radio. On by default.
+    var mufflePlayback: Bool { didSet { save() } }
     /// Digit mode-switching while dictating (press 1-9 to pick the post-processing mode).
     /// Off = number keys type normally during dictation.
     var digitModeSwitching: Bool { didSet { save() } }
@@ -665,6 +668,7 @@ final class AppSettings {
         var appAfterInsert: [String: AfterInsertAction]?
         var appAdaptOverrides: [String: Bool]?
         var pauseMediaDuringDictation: Bool?
+        var mufflePlayback: Bool?
         var digitModeSwitching: Bool?
         var panelSnapsBack: Bool?
         var panelDraggedX: Double?
@@ -787,6 +791,7 @@ final class AppSettings {
         appAfterInsert = loaded?.appAfterInsert ?? [:]
         appAdaptOverrides = loaded?.appAdaptOverrides ?? [:]
         pauseMediaDuringDictation = loaded?.pauseMediaDuringDictation ?? true
+        mufflePlayback = loaded?.mufflePlayback ?? true
         digitModeSwitching = loaded?.digitModeSwitching ?? true
         panelSnapsBack = loaded?.panelSnapsBack ?? false
         panelDraggedX = loaded?.panelDraggedX
@@ -947,7 +952,7 @@ final class AppSettings {
             historyPaletteHotkey: historyPaletteHotkey, redoLastHotkey: redoLastHotkey, rightCommandTrigger: rightCommandTrigger, fnKeyTrigger: fnKeyTrigger, rightCommandSpaceSwitcher: rightCommandSpaceSwitcher,
             cancelOnDoubleEscape: cancelOnDoubleEscape,
             activeModeID: activeModeID, perAppModeOverrides: perAppModeOverrides, userName: userName,
-            autoInsert: autoInsert, liveTyping: liveTyping, quickEditDetection: quickEditDetection, smartDictionary: smartDictionary, quickEditKeyEnabled: quickEditKeyEnabled, quickEditTrigger: quickEditTrigger, primaryTriggerKey: primaryTriggerKey, quickEditTriggerKey: quickEditTriggerKey, reviewBeforeInsert: reviewBeforeInsert, reviewLongTextOnly: reviewLongTextOnly, appInsertionOverrides: appInsertionOverrides, appAfterInsert: appAfterInsert, appAdaptOverrides: appAdaptOverrides, pauseMediaDuringDictation: pauseMediaDuringDictation, digitModeSwitching: digitModeSwitching, panelSnapsBack: panelSnapsBack, panelDraggedX: panelDraggedX, panelDraggedY: panelDraggedY, quickEditPosition: quickEditPosition, quickEditSnapsBack: quickEditSnapsBack, quickEditPreferredTrigger: quickEditPreferredTrigger, quickEditDraggedX: quickEditDraggedX, quickEditDraggedY: quickEditDraggedY, lastSeenWhatsNewVersion: lastSeenWhatsNewVersion, visualizerColorHex: visualizerColorHex, restoreClipboard: restoreClipboard, adaptToSurroundings: adaptToSurroundings, doubleEscapeToCancel: doubleEscapeToCancel, quickEditModelID: quickEditModelID, trimTrailingNewlines: trimTrailingNewlines,
+            autoInsert: autoInsert, liveTyping: liveTyping, quickEditDetection: quickEditDetection, smartDictionary: smartDictionary, quickEditKeyEnabled: quickEditKeyEnabled, quickEditTrigger: quickEditTrigger, primaryTriggerKey: primaryTriggerKey, quickEditTriggerKey: quickEditTriggerKey, reviewBeforeInsert: reviewBeforeInsert, reviewLongTextOnly: reviewLongTextOnly, appInsertionOverrides: appInsertionOverrides, appAfterInsert: appAfterInsert, appAdaptOverrides: appAdaptOverrides, pauseMediaDuringDictation: pauseMediaDuringDictation, mufflePlayback: mufflePlayback, digitModeSwitching: digitModeSwitching, panelSnapsBack: panelSnapsBack, panelDraggedX: panelDraggedX, panelDraggedY: panelDraggedY, quickEditPosition: quickEditPosition, quickEditSnapsBack: quickEditSnapsBack, quickEditPreferredTrigger: quickEditPreferredTrigger, quickEditDraggedX: quickEditDraggedX, quickEditDraggedY: quickEditDraggedY, lastSeenWhatsNewVersion: lastSeenWhatsNewVersion, visualizerColorHex: visualizerColorHex, restoreClipboard: restoreClipboard, adaptToSurroundings: adaptToSurroundings, doubleEscapeToCancel: doubleEscapeToCancel, quickEditModelID: quickEditModelID, trimTrailingNewlines: trimTrailingNewlines,
             appendSpaceAfterInsert: appendSpaceAfterInsert, modelCooldownSeconds: modelCooldownSeconds, aiCleanupEnabled: aiCleanupEnabled, autoContextMode: autoContextMode,
             inputGain: inputGain, autoAmplifyInput: autoAmplifyInput, reduceBackgroundNoise: reduceBackgroundNoise, keepMicWarm: keepMicWarm, micWarmMinutes: micWarmMinutes,
             silenceTimeout: silenceTimeout, maxRecordingSeconds: maxRecordingSeconds,
@@ -1036,6 +1041,7 @@ final class AppSettings {
         if let v = s.appAfterInsert { appAfterInsert = v }
         if let v = s.appAdaptOverrides { appAdaptOverrides = v }
         if let v = s.pauseMediaDuringDictation { pauseMediaDuringDictation = v }
+        if let v = s.mufflePlayback { mufflePlayback = v }
         if let v = s.digitModeSwitching { digitModeSwitching = v }
         if let v = s.panelSnapsBack { panelSnapsBack = v }
         panelDraggedX = s.panelDraggedX

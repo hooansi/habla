@@ -188,6 +188,8 @@ final class DictationController {
     private let permissions: PermissionsManager
     private let models: ModelLibrary
 
+    /// True while this session holds the system muffle. Released when the session ends.
+    private var muffleActive = false
     private let recorder = AudioRecorder()
     private let aiTransformer = FoundationModelsTransformer()
     /// Live FFT spectrum + level for the panel visualizer, read every display frame.
@@ -487,6 +489,22 @@ final class DictationController {
         sessionDeliverySeconds = nil
         sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
+        // Muffle leads the mic: filter the system mix first, let it settle, then open the
+        // headset mic onto sound that is already dull. Pause and muffle do the same job two
+        // ways, so a paused session never muffles.
+        if settings.mufflePlayback, !settings.pauseMediaDuringDictation {
+            muffleActive = SystemMuffle.shared.engageIfNeeded()
+            if muffleActive {
+                let sidAtEngage = sessionID
+                try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
+                guard sidAtEngage == sessionID else {
+                    muffleActive = false
+                    SystemMuffle.shared.release()
+                    startInFlight = false
+                    return
+                }
+            }
+        }
         if settings.pauseMediaDuringDictation { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
@@ -683,6 +701,7 @@ final class DictationController {
                 yapdiag("beginRecording: session cancelled during prologue, aborting")
                 startInFlight = false
                 recorder.stop()
+                if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
                 await engine.cancel()
                 if self.engine === engine { self.engine = nil }
                 return
@@ -705,6 +724,7 @@ final class DictationController {
         } catch {
             yapdiag("beginRecording: THREW \(error)")
             startInFlight = false
+            if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
             recorder.stop()
             await engine.cancel()
             self.engine = nil
@@ -1415,6 +1435,7 @@ final class DictationController {
         level = 0
         sessionTargetApp = nil
         isScratchpadSession = false
+        if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
         if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
         MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
@@ -1474,6 +1495,7 @@ final class DictationController {
         isScratchpadSession = false
         onRecordingDidStop?()
         clearRecoveryMarker()   // deliberate cancel: the user chose to discard, nothing to recover
+        if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
         if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
         MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
