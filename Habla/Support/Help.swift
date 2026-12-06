@@ -374,8 +374,7 @@ struct HelpView: View {
                 .id(a.id)
             }
         }
-        .scrollIndicators(.never)
-    }
+            }
 
     @ViewBuilder
     private func blockView(_ block: HelpBlock) -> some View {

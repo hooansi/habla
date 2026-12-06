@@ -145,8 +145,7 @@ struct HistorySettingsView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .scrollIndicators(.never)
-        }
+                    }
     }
 
     private func recordRow(_ record: DictationRecord) -> some View {

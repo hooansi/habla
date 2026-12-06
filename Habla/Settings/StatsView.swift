@@ -31,8 +31,7 @@ struct StatsView: View {
                 }
                 .padding(20)
             }
-            .scrollIndicators(.never)
-        }
+                    }
         // As a sheet: an ideal size with room to shrink, not a fixed 620x720 slab. The fixed
         // height overflowed short laptop screens and could not be resized away.
         .frame(minWidth: standalone ? nil : 440, idealWidth: standalone ? nil : 620,

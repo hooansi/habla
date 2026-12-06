@@ -61,8 +61,7 @@ struct UtilityView: View {
                 .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .scrollIndicators(.never)
-            .onChange(of: scrollTarget) { _, target in
+                        .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
                 withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(target, anchor: .center) }
             }
