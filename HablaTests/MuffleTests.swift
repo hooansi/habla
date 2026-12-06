@@ -103,6 +103,14 @@ final class MuffleTests: XCTestCase {
         XCTAssertLessThan(muffledRMS, 0.36, "Muffle still ducks the tone (got \(muffledRMS))")
     }
 
+    func testMusicLinkDetection() {
+        XCTAssertTrue(SystemMuffle.isMusicLink(rate: 44100, channels: 2))
+        XCTAssertTrue(SystemMuffle.isMusicLink(rate: 48000, channels: 2))
+        XCTAssertFalse(SystemMuffle.isMusicLink(rate: 16000, channels: 1), "Voice link is not the music link")
+        XCTAssertFalse(SystemMuffle.isMusicLink(rate: 44100, channels: 1), "Mono at a music rate is not stereo music link")
+        XCTAssertFalse(SystemMuffle.isMusicLink(rate: 24000, channels: 2))
+    }
+
     func testRouteSignatureTracksProfileFlip() {
         func output(rate: Double, channels: Int) -> SystemMuffle.OutputInfo {
             SystemMuffle.OutputInfo(uid: "buds", name: "Buds", isBluetooth: true,

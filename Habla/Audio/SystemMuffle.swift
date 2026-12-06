@@ -38,10 +38,16 @@ final class SystemMuffle {
     static let cutoffHz: Float = 1000
     static let room: Float = 35
     static let easeInSeconds: Float = 0.25
+    static let easeOutSeconds: Float = 0.6
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
 
     private(set) var isEngaged = false
+    private var isReleasing = false
+    private var releaseTimer: Timer?
+    private var releaseDeadline: Date?
+    private var releaseGeneration = 0
+    private var idleSince: Date?
     private var tapID: AudioObjectID = 0
     private var aggregateID: AudioObjectID = 0
     private var ioProcID: AudioDeviceIOProcID?
@@ -53,6 +59,8 @@ final class SystemMuffle {
     private var lastCallbackTotal = 0
     private var lastCallbackAt = Date()
     private var rebuildCount = 0
+    private var lastSwapAt: Date = .distantPast
+    private var callbacksAtSwap = 0
     private var routeListenerBlock: AudioObjectPropertyListenerBlock?
     private var deviceListeners: [(object: AudioObjectID, address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
     private var listenedDeviceID: AudioDeviceID = 0
@@ -62,6 +70,18 @@ final class SystemMuffle {
     /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
     /// so the caller can hold the microphone for the lead time before it opens.
     func engageIfNeeded() -> Bool {
+        if isEngaged, isReleasing {
+            // A new dictation starts while the previous release is still waiting
+            // for the flip: keep the chain, cancel the release, muffle again.
+            releaseGeneration += 1
+            releaseTimer?.invalidate()
+            releaseTimer = nil
+            isReleasing = false
+            rebuildCount = 0
+            rampDepth(to: 1, seconds: Self.easeInSeconds)
+            muffleNote("re-engaged during release; keeping the chain")
+            return true
+        }
         guard !isEngaged else { return isEngaged }
         guard #available(macOS 14.2, *) else {
             muffleNote("needs macOS 14.2; leaving playback alone")
@@ -84,19 +104,32 @@ final class SystemMuffle {
         return true
     }
 
-    /// Lift the muffle as soon as the mic closes. Holding the replay chain after
-    /// that would pin the headset on its voice link: the aggregate keeps the output
-    /// device running at the voice rate, so the music link can never come back
-    /// while we hold it. Let go at once; the direct sound returns on the voice
-    /// link for the moment the profile needs to flip, then at full quality.
+    /// Start the release when the mic closes. Measured on Nothing Ear (3): the
+    /// profile flip back to the music link is gated by the retired mic engines,
+    /// not by this replay chain — with the muffle held and the mic closed, the
+    /// route flipped and the watcher swapped the replay onto the music link.
+    /// So hold the replay through the flip (checkRelease eases out once the
+    /// music link is back), and the user never hears the loud voice-link stage
+    /// or the renegotiation gap. An idle output or the deadline ends it early.
     func release() {
-        guard isEngaged else { return }
-        yapdiag("muffle: mic closed; releasing")
-        finishRelease()
+        guard isEngaged, !isReleasing else { return }
+        isReleasing = true
+        idleSince = nil
+        releaseDeadline = Date().addingTimeInterval(20)
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.checkRelease() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        releaseTimer = timer
+        checkRelease()
     }
 
     /// Tear the tap down at once. Use on quit and when the user turns the setting off.
     func cancel() {
+        releaseGeneration += 1
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        isReleasing = false
         removeRouteListeners()
         if isEngaged { teardown() }
         isEngaged = false
@@ -240,10 +273,59 @@ final class SystemMuffle {
             if abs(next - target) < 0.001 {
                 timer.invalidate()
                 if self.rampTimer === timer { self.rampTimer = nil }
+                if target == 0, self.isReleasing { self.finishRelease() }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         rampTimer = timer
+    }
+
+    /// True when a route reading is the music link: stereo at a music rate.
+    nonisolated static func isMusicLink(rate: Double, channels: Int) -> Bool {
+        rate >= 40000 && channels >= 2
+    }
+
+    private func checkRelease() {
+        guard isEngaged, isReleasing else { return }
+        guard let output = Self.defaultOutput() else {
+            finishRelease()
+            return
+        }
+        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
+        if Self.isMusicLink(rate: rate, channels: output.channels) {
+            releaseTimer?.invalidate()
+            releaseTimer = nil
+            yapdiag("muffle: music link back; easing out")
+            rampDepth(to: 0, seconds: Self.easeOutSeconds)
+            // The ramp timer finishes the release; a stalled timer must not
+            // leave the tap up, so finish from a deadline too.
+            let generation = releaseGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(Self.easeOutSeconds) + 1) { [weak self] in
+                guard let self, self.releaseGeneration == generation, self.isReleasing, self.isEngaged else { return }
+                self.finishRelease()
+            }
+            return
+        }
+        // One idle reading is not enough: during the profile renegotiation the
+        // HAL can report the new output object as not running while music is
+        // clearly playing (measured: tone at full level, one false idle read,
+        // release tore down early). Demand a sustained idle before believing it.
+        if !output.isRunning {
+            if let idleSince {
+                if Date().timeIntervalSince(idleSince) > 1.5 {
+                    yapdiag("muffle: output idle; releasing")
+                    finishRelease()
+                }
+            } else {
+                idleSince = Date()
+            }
+            return
+        }
+        idleSince = nil
+        if Date() >= (releaseDeadline ?? .distantFuture) {
+            yapdiag("muffle: release deadline hit; releasing")
+            finishRelease()
+        }
     }
 
     // MARK: Route watch
@@ -329,6 +411,15 @@ final class SystemMuffle {
             lastCallbackTotal = total
             lastCallbackAt = Date()
         }
+        // The rebuild budget counts consecutive dead chains, not lifetime swaps:
+        // a chain that has run healthily for a few seconds earns the budget back,
+        // so route churn (a headset power-cycling on a table) swaps and recovers
+        // instead of exhausting the cap and failing open mid-dictation.
+        if rebuildCount > 0, total > callbacksAtSwap,
+           Date().timeIntervalSince(lastSwapAt) > 3,
+           Date().timeIntervalSince(lastCallbackAt) < 0.5 {
+            rebuildCount = 0
+        }
         let signatureNow = Self.signature(output)
         let stalled = Date().timeIntervalSince(lastCallbackAt) > 1.0
         guard signatureNow != builtSignature || stalled else { return }
@@ -338,6 +429,8 @@ final class SystemMuffle {
             return
         }
         rebuildCount += 1
+        lastSwapAt = Date()
+        callbacksAtSwap = total
         muffleNote("route changed or replay stalled (\(builtSignature) -> \(signatureNow), stalled=\(stalled)); swapping replay")
         // Build the new chain first and destroy the old one only once the new IO
         // runs, so the direct path is never left unmuted by our own teardown.
@@ -366,6 +459,11 @@ final class SystemMuffle {
 
     private func finishRelease() {
         guard isEngaged else { return }
+        releaseGeneration += 1
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        idleSince = nil
+        isReleasing = false
         isEngaged = false
         removeRouteListeners()
         teardown()
