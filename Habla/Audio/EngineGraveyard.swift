@@ -23,11 +23,8 @@ import AVFoundation
 final class EngineGraveyard {
     static let shared = EngineGraveyard()
 
-    /// Seconds with no configuration change before a release is safe.
     static let quietSeconds: TimeInterval = 10
-    /// Longest total hold for one batch, even under repeated configuration changes.
     static let maxHoldSeconds: TimeInterval = 30
-    /// A change this recent means a burst may still be in flight; never release inside it.
     static let burstSeconds: TimeInterval = 3
 
     private var engines: [AVAudioEngine] = []
@@ -44,8 +41,8 @@ final class EngineGraveyard {
         ) { [weak self] _ in DispatchQueue.main.async { self?.deviceActivity() } }
     }
 
-    /// Hand over an engine that has already had its tap removed and been stopped and reset.
-    /// Safe from any thread: the block keeps the engine alive until it is on the list.
+    /// Hand over an engine that has already had its tap removed and been stopped
+    /// and reset. Safe from any thread.
     func bury(_ engine: AVAudioEngine) {
         DispatchQueue.main.async {
             if self.firstBuriedAt == nil { self.firstBuriedAt = Date() }
@@ -63,8 +60,6 @@ final class EngineGraveyard {
         return now.timeIntervalSince(firstBuried) >= maxHoldSeconds && quietFor >= burstSeconds
     }
 
-    /// Any configuration change pushes the quiet purge out again: a release has to land
-    /// in silence. The cap timer is separate and is never pushed out.
     private func deviceActivity() {
         lastChangeAt = Date()
         purge?.cancel()
@@ -86,7 +81,6 @@ final class EngineGraveyard {
             guard let self else { return }
             self.capPurge = nil
             if !self.releaseIfSafe() {
-                // A burst is in flight right at the cap. Try again just past it.
                 let retry = DispatchWorkItem { [weak self] in
                     self?.capPurge = nil
                     _ = self?.releaseIfSafe()
