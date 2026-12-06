@@ -490,9 +490,11 @@ final class DictationController {
         sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
         // Muffle leads the mic: filter the system mix first, let it settle, then open the
-        // headset mic onto sound that is already dull. Pause and muffle do the same job two
-        // ways, so a paused session never muffles.
-        if settings.mufflePlayback, !settings.pauseMediaDuringDictation {
+        // headset mic onto sound that is already dull. Muffle keeps the music playing, so
+        // it takes precedence over Pause: both default on, and if Pause won, the muffle
+        // would never run and the music would simply stop. Pause still applies when the
+        // muffle cannot engage (wired output, old macOS, tap failure).
+        if settings.mufflePlayback {
             muffleActive = SystemMuffle.shared.engageIfNeeded()
             if muffleActive {
                 let sidAtEngage = sessionID
@@ -505,7 +507,7 @@ final class DictationController {
                 }
             }
         }
-        if settings.pauseMediaDuringDictation { MediaPauser.pauseIfPlaying() }
+        if settings.pauseMediaDuringDictation, !muffleActive { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
 

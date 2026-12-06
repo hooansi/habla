@@ -37,17 +37,6 @@ final class MuffleTests: XCTestCase {
         XCTAssertTrue(reloaded.mufflePlayback, "A file with no muffle key loads with muffle on")
     }
 
-    func testRecoveryDecision() {
-        // Parked at the voice rate with nothing playing and no voice mic: lift.
-        XCTAssertTrue(SystemMuffle.isRecovered(rate: 16000, channels: 1, outputRunning: false, micVoiceActive: false))
-        // Music still playing at the voice rate: keep holding.
-        XCTAssertFalse(SystemMuffle.isRecovered(rate: 16000, channels: 1, outputRunning: true, micVoiceActive: false))
-        // A voice mic still running always holds, even when the output looks idle.
-        XCTAssertFalse(SystemMuffle.isRecovered(rate: 44100, channels: 2, outputRunning: false, micVoiceActive: true))
-        // Music link back: lift.
-        XCTAssertTrue(SystemMuffle.isRecovered(rate: 44100, channels: 2, outputRunning: true, micVoiceActive: false))
-    }
-
     func testProcessorDullsHighFrequencyAtFullDepth() throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
         func runRMS(depth: Float) throws -> Float {
@@ -81,5 +70,48 @@ final class MuffleTests: XCTestCase {
         let muffled = try runRMS(depth: 1)
         XCTAssertGreaterThan(open, 0.3)
         XCTAssertLessThan(muffled, open * 0.35, "Full muffle cuts an 8 kHz tone to under a third")
+    }
+
+    func testProcessorKeepsBodyAtVoiceRate() throws {
+        // On the Bluetooth voice link the callback runs at 16 kHz. A 440 Hz tone is
+        // the body of the music: fully muffled it must stay clearly present, or the
+        // user hears the music vanish. Guards the filter-rate fix (the processor
+        // once computed its cutoffs for 48 kHz while running at 16 kHz, which
+        // pulled the 1000 Hz ceiling down to ~333 Hz) and the duck level.
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1))
+        let processor = MuffleProcessor()
+        processor.configure(rate: 16000, channels: 1)
+        processor.depth = 1
+        let frames: AVAudioFrameCount = 8192
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        let list = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+        let samples = try XCTUnwrap(list[0].mData).assumingMemoryBound(to: Float.self)
+        for frame in 0..<Int(frames) {
+            samples[frame] = sin(2 * Float.pi * 440 * Float(frame) / 16000) * 0.5
+        }
+        processor.process(input: buffer.audioBufferList, output: buffer.mutableAudioBufferList)
+        var sum: Float = 0
+        var count = 0
+        for frame in 6000..<Int(frames) {
+            sum += samples[frame] * samples[frame]
+            count += 1
+        }
+        let muffledRMS = sqrt(sum / Float(count))
+        // Open 440 Hz at 0.5 amplitude has RMS ~0.354. Demand at least ~40% of it.
+        XCTAssertGreaterThan(muffledRMS, 0.14, "Muffled body tone stays present at voice rate (got \(muffledRMS))")
+        XCTAssertLessThan(muffledRMS, 0.36, "Muffle still ducks the tone (got \(muffledRMS))")
+    }
+
+    func testRouteSignatureTracksProfileFlip() {
+        func output(rate: Double, channels: Int) -> SystemMuffle.OutputInfo {
+            SystemMuffle.OutputInfo(uid: "buds", name: "Buds", isBluetooth: true,
+                                    nominalRate: rate, physicalRate: rate, channels: channels, isRunning: true)
+        }
+        XCTAssertEqual(SystemMuffle.signature(output(rate: 44100, channels: 2)),
+                       SystemMuffle.signature(output(rate: 44100, channels: 2)))
+        XCTAssertNotEqual(SystemMuffle.signature(output(rate: 44100, channels: 2)),
+                          SystemMuffle.signature(output(rate: 16000, channels: 1)),
+                          "The music-to-voice flip must change the signature so the replay rebuilds")
     }
 }

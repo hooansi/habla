@@ -514,6 +514,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 _ = SystemMuffle.shared.engageIfNeeded()
             }
         }
+        dnc.addObserver(forName: .init("yap.debug.probestart"), object: nil, queue: .main) { _ in
+            if #available(macOS 14.2, *) { AudioLevelProbe.shared.start() }
+        }
+        dnc.addObserver(forName: .init("yap.debug.probestop"), object: nil, queue: .main) { _ in
+            if #available(macOS 14.2, *) { AudioLevelProbe.shared.stopAndDump() }
+        }
         dnc.addObserver(forName: .init("yap.debug.simulateStall"), object: nil, queue: .main) { [weak self] _ in
             self?.state.controller.debugSimulateStall()
         }

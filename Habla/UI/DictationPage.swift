@@ -52,7 +52,7 @@ struct DictationPage: View {
                             if !on { SystemMuffle.shared.cancel() }
                         }
                     SubOptions {
-                        Caption("On a Bluetooth headset, other apps keep playing but sound as if they are in the next room, so the headset's drop to phone quality stays hidden. Needs system audio access. Pausing above takes its place when both are on.")
+                        Caption("On a Bluetooth headset, other apps keep playing but sound as if they are in the next room, so the headset's drop to phone quality stays hidden. Needs system audio access. On Bluetooth it replaces Pause above; Pause still applies on wired output.")
                     }
 
                 }

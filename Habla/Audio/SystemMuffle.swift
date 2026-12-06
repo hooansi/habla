@@ -4,6 +4,16 @@ import os
 
 private let muffleLogger = Logger(subsystem: "com.whoansi.habla", category: "muffle")
 
+/// Monotonic host clock in seconds, for the level probe's time series.
+func muffleHostSeconds() -> Double {
+    struct Timebase { static let info: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return info
+    }() }
+    return Double(mach_absolute_time()) * Double(Timebase.info.numer) / Double(Timebase.info.denom) / 1_000_000_000
+}
+
 /// Fault-line log for the muffle. The dictation tracer is Debug-only; these lines carry
 /// no speech content, so they stay on in Release for field diagnosis.
 func muffleNote(_ message: String) {
@@ -28,28 +38,28 @@ final class SystemMuffle {
     static let cutoffHz: Float = 1000
     static let room: Float = 35
     static let easeInSeconds: Float = 0.25
-    static let easeOutSeconds: Float = 0.80
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
 
     private(set) var isEngaged = false
-    private var isReleasing = false
     private var tapID: AudioObjectID = 0
     private var aggregateID: AudioObjectID = 0
     private var ioProcID: AudioDeviceIOProcID?
     private let processor = MuffleProcessor()
     private var rampTimer: Timer?
     private var statsTimer: Timer?
-    private var releaseTimer: Timer?
-    private var releaseDeadline: Date?
-    private var generation = 0
+    private var routeWatchTimer: Timer?
+    private var builtSignature = ""
+    private var lastCallbackTotal = 0
+    private var lastCallbackAt = Date()
+    private var rebuildCount = 0
 
     private init() {}
 
     /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
     /// so the caller can hold the microphone for the lead time before it opens.
     func engageIfNeeded() -> Bool {
-        guard !isEngaged, !isReleasing else { return isEngaged }
+        guard !isEngaged else { return isEngaged }
         guard #available(macOS 14.2, *) else {
             muffleNote("needs macOS 14.2; leaving playback alone")
             return false
@@ -62,6 +72,8 @@ final class SystemMuffle {
             muffleNote("output \(output.name) is not Bluetooth; leaving playback alone")
             return false
         }
+        processor.clearLevelBins()
+        rebuildCount = 0
         guard startTap(outputUID: output.uid) else { return false }
         isEngaged = true
         rampDepth(to: 1, seconds: Self.easeInSeconds)
@@ -69,27 +81,19 @@ final class SystemMuffle {
         return true
     }
 
-    /// Lift the muffle once the headset is back on its music link. The route can take
-    /// seconds to return after the mic closes, so poll it. A deadline lifts the muffle
-    /// anyway: a stuck muffle is worse than an early lift.
+    /// Lift the muffle as soon as the mic closes. Holding the replay chain after
+    /// that would pin the headset on its voice link: the aggregate keeps the output
+    /// device running at the voice rate, so the music link can never come back
+    /// while we hold it. Let go at once; the direct sound returns on the voice
+    /// link for the moment the profile needs to flip, then at full quality.
     func release() {
-        guard isEngaged, !isReleasing else { return }
-        isReleasing = true
-        releaseDeadline = Date().addingTimeInterval(20)
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.checkRelease() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        releaseTimer = timer
-        checkRelease()
+        guard isEngaged else { return }
+        yapdiag("muffle: mic closed; releasing")
+        finishRelease()
     }
 
     /// Tear the tap down at once. Use on quit and when the user turns the setting off.
     func cancel() {
-        generation += 1
-        releaseTimer?.invalidate()
-        releaseTimer = nil
-        isReleasing = false
         if isEngaged { teardown() }
         isEngaged = false
     }
@@ -120,9 +124,16 @@ final class SystemMuffle {
             teardown()
             return false
         }
+        // The filter runs at the aggregate's rate, which follows the output device:
+        // 44.1/48 kHz on the music link, 16 kHz on the voice link. Configure with the
+        // device's real rate, not the tap's, or every cutoff lands at the wrong place.
+        let outputNow = Self.defaultOutput()
+        builtSignature = outputNow.map { Self.signature($0) } ?? outputUID
         if let format = Self.tapFormat(newTapID) {
             muffleNote("tap format \(Int(format.mSampleRate)) Hz, \(format.mChannelsPerFrame) ch")
-            processor.configure(rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
+            let deviceRate = outputNow.map { $0.physicalRate > 0 ? $0.physicalRate : $0.nominalRate } ?? 0
+            processor.configure(rate: deviceRate > 0 ? deviceRate : format.mSampleRate,
+                                channels: Int(format.mChannelsPerFrame))
         }
         let aggregateUID = "com.whoansi.habla.muffle.\(UUID().uuidString)"
         let spec: [String: Any] = [
@@ -173,10 +184,13 @@ final class SystemMuffle {
         }
         RunLoop.main.add(stats, forMode: .common)
         statsTimer = stats
+        startRouteWatch()
         return true
     }
 
     private func teardown() {
+        routeWatchTimer?.invalidate()
+        routeWatchTimer = nil
         statsTimer?.invalidate()
         statsTimer = nil
         rampTimer?.invalidate()
@@ -197,7 +211,7 @@ final class SystemMuffle {
         processor.reset()
     }
 
-    // MARK: Depth ramp and release watch
+    // MARK: Depth ramp and route watch
 
     private func rampDepth(to target: Float, seconds: Float) {
         rampTimer?.invalidate()
@@ -210,37 +224,77 @@ final class SystemMuffle {
             if abs(next - target) < 0.001 {
                 timer.invalidate()
                 if self.rampTimer === timer { self.rampTimer = nil }
-                if target == 0, self.isReleasing { self.finishRelease() }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         rampTimer = timer
     }
 
-    private func checkRelease() {
-        guard isEngaged, isReleasing else { return }
-        let recovered = Self.routeRecovered()
-        let expired = Date() >= (releaseDeadline ?? .distantFuture)
-        guard recovered || expired else { return }
-        releaseTimer?.invalidate()
-        releaseTimer = nil
-        yapdiag(recovered ? "muffle: music link back; easing out" : "muffle: release deadline hit; easing out")
-        rampDepth(to: 0, seconds: Self.easeOutSeconds)
-        // A zero-length ease finishes in the timer. A stalled timer still ends the tap.
-        let gen = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(Self.easeOutSeconds) + 1) { [weak self] in
-            guard let self, self.generation == gen, self.isReleasing, self.isEngaged else { return }
-            self.finishRelease()
+    // MARK: Route watch
+
+    /// Identity of the output route the replay chain was built against.
+    nonisolated static func signature(_ output: OutputInfo) -> String {
+        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
+        return "\(output.uid)|\(Int(rate))|\(output.channels)"
+    }
+
+    /// Watch for the Bluetooth profile flip while engaged. The flip (music link to
+    /// voice link when the mic opens) kills the aggregate built on the old format:
+    /// its IO cycle never runs again, and the user hears silence. Rebuild the chain
+    /// against the new route. A silent IO cycle for over a second means the same.
+    private func startRouteWatch() {
+        routeWatchTimer?.invalidate()
+        lastCallbackTotal = processor.totalCallbacks
+        lastCallbackAt = Date()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.checkRouteWatch() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        routeWatchTimer = timer
+    }
+
+    private func checkRouteWatch() {
+        guard isEngaged else { return }
+        guard let output = Self.defaultOutput(), output.isBluetooth else { return }
+        let total = processor.totalCallbacks
+        if total != lastCallbackTotal {
+            lastCallbackTotal = total
+            lastCallbackAt = Date()
+        }
+        let signatureNow = Self.signature(output)
+        let stalled = Date().timeIntervalSince(lastCallbackAt) > 1.0
+        guard signatureNow != builtSignature || stalled else { return }
+        guard rebuildCount < 3 else {
+            muffleNote("replay still dead after \(rebuildCount) rebuilds; failing open to direct audio")
+            cancel()
+            return
+        }
+        rebuildCount += 1
+        muffleNote("route changed or replay stalled (\(builtSignature) -> \(signatureNow), stalled=\(stalled)); rebuilding replay")
+        let depthBefore = processor.depth
+        teardown()
+        if #available(macOS 14.2, *), startTap(outputUID: output.uid) {
+            processor.depth = depthBefore
+        } else {
+            isEngaged = false
+            muffleNote("rebuild failed; leaving playback alone")
         }
     }
 
     private func finishRelease() {
         guard isEngaged else { return }
-        isReleasing = false
         isEngaged = false
         teardown()
         yapdiag("muffle: released")
     }
+
+    // MARK: Level probe access
+
+    /// The replay level bins the processor recorded since the tap started.
+    func probeBins() -> [MuffleProcessor.LevelBin] { processor.levelBins() }
+
+    /// Current filter depth (0 = open, 1 = fully muffled), for probe route samples.
+    var probeDepth: Float { processor.depth }
 }
 
 // MARK: - HAL reads
@@ -274,42 +328,6 @@ extension SystemMuffle {
                 || transport == kAudioDeviceTransportTypeBluetoothLE,
             nominalRate: nominal, physicalRate: physical, channels: channels,
             isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
-    }
-
-    /// The pure recovery decision, split out for tests. An idle output parks at the
-    /// last voice rate after the song ends, so a parked rate alone must not hold the
-    /// muffle: with nothing playing and no voice mic running, lift at once.
-    nonisolated static func isRecovered(rate: Double, channels: Int, outputRunning: Bool, micVoiceActive: Bool) -> Bool {
-        if micVoiceActive { return false }
-        if !outputRunning { return true }
-        return rate >= 40000 && channels >= 2
-    }
-
-    /// True when the headset is back on its music link, or nothing is playing and
-    /// no headset mic device runs at a voice rate.
-    static func routeRecovered() -> Bool {
-        guard let output = defaultOutput() else { return true }
-        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
-        var micVoiceActive = false
-        if let mic = voiceMic(named: output.name), mic.active, mic.rate > 0, mic.rate < 40000 {
-            micVoiceActive = true
-        }
-        return isRecovered(rate: rate, channels: output.channels,
-                           outputRunning: output.isRunning, micVoiceActive: micVoiceActive)
-    }
-
-    private static func voiceMic(named outputName: String) -> (active: Bool, rate: Double)? {
-        for id in deviceIDs() {
-            let transport = uint32(id, kAudioDevicePropertyTransportType) ?? 0
-            guard transport == kAudioDeviceTransportTypeBluetooth
-                    || transport == kAudioDeviceTransportTypeBluetoothLE else { continue }
-            guard channelCount(id, scope: kAudioObjectPropertyScopeInput) > 0,
-                  channelCount(id, scope: kAudioObjectPropertyScopeOutput) == 0 else { continue }
-            guard string(id, kAudioObjectPropertyName) == outputName else { continue }
-            let active = (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0
-            return (active, float64(id, kAudioDevicePropertyNominalSampleRate) ?? 0)
-        }
-        return nil
     }
 
     /// This process as a HAL process object, so the tap can leave our own output out.
@@ -461,6 +479,52 @@ final class MuffleProcessor: @unchecked Sendable {
     private var statCallbacks = 0
     private var statInputPeak: Float = 0
     private var statOutputPeak: Float = 0
+    private var callbackTotal = 0
+
+    /// Monotonic IO callback count, for stall detection. Call from any thread.
+    var totalCallbacks: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return callbackTotal
+    }
+
+    /// One 50 ms slice of input/output level, recorded for the level probe.
+    struct LevelBin {
+        var t: Double
+        var inRMS: Float
+        var outRMS: Float
+        var inPeak: Float
+        var outPeak: Float
+        var depth: Float
+    }
+
+    private var levelBinList: [LevelBin] = []
+    private var binInSq: Double = 0
+    private var binOutSq: Double = 0
+    private var binInPeak: Float = 0
+    private var binOutPeak: Float = 0
+    private var binSamples = 0
+    private var binFrames = 0
+
+    /// Read the recorded level bins. Call from any thread.
+    func levelBins() -> [LevelBin] {
+        lock.lock()
+        defer { lock.unlock() }
+        return levelBinList
+    }
+
+    /// Drop all recorded level bins. Call from any thread.
+    func clearLevelBins() {
+        lock.lock()
+        levelBinList = []
+        binInSq = 0
+        binOutSq = 0
+        binInPeak = 0
+        binOutPeak = 0
+        binSamples = 0
+        binFrames = 0
+        lock.unlock()
+    }
 
     /// Read and clear the per-second IO counters. Call from any thread.
     func drainStats() -> (callbacks: Int, inputPeak: Float, outputPeak: Float) {
@@ -534,17 +598,21 @@ final class MuffleProcessor: @unchecked Sendable {
         let hz = Float(exp(log(Double(openHz)) + (log(Double(closedHz)) - log(Double(openHz))) * Double(amount)))
         let low = Self.biquad(kind: .lowPass, frequency: hz, rate: Float(rate))
         let high = Self.biquad(kind: .highPass, frequency: 180, rate: Float(rate))
-        let gain = Float(pow(10.0, Double(-6 * amount) / 20.0))
+        let gain = Float(pow(10.0, Double(-3 * amount) / 20.0))
         let wet = (SystemMuffle.room / 100) * amount * 0.6
         let delayFrames = min(max(Int(0.045 * rate), 1), 16383)
         let muffled = amount > 0.02
+        let framesPerBin = max(Int(rate * 0.05), 1)
         statCallbacks += 1
+        callbackTotal += 1
         for frame in 0..<frames {
             for channel in 0..<outChannels {
                 let source = min(channel, inChannels - 1)
                 var value = readSample(inputs, frame: frame, channel: source,
                                        interleaved: inInterleaved)
                 if abs(value) > statInputPeak { statInputPeak = abs(value) }
+                binInSq += Double(value * value)
+                if abs(value) > binInPeak { binInPeak = abs(value) }
                 if muffled {
                     value = Self.run(low, state: &lowState[channel], value)
                     value = Self.run(high, state: &highState[channel], value)
@@ -556,8 +624,27 @@ final class MuffleProcessor: @unchecked Sendable {
                 }
                 let outValue = value * gain
                 if abs(outValue) > statOutputPeak { statOutputPeak = abs(outValue) }
+                binOutSq += Double(outValue * outValue)
+                if abs(outValue) > binOutPeak { binOutPeak = abs(outValue) }
+                binSamples += 1
                 writeSample(outputs, frame: frame, channel: channel,
                             interleaved: outInterleaved, value: outValue)
+            }
+            binFrames += 1
+            if binFrames >= framesPerBin {
+                let n = max(binSamples, 1)
+                levelBinList.append(LevelBin(
+                    t: muffleHostSeconds(),
+                    inRMS: Float(sqrt(binInSq / Double(n))),
+                    outRMS: Float(sqrt(binOutSq / Double(n))),
+                    inPeak: binInPeak, outPeak: binOutPeak, depth: amount))
+                binInSq = 0
+                binOutSq = 0
+                binInPeak = 0
+                binOutPeak = 0
+                binSamples = 0
+                binFrames = 0
+                if levelBinList.count > 7200 { levelBinList.removeFirst(600) }
             }
         }
     }
