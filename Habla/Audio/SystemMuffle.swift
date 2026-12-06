@@ -53,6 +53,9 @@ final class SystemMuffle {
     private var lastCallbackTotal = 0
     private var lastCallbackAt = Date()
     private var rebuildCount = 0
+    private var routeListenerBlock: AudioObjectPropertyListenerBlock?
+    private var deviceListeners: [(object: AudioObjectID, address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
+    private var listenedDeviceID: AudioDeviceID = 0
 
     private init() {}
 
@@ -94,6 +97,7 @@ final class SystemMuffle {
 
     /// Tear the tap down at once. Use on quit and when the user turns the setting off.
     func cancel() {
+        removeRouteListeners()
         if isEngaged { teardown() }
         isEngaged = false
     }
@@ -102,6 +106,12 @@ final class SystemMuffle {
 
     @available(macOS 14.2, *)
     private func startTap(outputUID: String) -> Bool {
+        // A swap builds the new chain while the old one still exists; drop the old
+        // chain's timers so only the new chain reports stats and watches the route.
+        statsTimer?.invalidate()
+        statsTimer = nil
+        routeWatchTimer?.invalidate()
+        routeWatchTimer = nil
         let ownProcess = Self.ownProcessObject()
         let exclude = ownProcess.map { [$0] } ?? []
         muffleNote("exclude own process: \(ownProcess != nil ? "yes" : "NOT FOUND")")
@@ -195,20 +205,26 @@ final class SystemMuffle {
         statsTimer = nil
         rampTimer?.invalidate()
         rampTimer = nil
-        if aggregateID != 0, let ioProcID {
-            AudioDeviceStop(aggregateID, ioProcID)
-            AudioDeviceDestroyIOProcID(aggregateID, ioProcID)
-        }
+        destroyChain(tap: tapID, aggregate: aggregateID, proc: ioProcID)
+        tapID = 0
+        aggregateID = 0
         ioProcID = nil
-        if aggregateID != 0 {
-            AudioHardwareDestroyAggregateDevice(aggregateID)
-            aggregateID = 0
-        }
-        if tapID != 0 {
-            if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(tapID) }
-            tapID = 0
-        }
         processor.reset()
+    }
+
+    /// Stop and destroy one tap chain. The route listeners survive this: a swap
+    /// destroys the old chain only after the new one is running.
+    private func destroyChain(tap: AudioObjectID, aggregate: AudioObjectID, proc: AudioDeviceIOProcID?) {
+        if aggregate != 0, let proc {
+            AudioDeviceStop(aggregate, proc)
+            AudioDeviceDestroyIOProcID(aggregate, proc)
+        }
+        if aggregate != 0 {
+            AudioHardwareDestroyAggregateDevice(aggregate)
+        }
+        if tap != 0 {
+            if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(tap) }
+        }
     }
 
     // MARK: Depth ramp and route watch
@@ -240,21 +256,73 @@ final class SystemMuffle {
 
     /// Watch for the Bluetooth profile flip while engaged. The flip (music link to
     /// voice link when the mic opens) kills the aggregate built on the old format:
-    /// its IO cycle never runs again, and the user hears silence. Rebuild the chain
-    /// against the new route. A silent IO cycle for over a second means the same.
+    /// its IO cycle never runs again, and the user hears silence. Property
+    /// listeners hear the flip the moment it happens; a slow timer backstop also
+    /// catches a silent IO cycle, which means the same death with no event.
     private func startRouteWatch() {
         routeWatchTimer?.invalidate()
         lastCallbackTotal = processor.totalCallbacks
         lastCallbackAt = Date()
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+        installRouteListeners()
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.checkRouteWatch() }
         }
         RunLoop.main.add(timer, forMode: .common)
         routeWatchTimer = timer
     }
 
+    private func installRouteListeners() {
+        guard routeListenerBlock == nil else {
+            retargetDeviceListener()
+            return
+        }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.checkRouteWatch() }
+        }
+        routeListenerBlock = block
+        var addr = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main, block)
+        retargetDeviceListener()
+    }
+
+    /// Keep the rate and stream listeners on whichever device is the output now.
+    private func retargetDeviceListener() {
+        guard let block = routeListenerBlock,
+              let id = Self.systemDevice(kAudioHardwarePropertyDefaultOutputDevice),
+              id != listenedDeviceID else { return }
+        for (object, var address, listener) in deviceListeners {
+            AudioObjectRemovePropertyListenerBlock(object, &address, .main, listener)
+        }
+        deviceListeners = []
+        listenedDeviceID = id
+        let watched: [(AudioObjectPropertySelector, AudioObjectPropertyScope)] = [
+            (kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal),
+            (kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput),
+        ]
+        for (selector, scope) in watched {
+            var addr = Self.address(selector, scope: scope)
+            if AudioObjectAddPropertyListenerBlock(id, &addr, .main, block) == noErr {
+                deviceListeners.append((id, addr, block))
+            }
+        }
+    }
+
+    private func removeRouteListeners() {
+        if let block = routeListenerBlock {
+            var addr = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main, block)
+            routeListenerBlock = nil
+        }
+        for (object, var address, listener) in deviceListeners {
+            AudioObjectRemovePropertyListenerBlock(object, &address, .main, listener)
+        }
+        deviceListeners = []
+        listenedDeviceID = 0
+    }
+
     private func checkRouteWatch() {
         guard isEngaged else { return }
+        retargetDeviceListener()
         guard let output = Self.defaultOutput(), output.isBluetooth else { return }
         let total = processor.totalCallbacks
         if total != lastCallbackTotal {
@@ -270,11 +338,26 @@ final class SystemMuffle {
             return
         }
         rebuildCount += 1
-        muffleNote("route changed or replay stalled (\(builtSignature) -> \(signatureNow), stalled=\(stalled)); rebuilding replay")
+        muffleNote("route changed or replay stalled (\(builtSignature) -> \(signatureNow), stalled=\(stalled)); swapping replay")
+        // Build the new chain first and destroy the old one only once the new IO
+        // runs, so the direct path is never left unmuted by our own teardown.
         let depthBefore = processor.depth
-        teardown()
+        let oldTap = tapID
+        let oldAggregate = aggregateID
+        let oldProc = ioProcID
+        tapID = 0
+        aggregateID = 0
+        ioProcID = nil
         if #available(macOS 14.2, *), startTap(outputUID: output.uid) {
             processor.depth = depthBefore
+            destroyChain(tap: oldTap, aggregate: oldAggregate, proc: oldProc)
+        } else if oldAggregate != 0 {
+            tapID = oldTap
+            aggregateID = oldAggregate
+            ioProcID = oldProc
+            processor.depth = depthBefore
+            startRouteWatch()
+            muffleNote("swap failed; keeping previous replay chain")
         } else {
             isEngaged = false
             muffleNote("rebuild failed; leaving playback alone")
@@ -284,6 +367,7 @@ final class SystemMuffle {
     private func finishRelease() {
         guard isEngaged else { return }
         isEngaged = false
+        removeRouteListeners()
         teardown()
         yapdiag("muffle: released")
     }
