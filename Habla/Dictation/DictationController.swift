@@ -532,7 +532,9 @@ final class DictationController {
                 }
             }
         }
-        if settings.pauseMediaDuringDictation, !muffleActive { MediaPauser.pauseIfPlaying() }
+        // A substituted Mac-mic session also skips Pause: the music never dropped,
+        // so there is nothing to pause away from. Music simply keeps playing.
+        if settings.pauseMediaDuringDictation, !muffleActive, !sessionSubstitutedMic { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
 
