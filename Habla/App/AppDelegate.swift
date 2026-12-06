@@ -672,6 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reloadHistoryHotkey()
         reloadRightCommandTrigger()
         reloadModeHotkeys()
+        installDockIconWindowWatch()
         reloadDockIcon()
         reloadStatusItem()
         state.permissions.refresh()
@@ -1785,6 +1786,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The Dock tile rule: show the tile only while a main window is open and the
+    /// Dock icon setting is on. Close the last main window and the tile leaves.
+    /// The app keeps the menu bar icon and the dictation keys. Turn the setting
+    /// off and the tile stays away even with a window open.
+    static func dockPolicy(showDockIcon: Bool, hasOpenMainWindow: Bool) -> NSApplication.ActivationPolicy {
+        showDockIcon && hasOpenMainWindow ? .regular : .accessory
+    }
+
+    /// True while a main (non-panel) window is on screen.
+    private var hasOpenMainWindow: Bool {
+        NSApp.windows.contains { !($0 is NSPanel) && $0.canBecomeMain && $0.isVisible }
+    }
+
+    /// Set the Dock tile from the setting and the windows now open. Do nothing
+    /// when the policy already matches, so a focus change costs nothing.
+    private func syncDockIcon() {
+        guard !AppDelegate.isShootInstance else { return }
+        let target = Self.dockPolicy(showDockIcon: state.settings.showDockIcon,
+                                     hasOpenMainWindow: hasOpenMainWindow)
+        if NSApp.activationPolicy() != target { NSApp.setActivationPolicy(target) }
+    }
+
+    /// Watch main windows come and go, so the Dock tile can follow them. The tile
+    /// drops when the last main window closes. The tile returns when a main window
+    /// becomes key or main again (menu bar Open, a relaunch, a Dock click). A hide
+    /// with `orderOut` (the menu bar popover, the debug hide hook) is not a close
+    /// and never drops the tile.
+    private func installDockIconWindowWatch() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
+            guard let window = note.object as? NSWindow,
+                  !(window is NSPanel), window.canBecomeMain else { return }
+            // The window is still on screen in this notification. Check again after it is gone.
+            DispatchQueue.main.async { self?.syncDockIcon() }
+        }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let window = note.object as? NSWindow,
+                      !(window is NSPanel), window.canBecomeMain else { return }
+                self?.syncDockIcon()
+            }
+        }
+    }
+
     /// Show or hide the Dock icon. `.accessory` drops the Dock tile (and the app menu); reach the
     /// window again from the menu bar icon or the dictation shortcut. `.regular` restores it.
     func reloadDockIcon() {
@@ -1793,7 +1838,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // it, so the window the user was just looking at vanished along with the tile.
         // Re-activate and put the main window back once the policy change has settled.
         let visibleWindows = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }
-        NSApp.setActivationPolicy(state.settings.showDockIcon ? .regular : .accessory)
+        NSApp.setActivationPolicy(Self.dockPolicy(showDockIcon: state.settings.showDockIcon,
+                                                  hasOpenMainWindow: hasOpenMainWindow))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             NSApp.activate(ignoringOtherApps: true)
             for window in visibleWindows { window.makeKeyAndOrderFront(nil) }

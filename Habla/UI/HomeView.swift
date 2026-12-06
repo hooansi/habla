@@ -340,7 +340,9 @@ struct HomeView: View {
                     .onChange(of: settings.showDockIcon) { AppDelegate.shared?.reloadDockIcon() }
                 Spacer(minLength: 0)
             }
-            if !settings.showDockIcon {
+            if settings.showDockIcon {
+                SubOptions { Caption("The icon leaves the Dock when you close the window. Reopen the window from the menu bar icon.") }
+            } else {
                 SubOptions { Caption("Reopen this window from the menu bar icon or your dictation key.") }
             }
         }
