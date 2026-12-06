@@ -95,13 +95,13 @@ struct WelcomeView: View {
         Button { advance() } label: {
             Text(continueTitle)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.yapOnProminent)
                 .frame(minWidth: 168)
                 .padding(.vertical, 11).padding(.horizontal, 22)
                 .contentShape(Capsule())   // the WHOLE capsule is clickable, not just the text
         }
         .buttonStyle(.plain)
-        .yapGlassAccent(in: Capsule())
+        .yapGlassProminent(in: Capsule())
         .keyboardShortcut(.defaultAction)
     }
 
@@ -759,9 +759,9 @@ private struct PipelineDemoView: View {
                     HStack(spacing: 3) {
                         Text("\(index + 1)")
                             .font(.system(size: 9, weight: .bold).monospacedDigit())
-                            .foregroundStyle(isCurrent ? Color.white : Color.secondary)
+                            .foregroundStyle(isCurrent ? Color.yapOnProminent : Color.secondary)
                             .frame(width: 13, height: 13)
-                            .background(isCurrent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.15)), in: Circle())
+                            .background(isCurrent ? AnyShapeStyle(Color.yapProminentFill) : AnyShapeStyle(Color.secondary.opacity(0.15)), in: Circle())
                         Text(proc.name).font(.system(size: 10, weight: isCurrent ? .semibold : .regular))
                             .foregroundStyle(isCurrent ? .primary : .secondary)
                     }

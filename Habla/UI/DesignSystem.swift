@@ -672,14 +672,14 @@ extension View {
         }
     }
 
-    /// The accent-tinted interactive glass used on the Welcome CTA; pre-26 falls back to a
-    /// solid accent capsule.
+    /// The prominent interactive glass for the Welcome CTA. The tint is the prominent fill.
+    /// The label uses the paired label color. A pre-26 system uses a solid prominent capsule.
     @ViewBuilder
-    func yapGlassAccent<S: Shape>(in shape: S) -> some View {
+    func yapGlassProminent<S: Shape>(in shape: S) -> some View {
         if #available(macOS 26.0, *), !CompatPreview.legacy {
-            self.glassEffect(.regular.tint(.accentColor).interactive(), in: shape)
+            self.glassEffect(.regular.tint(.yapProminentFill).interactive(), in: shape)
         } else {
-            self.background(Color.accentColor.opacity(0.9), in: shape)
+            self.background(Color.yapProminentFill.opacity(0.9), in: shape)
         }
     }
 }
