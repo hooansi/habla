@@ -185,7 +185,12 @@ struct WhatsNewView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            featuresPage
+            // The points list scrolls past this height instead of growing the sheet without
+            // bound; a long release list used to push Done off a short screen.
+            ScrollView {
+                featuresPage
+            }
+            .frame(maxHeight: 520)
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }
@@ -194,7 +199,7 @@ struct WhatsNewView: View {
             }
         }
         .padding(22)
-        .frame(width: 480)
+        .frame(minWidth: 400, idealWidth: 480, maxWidth: 560)
         .onDisappear {
             state.settings.lastSeenWhatsNewVersion = Changelog.whatsNewKey
         }

@@ -85,7 +85,7 @@ struct HomeView: View {
                 }
             }
             .padding(16)
-            .frame(width: 380, alignment: .leading)
+            .frame(minWidth: 300, idealWidth: 380, maxWidth: 440, alignment: .leading)
         }
         .frame(maxHeight: 420)
     }

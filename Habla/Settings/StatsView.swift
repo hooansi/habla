@@ -33,7 +33,12 @@ struct StatsView: View {
             }
             .scrollIndicators(.never)
         }
-        .frame(width: standalone ? nil : 620, height: standalone ? nil : 720)
+        // As a sheet: an ideal size with room to shrink, not a fixed 620x720 slab. The fixed
+        // height overflowed short laptop screens and could not be resized away.
+        .frame(minWidth: standalone ? nil : 440, idealWidth: standalone ? nil : 620,
+               maxWidth: standalone ? nil : 780,
+               minHeight: standalone ? nil : 400, idealHeight: standalone ? nil : 640,
+               maxHeight: standalone ? nil : 900)
         .navigationTitle("Statistics")
     }
 
