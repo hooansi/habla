@@ -54,6 +54,7 @@ struct DictationPage: View {
                     Toggle("Muffle other audio while dictating", isOn: $settings.mufflePlayback)
                         .toggleStyle(.switch).controlSize(.small)
                         .onChange(of: settings.mufflePlayback) { _, on in
+                            SystemMuffle.shared.warmWanted = on
                             if !on { SystemMuffle.shared.cancel() }
                         }
                     SubOptions {

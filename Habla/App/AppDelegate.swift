@@ -232,9 +232,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
 #if DEBUG
-        // Prewarm the muffle tap chain: a cold chain spends ~0.3 s delivering
-        // silence while the HAL primes it, which lands as a stop at the keypress.
-        if state.settings.mufflePlayback { SystemMuffle.shared.prewarmIfNeeded() }
+        // Keep the muffle tap chain warm whenever a Bluetooth output is present:
+        // a cold chain spends ~0.3 s delivering silence while the HAL primes it,
+        // which lands as a stop at the keypress.
+        SystemMuffle.shared.warmWanted = state.settings.mufflePlayback
         // Self-test hooks (debug builds only): let a shell script drive the real dictation
         // pipeline - start/stop/cancel exactly as the hotkeys would - so the Liquid Glass crash
         // can be reproduced and bisected autonomously instead of by hand.

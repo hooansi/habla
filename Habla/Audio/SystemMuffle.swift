@@ -70,6 +70,28 @@ final class SystemMuffle {
     private var chainRunning = false
     private var warmTimer: Timer?
 
+    /// Keep a chain warm whenever a Bluetooth output is present. Set from the
+    /// muffle setting: turning it on installs a standing default-output observer
+    /// (headphones connect mid-session too, not just at launch) and prewarms now.
+    var warmWanted = false {
+        didSet {
+            guard warmWanted else { return }
+            installOutputObserver()
+            prewarmIfNeeded()
+        }
+    }
+    private var outputObserverBlock: AudioObjectPropertyListenerBlock?
+
+    private func installOutputObserver() {
+        guard outputObserverBlock == nil else { return }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.prewarmIfNeeded() }
+        }
+        outputObserverBlock = block
+        var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+    }
+
     private init() {}
 
     /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
@@ -123,11 +145,16 @@ final class SystemMuffle {
     }
 
     /// Start the tap chain at depth 0 so the next dictation engages with no
-    /// priming gap. Call at launch; releases keep the chain warm on their own.
+    /// priming gap. Called at launch, whenever the default output changes, and
+    /// after releases (which keep the chain warm on their own).
     func prewarmIfNeeded() {
-        guard !isEngaged, !chainRunning else { return }
+        guard warmWanted, !isEngaged else { return }
         guard #available(macOS 14.2, *) else { return }
         guard let output = Self.defaultOutput(), output.isBluetooth else { return }
+        if chainRunning {
+            if builtSignature.hasPrefix(output.uid + "|") { return }
+            teardown()   // Warm chain belongs to another output; rebuild below.
+        }
         processor.clearLevelBins()
         rebuildCount = 0
         if startTap(outputUID: output.uid) {
@@ -143,6 +170,13 @@ final class SystemMuffle {
     private func scheduleWarmTeardown() {
         statsTimer?.invalidate()
         statsTimer = nil
+        // With warmWanted set, warm is the standing state while a Bluetooth
+        // output is present; the route watch owns validity, no timer teardown.
+        guard !warmWanted else {
+            warmTimer?.invalidate()
+            warmTimer = nil
+            return
+        }
         warmTimer?.invalidate()
         let timer = Timer(timeInterval: 300, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in
