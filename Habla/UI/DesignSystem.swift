@@ -473,24 +473,33 @@ struct CapsuleToggleChip: View {
     }
 }
 
-/// One flat button look across the whole app: a SOLID fill, no gradient and no glass sheen.
-/// Prominent = solid accent (blue) with white text; secondary = a subtle neutral fill.
+/// One flat button look across the whole app. Use a solid fill. Use no gradient. Use no glass sheen.
+/// Prominent uses the prominent fill pair. Secondary uses a subtle neutral fill.
+/// A custom tint gives a prominent button that solid fill. It gives a secondary button that label color.
 struct SolidButton: ButtonStyle {
-    var tint: Color = .accentColor
+    var tint: Color? = nil
     var prominent: Bool = true
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        // A secondary button with a custom tint (e.g. .red for destructive) shows the tint
+        // in the label on the neutral capsule. That form matches the destructive-text idiom.
+        let foreground: AnyShapeStyle = if prominent {
+            AnyShapeStyle(tint?.readableForeground ?? Color.yapOnProminent)
+        } else if let tint {
+            AnyShapeStyle(tint)
+        } else {
+            AnyShapeStyle(.primary)
+        }
+        let background: AnyShapeStyle = prominent
+            ? AnyShapeStyle(tint ?? Color.yapProminentFill)
+            : AnyShapeStyle(Color.secondary.opacity(0.16))
+        return configuration.label
             .font(.body.weight(.medium))
-            // Secondary buttons with a non-default tint (e.g. .red for destructive) carry the
-            // tint in the LABEL on the neutral capsule, matching Apple's destructive-text idiom.
-            .foregroundStyle(prominent ? AnyShapeStyle(tint.readableForeground)
-                             : (tint == .accentColor ? AnyShapeStyle(.primary) : AnyShapeStyle(tint)))
+            .foregroundStyle(foreground)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .background(prominent ? AnyShapeStyle(tint) : AnyShapeStyle(Color.secondary.opacity(0.16)),
-                        in: Capsule())
+            .background(background, in: Capsule())
             .overlay { if prominent { Capsule().stroke(Color.primary.opacity(0.14), lineWidth: 0.5) } }
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1.0) : 0.4)
@@ -505,6 +514,11 @@ extension ButtonStyle where Self == SolidButton {
 extension Color {
     /// A calm, muted red for the recording state - not the harsh bright system red.
     static let yapRecord = Color(red: 0.80, green: 0.31, blue: 0.33)
+    /// The solid fill for a prominent control. Use this fill only with `yapOnProminent`.
+    /// The accent keeps the ink and tint jobs. This fill keeps the solid-background job.
+    static let yapProminentFill = Color("ProminentFill")
+    /// The label color on `yapProminentFill`. The asset pair holds contrast in each mode.
+    static let yapOnProminent = Color("OnProminentFill")
 }
 
 // MARK: Stored color values
