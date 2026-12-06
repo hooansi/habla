@@ -66,7 +66,7 @@ final class CommandStore {
             let exempt = pair.category == .punctuation && words >= 2
             result = CommandStore.replace(trigger: pair.trigger, with: CommandStore.expandTokens(pair.output),
                                           requirePrefix: requireInsertPrefix && !exempt,
-                                          clauseEndOnly: exempt, in: result)
+                                          clauseEndOnly: requireInsertPrefix && exempt, in: result)
         }
         return result
     }

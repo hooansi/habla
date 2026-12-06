@@ -80,6 +80,14 @@ final class CommandStoreTests: XCTestCase {
         XCTAssertEqual(store.apply(to: "wow exclamation"), "wow!")
     }
 
+    func testPrefixFreeNameNeedsClauseEndWhilePrefixRuleIsOn() {
+        let store = CommandStore()
+        store.requireInsertPrefix = true
+        XCTAssertEqual(store.apply(to: "is it working question mark"), "is it working?")
+        XCTAssertEqual(store.apply(to: "I said question mark in the dictation"),
+                       "I said question mark in the dictation")
+    }
+
     func testRequireInsertPrefix() {
         let store = CommandStore()
         store.requireInsertPrefix = false
