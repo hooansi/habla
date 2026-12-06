@@ -370,9 +370,9 @@ struct RecordingPanelView: View {
                         HStack(spacing: 3) {
                             Text("\(index + 1)")
                                 .font(.system(size: 9 * scale, weight: .bold).monospacedDigit())
-                                .foregroundStyle(isCurrent ? Color.white : Color.secondary)
+                                .foregroundStyle(isCurrent ? Color.yapOnProminent : Color.secondary)
                                 .frame(width: 13 * scale, height: 13 * scale)
-                                .background(isCurrent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.15)), in: Circle())
+                                .background(isCurrent ? AnyShapeStyle(Color.yapProminentFill) : AnyShapeStyle(Color.secondary.opacity(0.15)), in: Circle())
                             Text(mode.name)
                                 .font(.system(size: 10 * scale, weight: isCurrent ? .semibold : .regular))
                                 .foregroundStyle(isCurrent ? .primary : .secondary)
