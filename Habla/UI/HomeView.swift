@@ -229,15 +229,17 @@ struct HomeView: View {
     private var keysCard: some View {
         @Bindable var settings = state.settings
         return CardSection("Keys") {
-            HStack(spacing: 8) {
-                Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                Text("Dictation key")
-                Picker("Dictation key", selection: $settings.rightCommandTrigger) {
-                    ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
+            AdaptiveRow {
+                HStack(spacing: 8) {
+                    Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                    Text("Dictation key")
+                    Picker("Dictation key", selection: $settings.rightCommandTrigger) {
+                        ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                    .onChange(of: settings.rightCommandTrigger) { AppDelegate.shared?.reloadRightCommandTrigger() }
                 }
-                .labelsHidden().fixedSize()
-                .onChange(of: settings.rightCommandTrigger) { AppDelegate.shared?.reloadRightCommandTrigger() }
-                Spacer(minLength: 8)
+            } trailing: {
                 ModifierKeyRecorderField(key: $settings.primaryTriggerKey, onTurnOff: {
                     settings.rightCommandTrigger = .off
                     AppDelegate.shared?.reloadRightCommandTrigger()
@@ -246,15 +248,17 @@ struct HomeView: View {
                     .onChange(of: settings.primaryTriggerKey) { AppDelegate.shared?.reloadRightCommandTrigger() }
             }
             SubOptions { Caption("Press the shortcut to talk. Press it again to process and insert your words.") }
-            HStack(spacing: 8) {
-                Image(systemName: "pencil.line").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                Text("Quick Edit key")
-                Picker("Quick Edit key", selection: $settings.quickEditTrigger) {
-                    ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
+            AdaptiveRow {
+                HStack(spacing: 8) {
+                    Image(systemName: "pencil.line").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                    Text("Quick Edit key")
+                    Picker("Quick Edit key", selection: $settings.quickEditTrigger) {
+                        ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                    .onChange(of: settings.quickEditTrigger) { AppDelegate.shared?.reloadQuickEditKey() }
                 }
-                .labelsHidden().fixedSize()
-                .onChange(of: settings.quickEditTrigger) { AppDelegate.shared?.reloadQuickEditKey() }
-                Spacer(minLength: 8)
+            } trailing: {
                 ModifierKeyRecorderField(key: $settings.quickEditTriggerKey, role: .quickEdit, onTurnOff: {
                     settings.quickEditTrigger = .off
                     AppDelegate.shared?.reloadQuickEditKey()
