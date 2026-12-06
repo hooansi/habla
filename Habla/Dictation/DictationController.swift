@@ -462,8 +462,7 @@ final class DictationController {
         // Mac-mic rule: on a Bluetooth headset that would be both speaker and mic,
         // listen through the Mac's mic instead, so the headset stays on its music
         // link and playback keeps full quality (MicSubstitution). An explicit mic
-        // pick always wins. When substituted, the muffle has nothing to hide and
-        // stays off.
+        // pick always wins.
         let micDecision = MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth,
                                                     explicitPick: settings.inputDeviceUID)
         sessionSubstitutedMic = micDecision.substituted
@@ -517,9 +516,11 @@ final class DictationController {
         // headset mic onto sound that is already dull. Muffle keeps the music playing, so
         // it takes precedence over Pause: both default on, and if Pause won, the muffle
         // would never run and the music would simply stop. Pause still applies when the
-        // muffle cannot engage (wired output, old macOS, tap failure). A substituted
-        // Mac-mic session never drops the music link, so it never muffles.
-        if settings.mufflePlayback, !sessionSubstitutedMic {
+        // muffle cannot engage (wired output, old macOS, tap failure). Muffle is the
+        // dictation sound treatment on a Bluetooth headset whatever mic hears the
+        // user: a substituted Mac-mic session keeps the music link at full quality,
+        // and the muffle simply filters that full-quality stream while dictating.
+        if settings.mufflePlayback {
             muffleActive = SystemMuffle.shared.engageIfNeeded()
             if muffleActive {
                 let sidAtEngage = sessionID
