@@ -485,7 +485,7 @@ struct MenuBarView: View {
     // MARK: Footer
 
     private var footer: some View {
-        // Left: the meta actions (quit, support). Right: the "go to the app" cluster, with Settings
+        // Left: quit. Right: the "go to the app" cluster, with Settings
         // in the far-right corner and Open the window right beside it. The brand app icon lives up
         // top in the header status row, not here.
         HStack(spacing: 16) {
@@ -495,13 +495,6 @@ struct MenuBarView: View {
                 Image(systemName: "power").foregroundStyle(.secondary)
             }
             .buttonStyle(.plain).help("Quit Habla").accessibilityLabel("Quit Habla")
-            Button {
-                NSApp.activate(ignoringOtherApps: true)
-                SupportWindowController.shared.show(state: state)
-            } label: {
-                Image(systemName: "heart.fill").iconTint(.pink)
-            }
-            .buttonStyle(.plain).help("Support Habla").accessibilityLabel("Support Habla")
             Spacer()
             iconButton("macwindow", String(localized: "Open the window")) { openMainWindow(destination: .yapShowHome) }
             iconButton("gearshape", String(localized: "Settings")) { openMainWindow(destination: .yapShowSettings) }

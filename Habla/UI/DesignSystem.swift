@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Habla's shared visual language, aligned with the family look of CubeAura and
-/// InputConfig: real Liquid Glass cards, uppercase tracked micro-labels, gradient icon tints
-/// instead of solid colors, and one spacing scale for everything.
+/// Habla's shared visual language: real Liquid Glass cards, uppercase tracked
+/// micro-labels, gradient icon tints instead of solid colors, and one spacing scale
+/// for everything.
 ///
 /// Policy on glass: cards, panels, and prominent buttons use Apple's real `.glassEffect(.regular)`
 /// - that is the app's surface language. Insets inside a card stay flat (see `innerWell`) so glass
@@ -54,7 +54,7 @@ struct AppWindowBackground: View {
 extension View {
     /// THE colored-icon treatment. A tinted SF Symbol is NEVER a flat 100% solid block of color:
     /// every colored icon carries a little transparency so it reads as a layered, glassy mark. This
-    /// is an app-wide rule (and a shared one across Aura / InputConfig / Habla); it pairs with
+    /// is an app-wide rule; it pairs with
     /// the global `.symbolRenderingMode(.hierarchical)`. Transparency only - never a gradient. Use
     /// this in place of `.foregroundStyle(color)` on any colored icon.
     func iconTint(_ color: Color, opacity: Double = 0.85) -> some View {

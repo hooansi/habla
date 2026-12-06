@@ -1388,7 +1388,6 @@ final class DictationController {
                 deliverySeconds: sessionDeliverySeconds,
                 autoVerdict: sessionAutoVerdict))
             if !keepSessionAudio { AudioStore.delete(sessionAudioFileName) }   // recovery-only file
-            RatingPrompt.considerAfterDictation(history: history, controller: self)
         } else {
             AudioStore.delete(sessionAudioFileName)   // no record kept: don't orphan the audio
         }

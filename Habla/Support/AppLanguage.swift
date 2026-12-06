@@ -1,6 +1,6 @@
 import AppKit
 
-/// The languages Habla is translated into, the same set as InputConfig, and the app's
+/// The languages Habla is translated into, and the app's
 /// own choice among them. "Same as the system" follows System Settings > General > Language
 /// & Region (where a per-app language can be set too); a choice made here is stored for
 /// Habla alone, which macOS applies at the next launch.

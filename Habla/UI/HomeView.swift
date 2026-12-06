@@ -29,7 +29,6 @@ struct HomeView: View {
                 if !state.settings.hasDismissedDictionaryTip { dictionaryTip }
                 if !state.history.records.isEmpty { statsCard }
                 footer
-                siblingApp
             }
             .frame(maxWidth: Metrics.pageWidth)
             .frame(maxWidth: .infinity)
@@ -443,37 +442,6 @@ struct HomeView: View {
     }
 
     private var footer: some View { QuickTipsPill() }
-
-    /// Sister-app shoutout anchoring the bottom of the Home page: the same block
-    /// InputConfig's home page gives Habla, so the two apps point at each other.
-    private var siblingApp: some View {
-        HStack(spacing: 14) {
-            Image("InputConfigIcon")
-                .resizable().scaledToFit()
-                .frame(width: 48, height: 48)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Like Habla? Try InputConfig.")
-                    .font(.callout.weight(.semibold))
-                Text("From the same developer: turn game controllers, MIDI devices, and accessibility controllers into keystrokes, mouse control, and macros on your Mac. Free, open source, and built for hands that don't work well.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 10)
-            Link(destination: URL(string: "https://apps.apple.com/us/app/inputconfig/id6777759147?mt=12")!) {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.forward.app").accessibilityHidden(true)
-                    Text("App Store")
-                }
-                .font(.callout)
-            }
-            .help("Opens InputConfig on the Mac App Store. It's free.")
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.12), lineWidth: 1))
-    }
 }
 
 /// A quiet rotating pill of one-line feature tips - it replaces the old Quick Start Tour button.

@@ -76,7 +76,9 @@ The build phase does not verify the hash. Verify by hand after a change.
   To update a model: change the commit and the hash together.
   Run `ModelCatalogTests` after the change.
 - The Tip Jar is removed. This fork has no StoreKit product code.
-  The Support view shows links to the upstream project only.
+- All sponsor and promo surfaces are removed. The app has no Support
+  window, no rating prompt, no GitHub or website links, and no cross-app
+  promo. The in-app Help and About pages show local text only.
 - The custom hotkey default stays Ctrl+Option+Space.
   The primary trigger stays Right Command.
   To use Option+Space: open Settings and record Option+Space as the hotkey.
@@ -163,11 +165,11 @@ This list covers each path in `git status`. No other file has a change.
 | M | `Habla/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.habla.settings`. The restore scratch suite is `com.whoansi.habla.restore-scratch`. Load now forces the stored pop-up color values to `#0F0F0F` and `#9E9E9E`. | Do not store audio by default. Do not use the upstream settings key. Use one fixed theme. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. Old color values do not change the pop-up look. |
 | M | `Habla/Support/PresetPorter.swift` | The settings key is `com.whoansi.habla.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
 | D | `Habla/Support/TipJarService.swift` | File deleted. It held the StoreKit product IDs and the purchase code. | The products belong to the upstream App Store account. They cannot work under the bundle ID of this fork. | No payment code in the build. No effect on dictation, models, or history. |
-| M | `Habla/Settings/SupportSettingsView.swift` | The StoreKit view is replaced by a small links-only view. It has no product list, no purchase action, and no restore action. | Show support links. Do not show a dead payment UI. | Support window only. |
-| M | `Habla/Support/SupportWindow.swift` | Window title is now Support Habla. The header comment matches the new view. | The old title named a donation flow that does not exist here. | Support window title and comments only. |
-| M | `Habla/Settings/AboutView.swift` | The support box text says this fork has no in-app tips. The button label is Support. One comment uses the same word. | Remove tip wording that does not apply to this fork. | About view text only. The button still opens the Support window. |
-| M | `Habla/UI/ContentView.swift` | The sidebar button and help text say Support. The search entry says Support with upstream-link keywords. Search no longer lists accent color or pop-up colors. | Same reason: no tip flow in this fork. Remove dead color destinations. | Sidebar labels and settings search only. The button action does not change. |
-| M | `Habla/UI/MenuBarView.swift` | The heart button help text and accessibility label say Support Habla. | Same reason: no tip flow in this fork. | Menu bar tooltip and VoiceOver label only. The button action does not change. |
+| D | `Habla/Settings/SupportSettingsView.swift` | File deleted. The Support window is removed. | Remove the sponsor and support upsell surface. | No Support window in the app. |
+| D | `Habla/Support/SupportWindow.swift` | File deleted. The Support window controller is removed. | Remove the sponsor and support upsell surface. | No Support window in the app. |
+| M | `Habla/Settings/AboutView.swift` | The GitHub box, the Support box, the web and personal site links, and the cross-app promo are removed. | Remove sponsor, GitHub, and cross-app promo surfaces. | About view only. Version, story, and diagnostics stay. |
+| M | `Habla/UI/ContentView.swift` | The GitHub foot link, the Support foot button, and the Support search entry are removed. Search no longer lists accent color or pop-up colors. | Remove sponsor and GitHub surfaces. Remove dead color destinations. | Sidebar footer and settings search only. |
+| M | `Habla/UI/MenuBarView.swift` | The heart Support button is removed from the foot row. | Remove the sponsor and support upsell surface. | Menu bar popover foot row only. |
 | M | `HablaTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
 | M | `Habla.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
 | M | `Habla/App/AppDelegate.swift` | The menu bar waveform tint reads the stored visualizer color, then the stored accent. Load pins both values to grey. | Use one fixed theme. Keep the standby icon as a template. | Menu bar waveform only. The grey marks a live session. |
