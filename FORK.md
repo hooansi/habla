@@ -51,20 +51,54 @@ The app is not notarized. Use the app only on this Mac.
 
 ## Bundled models
 
-The app ships with two models inside the bundle. Dictation works at the
-first start. No model download is necessary.
+The app ships with two models and one Core ML encoder inside the bundle.
+Dictation works at the first start. No model download is necessary.
 
 Staging folder: `~/Library/Application Support/Habla-bundled-models/`
-Keep both files in that folder. Each Release build copies them from there.
+Keep both files and the encoder folder in that folder. Each Release build
+copies them from there.
 
 | File | SHA-256 | Source |
 |---|---|---|
 | `ggml-large-v3-turbo-q5_0.bin` | `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2` | ggerganov/whisper.cpp at `5359861c739e955e79d9a303bcbc70fb988958b1` |
+| `ggml-large-v3-turbo-encoder.mlmodelc` (folder) | `84bedfe895bd7b5de6e8e89a0803dfc5addf8c0c5bc4c937451716bf7cf7988a` (the zip) | ggerganov/whisper.cpp at `5359861c739e955e79d9a303bcbc70fb988958b1`, file `ggml-large-v3-turbo-encoder.mlmodelc.zip` |
 | `Phi-3.5-mini-instruct-Q4_K_M.gguf` | `e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5` | bartowski/Phi-3.5-mini-instruct-GGUF at `6d70da17e749a471ccb62ade694486011a75cda3` |
 
 To check a staged file, run `shasum -a 256 <file>` and compare the table.
+For the encoder, check the zip first. Then unzip it. Stage the folder with
+the name in the table. Do not stage the zip.
 A wrong file in the staging folder goes into the bundle without a check.
 The build phase does not verify the hash. Verify by hand after a change.
+The encoder folder has no single file hash. The zip hash is the check.
+
+## Fast transcription (this fork)
+
+Stop-to-text time has three parts in this fork. Keep all three parts.
+
+1. Core ML encoder. whisper.cpp loads `ggml-large-v3-turbo-encoder.mlmodelc`
+   from beside the speech model file. It encodes on the Neural Engine.
+   Measured on an M5 Pro: 200 ms per 30 s window. The ggml Metal encoder
+   needs 550 ms for the same window. The encoder cost is the same for 2 s
+   and for 30 s of audio. Whisper always encodes a full 30 s window.
+   Transcripts from both encoders are the same on the test clips.
+   A model with no encoder folder uses the ggml encoder. Downloaded models
+   have no encoder folder at this time. They keep the Metal speed.
+   `WHISPER_COREML_ALLOW_FALLBACK` makes that fallback work. Do not remove
+   that define. Without it, a model with no encoder folder does not load.
+2. Commit during the recording. After 15 s of audio, the engine cuts a
+   piece of near 12 s at a real pause. It transcribes the piece at once.
+   At stop, only the last piece is open. Short dictations keep one pass.
+   Each next piece gets the end of the last text as a prompt. That keeps
+   names and style across the cut. A cut with no real pause does not happen.
+   Long speech with no pause uses the old end-of-session split.
+3. Overlap at stop. Stop kills the live preview decode at once (abort
+   callback). It does not wait for that decode. Auto mode reads the first
+   400 characters to pick a mode. That read starts at stop on the committed
+   text. It runs beside the last decode. It does not wait in line after it.
+
+Limits: the last piece always pays one encoder window (~200 ms with the
+Core ML encoder). AI cleanup still runs after the text is complete.
+Cleanup time is not part of the three parts above.
 
 ## Safe defaults of this fork
 
@@ -158,7 +192,7 @@ This list covers each path in `git status`. No other file has a change.
 
 | Status | File | What changed | Why | What it affects |
 |---|---|---|---|---|
-| A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
+| A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models and the Core ML encoder folder. The header comment names all three staged items. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
 | A | `FORK.md` | This file. | Record identity, procedure, and decisions in one place. | Documentation only. |
 | A | `AGENTS.md` | Agent instructions: hands-on runs in the Tart VM, and PR screenshots by attachment. | Keep agent process rules out of the fork record. Give agents one entry point. | No product effect. |
 | M | `Habla/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
@@ -171,7 +205,7 @@ This list covers each path in `git status`. No other file has a change.
 | M | `Habla/UI/ContentView.swift` | The GitHub foot link, the Support foot button, and the Support search entry are removed. Search no longer lists accent color or pop-up colors. | Remove sponsor and GitHub surfaces. Remove dead color destinations. | Sidebar footer and settings search only. |
 | M | `Habla/UI/MenuBarView.swift` | The heart Support button is removed from the foot row. | Remove the sponsor and support upsell surface. | Menu bar popover foot row only. |
 | M | `HablaTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
-| M | `Habla.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
+| M | `Habla.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. The Bundle AI models phase also copies the staged `ggml-large-v3-turbo-encoder.mlmodelc` folder in Release and warns when it is not there. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. The encoder folder must sit beside the bundled speech model so whisper.cpp finds it. | Debug builds and the test host for the bundle ID. Release bundle content for the phase: the app grows by 1.2 GB. `build.sh` passes the Release ID on the command line, so the daily build ID does not change. |
 | M | `Habla/App/AppDelegate.swift` | The menu bar waveform tint reads the stored visualizer color, then the stored accent. Load pins both values to grey. | Use one fixed theme. Keep the standby icon as a template. | Menu bar waveform only. The grey marks a live session. |
 | M | `Habla/Assets.xcassets/AccentColor.colorset/Contents.json` | The accent is now near-black in light mode. The accent is white in dark mode. | Use a fixed monochrome accent with safe contrast. | All views that use `Color.accentColor`. Prominent buttons keep a readable label. |
 | M | `Habla/Settings/GeneralSettingsView.swift` | The Appearance card is gone. The menu bar visualizer color picker is gone. The preset list and color bindings are gone. | Remove accent customization. | Settings > General only. No color control remains there. |
@@ -186,6 +220,11 @@ This list covers each path in `git status`. No other file has a change.
 | M | `Habla/UI/WaveformView.swift` | The default ribbons use white and grey. A grey tint steps brightness only. | Give the wave one grey scale. Do not add color to a grey tint. | All waveform views that use the default style. The success and failure ring keeps green and red as a status signal. |
 | M | `Habla/UI/WelcomeView.swift` | The appearance step is now Pop-up layout. The aurora uses white and grey. | Name the step for the controls that remain. | Onboarding only. |
 | M | `HablaTests/AccentContrastTests.swift` | The test checks the load pin through the tint mechanism. A reload must hold `#0F0F0F` and `#9E9E9E`. | Keep the fixed theme under test. | Test target only. No effect on the app. |
+| M | `Vendor/whisper.cpp/Package.swift` | New target `whisperCoreML` builds the two upstream Core ML encoder files with ARC. The whisper target now sets `WHISPER_USE_COREML` and `WHISPER_COREML_ALLOW_FALLBACK`. | Use the Neural Engine encoder (200 ms per window in place of 550 ms). The encoder files need ARC. The other files need no ARC. One target cannot do both. The fallback define keeps models with no encoder folder in service. | Transcription speed for the bundled Turbo model. Other models use the old encoder path. The product name does not change. |
+| M | `Habla/Transcription/WhisperEngine.swift` | Commit now starts at 15 s (was 140 s) with cuts near 12 s. New `commitCutIndex` cuts only at a real pause. New `commitContextTail` and `decodePrompt` prime each piece with the last text. Decodes take an abort flag. Stop and cancel trip it. The preview reads only audio with no commit and sends committed text as final text. New `committedTextSnapshot`. A backoff stops repeat scans when no cut is possible. | Do the encoder work during the recording, not after stop. Do not wait for a preview decode at stop. Keep names and style across a cut. | Dictations over ~15 s only. Short dictations keep one pass. Live typing types committed text first once a commit lands. Volatile preview text comes after it. |
+| M | `Habla/Dictation/DictationController.swift` | At stop, Auto classification starts on the committed text (500 characters or more) beside the last decode. The verdict point uses that result only when the fast checks on the full text do not settle the mode. The digits path and the error path cancel the early task. | The classification read needs the first 400 characters only. The commits have that text before stop. Run both jobs at the same time. | Auto mode on long dictations that need the AI tiebreak. The mode choice does not change. The wait after stop is shorter. |
+| M | `HablaTests/WhisperEngineTests.swift` | New class `WhisperCommitEndToEndTests`. It feeds a 50 s file through the engine. A commit must land before the end. The final text must have the first and last sentences. The test skips with no fixtures. | Keep the commit path under test with the real engine and model. | Test target only. No effect on the app. |
+| A | `HablaTests/CommitCutTests.swift` | New tests for `commitCutIndex` and `commitContextTail` with made-up level data: cut in a real pause, no cut in full speech, no cut at a short dip, no cut at the live edge. | Keep the cut rules under test with no model file. | Test target only. No effect on the app. |
 | M | `Habla/App/AppDelegate.swift` | The Dock tile now follows the main window. A watch on window close, key, and main notices sets the activation policy from one rule: show the tile only while a main window is open and the Dock icon setting is on. `reloadDockIcon` uses the same rule. | Close the window like in SuperWhisper: the tile leaves the Dock and the app stays in the menu bar. | Close drops the tile. Menu bar Open, a relaunch, or a Dock click brings the tile back. Hides with `orderOut` (menu bar popover, debug hooks) do not count as a close. The Dock icon setting off keeps the tile away at all times. |
 | M | `Habla/UI/HomeView.swift` | The Dock icon row shows a caption in both states. The on caption states the close rule and the menu bar path back. | State the new close rule where the user sets the icon. | Home page text only. |
 | A | `HablaTests/DockIconPolicyTests.swift` | New test checks the Dock tile rule for all four setting and window pairs. | Keep the rule under test. | Test target only. No effect on the app. |

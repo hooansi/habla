@@ -1,7 +1,7 @@
 // swift-tools-version:5.9
 // Local source-building package over the vendored whisper.cpp v1.7.4 tree
 // (upstream's Package.swift at this tag was only a pkg-config stub).
-// Metal + Accelerate, Apple Silicon.
+// Metal + Accelerate + Core ML encoder, Apple Silicon.
 import PackageDescription
 
 let package = Package(
@@ -9,8 +9,30 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.library(name: "whisper", targets: ["whisper"])],
     targets: [
+        // Core ML encoder (Neural Engine) in its own target: upstream's encoder
+        // files require ARC (-fobjc-arc, hard #error otherwise) while ggml-metal.m
+        // in the whisper target is manual-retain (-fno-objc-arc), and SPM flags
+        // are per-target. src/whisper.cpp finds coreml/whisper-encoder.h by
+        // quoted-include relative to src/, so no search path is needed.
+        // WHISPER_COREML_ALLOW_FALLBACK (below) is load-bearing: without it a
+        // model with no sibling -encoder.mlmodelc fails whisper_init entirely
+        // instead of using the ggml encoder.
+        .target(
+            name: "whisperCoreML",
+            path: "src/coreml",
+            exclude: ["whisper-decoder-impl.m"],
+            sources: ["whisper-encoder.mm", "whisper-encoder-impl.m"],
+            publicHeadersPath: ".",
+            cSettings: [.unsafeFlags(["-O3", "-fobjc-arc"])],
+            cxxSettings: [.unsafeFlags(["-O3", "-fobjc-arc"])],
+            linkerSettings: [
+                .linkedFramework("CoreML"),
+                .linkedFramework("Foundation"),
+            ]
+        ),
         .target(
             name: "whisper",
+            dependencies: ["whisperCoreML"],
             path: ".",
             exclude: [
                 "bindings", "cmake", "examples", "models", "samples", "scripts", "tests",
@@ -51,6 +73,8 @@ let package = Package(
                 .define("GGML_USE_METAL"),
                 .define("ACCELERATE_NEW_LAPACK"),
                 .define("ACCELERATE_LAPACK_ILP64"),
+                .define("WHISPER_USE_COREML"),
+                .define("WHISPER_COREML_ALLOW_FALLBACK"),
                 .define("NDEBUG"),
                 .unsafeFlags(["-O3", "-fno-objc-arc"]),
             ],
@@ -66,6 +90,8 @@ let package = Package(
                 .define("GGML_USE_BLAS"),
                 .define("GGML_BLAS_USE_ACCELERATE"),
                 .define("GGML_USE_METAL"),
+                .define("WHISPER_USE_COREML"),
+                .define("WHISPER_COREML_ALLOW_FALLBACK"),
                 .define("NDEBUG"),
                 .unsafeFlags(["-O3"]),
             ],

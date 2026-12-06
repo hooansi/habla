@@ -14,13 +14,17 @@
 #   so the build itself uses the ad-hoc identity of the project and this
 #   script re-signs the product with the hardened runtime. Do not remove the
 #   re-sign step.
-# - The Release "Bundle AI models" phase copies two model files from
+# - The Release "Bundle AI models" phase copies two model files and one
+#   Core ML encoder folder from
 #   ~/Library/Application Support/Habla-bundled-models/ (or legacy
 #   YapToText-bundled-models/) into the app:
-#   ggml-large-v3-turbo-q5_0.bin and Phi-3.5-mini-instruct-Q4_K_M.gguf.
-#   Keep those files in that folder. Without them the build warns, the app
-#   ships with no model, and the first dictation fails. Verify a staged file
-#   with: shasum -a 256 <file>   (compare FORK.md / ModelCatalog.swift).
+#   ggml-large-v3-turbo-q5_0.bin, ggml-large-v3-turbo-encoder.mlmodelc,
+#   and Phi-3.5-mini-instruct-Q4_K_M.gguf.
+#   Keep those items in that folder. Without the models the build warns, the
+#   app ships with no model, and the first dictation fails. Without the
+#   encoder folder the build warns and transcription uses the slow encoder.
+#   Verify a staged file with: shasum -a 256 <file>
+#   (compare FORK.md / ModelCatalog.swift).
 set -euo pipefail
 cd "$(dirname "$0")"
 

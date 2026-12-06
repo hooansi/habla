@@ -55,7 +55,7 @@ Procedure:
    git clone "/Volumes/My Shared Files/habla/.git" ~/habla-src
    cd ~/habla-src && git checkout <branch>
    mkdir -p ~/Library/Application\ Support/Habla-bundled-models
-   cp "/Volumes/My Shared Files/models/"* ~/Library/Application\ Support/Habla-bundled-models/
+   cp -R "/Volumes/My Shared Files/models/"* ~/Library/Application\ Support/Habla-bundled-models/
    ```
 
 5. Build Debug. The product must read `com.whoansi.habla.debug`:
@@ -96,7 +96,7 @@ boot rejoins the same node. Do not run `tailscale up` again unless
 - Auth: the ed25519 key with comment `hatch` in `~/.ssh/authorized_keys`
 - Remote Login: On
 - Repo: `/Users/admin/AdLab`, branch `main`, remote `https://github.com/hooansi/habla.git`
-- Models: `~/Library/Application Support/Habla-bundled-models/` (both files are present)
+- Models: `~/Library/Application Support/Habla-bundled-models/` (both files are present). The Core ML encoder folder `ggml-large-v3-turbo-encoder.mlmodelc` must be there too. Copy it with `cp -R` when you stage models.
 - Signing: the Apple Development identity `AF507C74BF2B2E80EEE0D9116722D721F210DEB1` is in the guest login keychain. `build.sh` uses this hash. Do not export the key again.
 
 The guest has no IPv4 route to the internet. GitHub SSH on port 22 times out.

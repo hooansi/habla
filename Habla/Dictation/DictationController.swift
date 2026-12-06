@@ -868,6 +868,27 @@ final class DictationController {
             // If the speech model still has to load (cold Whisper context), say so - a slow first
             // transcribe used to look frozen. An engine with nothing to load reports nil.
             statusDetail = engine.modelLoadingDetail
+            // OVERLAP: Auto's AI tiebreak reads only the first 400 characters, and the
+            // mid-recording commits have usually transcribed well past that by the stop
+            // press. When the deterministic stages (screen, destination bias) don't
+            // settle the committed prefix either, start the classification NOW so it runs
+            // concurrently with the tail decode below, on a prefix character-identical to
+            // the head of the final transcript (committedTextSnapshot's contract). 500
+            // committed characters, not 400: a trailing directive stripped at the verdict
+            // point must not be able to pull different words into those first 400. The
+            // verdict point re-runs the deterministic stages on the FULL text and only
+            // consumes this task when they still don't settle it - a trailing directive
+            // or a sign-off in the tail therefore still wins over the early read.
+            var earlyVerdict: Task<AutoContext.Verdict, Never>?
+            if settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended,
+               let whisperEngine = engine as? WhisperEngine {
+                let prefix = whisperEngine.committedTextSnapshot
+                if prefix.count >= 500, AutoContext.screen(prefix) == nil,
+                   AutoContext.destinationBias(bundleID: sessionBundleID) == nil {
+                    earlyVerdict = Task { await classifyForAutoMode(prefix) }
+                    yapdiag("auto: early classify started on \(prefix.count) committed chars")
+                }
+            }
             do {
                 // STAGE STOPWATCH: one line per stage so "where did the time go" is
                 // answerable from the diagnostics alone.
@@ -885,6 +906,7 @@ final class DictationController {
                 // them, so a verification code lands in its field cleanly.
                 if let code = SpokenDigits.collapse(raw) {
                     yapdiag("digits: \(code.count) spoken digits -> \(code)")
+                    earlyVerdict?.cancel()
                     sessionAutoVerdict = nil
                     await finish(sid: sid, raw: raw, final: code)
                     return
@@ -916,7 +938,14 @@ final class DictationController {
                     } else {
                         setPhase(.transforming)
                         statusDetail = String(localized: "Reading the room…")
-                        verdict = await classifyForAutoMode(source)
+                        // The early task (started before the tail decode) classified the
+                        // same first 400 characters this call would read; take its answer.
+                        if let earlyVerdict {
+                            verdict = await earlyVerdict.value
+                            yapdiag("auto: verdict from early classify")
+                        } else {
+                            verdict = await classifyForAutoMode(source)
+                        }
                         statusDetail = nil
                     }
                     guard sid == sessionID else { return }
@@ -1007,6 +1036,7 @@ final class DictationController {
         yapdiag("stop: final.len=\(text.count) -> finish")
                 await finish(sid: sid, raw: raw, final: text)
             } catch {
+                earlyVerdict?.cancel()
                 yapdiag("stop: THREW \(error)")
                 guard sid == sessionID else { return }
                 self.engine = nil
