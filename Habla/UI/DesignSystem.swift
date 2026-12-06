@@ -79,7 +79,7 @@ struct IconBadge: View {
 }
 
 /// The workhorse container: a floating Liquid Glass card with an uppercase tracked
-/// micro-label header (the CubeAura card language).
+/// micro-label header.
 struct CardSection<Content: View>: View {
     let title: Text
     var subtitle: Text?
@@ -289,7 +289,7 @@ struct ChangelogPoint: View {
     }
 }
 
-/// Uppercase tracked status pill (the CubeAura badge) - color + word, no icons.
+/// Uppercase tracked status pill - color + word, no icons.
 struct StatusPill: View {
     let text: String
     var tint: Color = .accentColor
@@ -303,8 +303,8 @@ struct StatusPill: View {
     }
 }
 
-/// A glance stat: small tertiary label under a monospaced semibold value (CubeAura's
-/// StatPill), used for the Home dictation stats.
+/// A glance stat: small tertiary label under a monospaced semibold value,
+/// used for the Home dictation stats.
 struct StatPill: View {
     let value: String
     let label: String
