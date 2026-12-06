@@ -158,7 +158,9 @@ enum WaveColorStyle: String, Codable, CaseIterable, Identifiable {
 }
 
 /// WHICH physical key is the primary dictation trigger. Right Command is the classic; any
-/// of these bare modifier keys works through the same monitor.
+/// of these bare modifier keys works through the same monitor. A chord is modifiers plus
+/// one other key (Option-Space, Control-Option-Shift-K). Any number of modifiers is valid.
+/// Two ordinary keys are not a shortcut.
 enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     case rightCommand
     case rightControl
@@ -171,6 +173,8 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     /// ANY other physical key - a letter, F-key, number pad key, whatever. Watched by a
     /// swallowing CGEvent tap, so the key stops typing and becomes the trigger.
     case custom(UInt16)
+    /// Modifiers plus one key. Carbon registers it. Fn in the mask uses an event tap.
+    case chord(keyCode: UInt16, modifiers: UInt32)
 
     /// The bare-modifier keys the flagsChanged monitor can watch (custom keys ride the
     /// event tap instead, so they don't belong in this list).
@@ -191,6 +195,7 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
         case .rightShift: return "rightShift"
         case .capsLock: return "capsLock"
         case .custom(let code): return "custom:\(code)"
+        case .chord(let code, let mods): return "chord:\(mods):\(code)"
         }
     }
     init?(rawValue: String) {
@@ -204,8 +209,18 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
         case "rightShift": self = .rightShift
         case "capsLock": self = .capsLock
         default:
-            guard rawValue.hasPrefix("custom:"), let code = UInt16(rawValue.dropFirst(7)) else { return nil }
-            self = .custom(code)
+            if rawValue.hasPrefix("custom:") {
+                guard let code = UInt16(rawValue.dropFirst(7)) else { return nil }
+                self = .custom(code)
+                return
+            }
+            if rawValue.hasPrefix("chord:") {
+                let parts = rawValue.split(separator: ":")
+                guard parts.count == 3, let mods = UInt32(parts[1]), let code = UInt16(parts[2]) else { return nil }
+                self = .chord(keyCode: code, modifiers: mods)
+                return
+            }
+            return nil
         }
     }
     /// Codable as the raw string, so existing saved settings decode unchanged.
@@ -231,6 +246,8 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
         case .rightShift: return String(localized: "Right \u{21E7}")
         case .capsLock: return String(localized: "\u{21EA} Caps Lock")
         case .custom(let code): return Self.keyName(code)
+        case .chord(let code, let mods):
+            return KeyCombo(keyCode: UInt32(code), modifiers: mods).displayString
         }
     }
     var keyCode: UInt16 {
@@ -244,6 +261,7 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
         case .rightShift: return 60
         case .capsLock: return 57
         case .custom(let code): return code
+        case .chord(let code, _): return code
         }
     }
     var flag: NSEvent.ModifierFlags {
@@ -255,6 +273,7 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
         case .rightShift: return .shift
         case .capsLock: return .capsLock
         case .custom: return []
+        case .chord(_, let mods): return Self.nsFlags(from: mods)
         }
     }
     var cgFlag: CGEventFlags {
@@ -266,6 +285,56 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
         case .rightShift: return .maskShift
         case .capsLock: return .maskAlphaShift
         case .custom: return []
+        case .chord(_, let mods): return Self.cgFlags(from: mods)
+        }
+    }
+
+    /// Shortcut form of this trigger. Nil for a bare modifier (Carbon cannot register those).
+    var hotkeyCombo: KeyCombo? {
+        switch self {
+        case .custom(let code): return KeyCombo(keyCode: UInt32(code), modifiers: 0)
+        case .chord(let code, let mods): return KeyCombo(keyCode: UInt32(code), modifiers: mods)
+        default: return nil
+        }
+    }
+
+    /// True when the listener needs Accessibility. A Carbon chord does not.
+    var watchesThroughAccessibility: Bool {
+        switch self {
+        case .chord(_, let mods): return mods & KeyCombo.fn != 0
+        default: return true
+        }
+    }
+
+    static func nsFlags(from modifiers: UInt32) -> NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers & KeyCombo.cmd != 0 { flags.insert(.command) }
+        if modifiers & KeyCombo.option != 0 { flags.insert(.option) }
+        if modifiers & KeyCombo.control != 0 { flags.insert(.control) }
+        if modifiers & KeyCombo.shift != 0 { flags.insert(.shift) }
+        if modifiers & KeyCombo.fn != 0 { flags.insert(.function) }
+        return flags
+    }
+
+    static func cgFlags(from modifiers: UInt32) -> CGEventFlags {
+        var flags: CGEventFlags = []
+        if modifiers & KeyCombo.cmd != 0 { flags.insert(.maskCommand) }
+        if modifiers & KeyCombo.option != 0 { flags.insert(.maskAlternate) }
+        if modifiers & KeyCombo.control != 0 { flags.insert(.maskControl) }
+        if modifiers & KeyCombo.shift != 0 { flags.insert(.maskShift) }
+        if modifiers & KeyCombo.fn != 0 { flags.insert(.maskSecondaryFn) }
+        return flags
+    }
+
+    /// Carbon bit for a bare modifier. Zero when the key is not a modifier.
+    static func carbonBit(for key: PrimaryTriggerKey) -> UInt32 {
+        switch key {
+        case .rightCommand: return KeyCombo.cmd
+        case .rightControl, .leftControl: return KeyCombo.control
+        case .fnGlobe: return KeyCombo.fn
+        case .rightOption, .leftOption: return KeyCombo.option
+        case .rightShift: return KeyCombo.shift
+        case .capsLock, .custom, .chord: return 0
         }
     }
 

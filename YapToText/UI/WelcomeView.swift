@@ -270,7 +270,7 @@ struct WelcomeView: View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
                 Text("Your controls").font(.title.weight(.bold))
-                Text("Pick the key that starts a dictation and how it responds. The demo below plays back your choice.")
+                Text("Pick the key or shortcut that starts a dictation and how it responds. The demo below plays back your choice.")
                     .font(.body).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 460)
@@ -292,7 +292,7 @@ struct WelcomeView: View {
                     ModifierKeyRecorderField(key: Binding(
                         get: { state.settings.primaryTriggerKey },
                         set: { state.settings.primaryTriggerKey = $0 }), onTurnOff: {})
-                        .frame(width: 110, height: 24)
+                        .frame(width: 156, height: 24)
                         .disabled(useCustomDictation)
                 }
                 Text(useCustomDictation
@@ -320,7 +320,7 @@ struct WelcomeView: View {
             VStack(spacing: 10) {
                 escRow
                 customShortcut(on: $useCustomDictation, combo: $customDictation,
-                               label: String(localized: "Use a custom shortcut instead of Right \u{2318}"))
+                               label: String(localized: "Use a custom shortcut instead of the dictation key"))
             }
             .frame(maxWidth: 480)
         }
@@ -442,7 +442,7 @@ struct WelcomeView: View {
         VStack(spacing: 22) {
             VStack(spacing: 12) {
                 Text("You're all set").font(.largeTitle.weight(.bold))
-                Text("Tap Right \u{2318} anywhere on your Mac and start talking. Everything's changeable later in Settings.")
+                Text(readyLead)
                     .font(.title3).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 460)
@@ -542,7 +542,7 @@ struct WelcomeView: View {
                         Text("Press your keys now:").font(.callout).foregroundStyle(.secondary)
                         Spacer()
                         HotkeyRecorderField(combo: combo, allowsEmpty: true, autoStart: true)
-                            .frame(width: 110, height: 24)
+                            .frame(width: 156, height: 24)
                     }
                     Text(captionFor(combo.wrappedValue))
                         .font(.caption).foregroundStyle(.tertiary)
@@ -580,6 +580,18 @@ struct WelcomeView: View {
         guard let prev = Step(rawValue: step.rawValue - 1) else { return }
         forward = false
         withAnimation(.easeInOut(duration: 0.3)) { step = prev }
+    }
+
+    /// The gesture the last page tells the user to remember. It names the shortcut they set.
+    private var readyLead: String {
+        if useCustomDictation, let combo = customDictation {
+            return String(localized: "Press \(combo.displayString) anywhere on your Mac and start talking. Everything's changeable later in Settings.")
+        }
+        let name = state.settings.primaryTriggerKey.label
+        if pushToTalk {
+            return String(localized: "Hold \(name) anywhere on your Mac while you talk. Everything's changeable later in Settings.")
+        }
+        return String(localized: "Tap \(name) anywhere on your Mac and start talking. Everything's changeable later in Settings.")
     }
 
     private func finish() {

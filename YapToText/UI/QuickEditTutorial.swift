@@ -42,7 +42,7 @@ struct QuickEditTutorial: View {
                     settings.quickEditTrigger = .off
                     AppDelegate.shared?.reloadQuickEditKey()
                 })
-                    .frame(width: 110, height: 24)
+                    .frame(width: 156, height: 24)
                     .disabled(settings.quickEditTrigger == .off)
                     .onChange(of: settings.quickEditTriggerKey) { AppDelegate.shared?.reloadQuickEditKey() }
             }

@@ -28,7 +28,9 @@ struct GeneralSettingsView: View {
                 if !state.mainHotkeyActive {
                     Caption("That shortcut is already in use by another app. Pick a different one.")
                 }
-                if settings.rightCommandTrigger != .off, !state.permissions.accessibilityGranted {
+                if settings.rightCommandTrigger != .off,
+                   settings.primaryTriggerKey.watchesThroughAccessibility,
+                   !state.permissions.accessibilityGranted {
                     Caption("The dictation key needs Accessibility. Grant it on the Home screen; the backup works without it.")
                 }
                 Divider().opacity(0.25).padding(.vertical, 6)
@@ -56,7 +58,7 @@ struct GeneralSettingsView: View {
                 // GROUP 4 - afterwards.
                 hotkeyRow(String(localized: "Paste recent dictation"), combo: $settings.historyPaletteHotkey, allowsEmpty: true,
                           onChange: { AppDelegate.shared?.reloadHistoryHotkey() })
-                Caption("Click any field and press keys to record; right-click it to clear or reset.")
+                Caption("Click a field, hold any modifiers, then press a key. Right-click to clear or reset.")
             }
             .overlay(
                 RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous)
@@ -205,7 +207,7 @@ struct GeneralSettingsView: View {
             Spacer()
             HotkeyRecorderField(combo: combo, allowsEmpty: allowsEmpty, placeholder: placeholder,
                                 defaultCombo: defaultCombo)
-                .frame(width: 110, height: 24)
+                .frame(width: 156, height: 24)
                 .onChange(of: combo.wrappedValue) { onChange() }
                 .accessibilityLabel("\(title) shortcut")
                 .accessibilityValue(combo.wrappedValue?.displayString ?? String(localized: "Not set"))

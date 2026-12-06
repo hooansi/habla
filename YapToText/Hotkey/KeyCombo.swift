@@ -26,15 +26,19 @@ struct KeyCombo: Codable, Equatable, Hashable {
     /// toggle or push-to-talk trigger without needing Input Monitoring.
     static let `default` = KeyCombo(keyCode: 49, modifiers: control | option)
 
-    var displayString: String {
+    /// Modifier glyphs only, in a fixed order. Empty when no modifier is set.
+    static func modifierPrefix(_ modifiers: UInt32) -> String {
         var out = ""
-        if modifiers & KeyCombo.fn      != 0 { out += "\u{1F310}" }
+        if modifiers & KeyCombo.fn      != 0 { out += "🌐" }
         if modifiers & KeyCombo.control != 0 { out += "⌃" }
         if modifiers & KeyCombo.option  != 0 { out += "⌥" }
         if modifiers & KeyCombo.shift   != 0 { out += "⇧" }
         if modifiers & KeyCombo.cmd     != 0 { out += "⌘" }
-        out += KeyCombo.keyName(for: keyCode)
         return out
+    }
+
+    var displayString: String {
+        KeyCombo.modifierPrefix(modifiers) + KeyCombo.keyName(for: keyCode)
     }
 
     static func keyName(for code: UInt32) -> String {

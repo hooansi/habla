@@ -41,7 +41,7 @@ struct QuickEditPage: View {
                                     settings.quickEditTrigger = .off
                                     AppDelegate.shared?.reloadQuickEditKey()
                                 })
-                                    .frame(width: 110, height: 24)
+                                    .frame(width: 156, height: 24)
                                     .onChange(of: settings.quickEditTriggerKey) { AppDelegate.shared?.reloadQuickEditKey() }
                             }
                             Caption(settings.quickEditTrigger == .pushToTalk

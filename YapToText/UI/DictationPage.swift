@@ -24,7 +24,7 @@ struct DictationPage: View {
                             settings.rightCommandTrigger = .off
                             AppDelegate.shared?.reloadRightCommandTrigger()
                         })
-                            .frame(width: 110, height: 24)
+                            .frame(width: 156, height: 24)
                             .onChange(of: settings.primaryTriggerKey) { AppDelegate.shared?.reloadRightCommandTrigger() }
                     }
                     Toggle("Require pressing Escape twice to cancel", isOn: $settings.doubleEscapeToCancel)

@@ -18,6 +18,10 @@ final class AppState {
 
     /// False when the global shortcut could not be registered (already claimed elsewhere).
     var mainHotkeyActive = true
+    /// False when the dictation-key chord could not be registered.
+    var primaryTriggerActive = true
+    /// False when the Quick Edit chord could not be registered.
+    var quickEditTriggerActive = true
 
     /// Set true when a grayed-out mode/AI control is tapped while post-transcription analysis
     /// is OFF. ContentView watches this and shows an explanatory alert that offers to turn the
