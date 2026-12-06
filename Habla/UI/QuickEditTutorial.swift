@@ -85,10 +85,10 @@ struct QuickEditTutorial: View {
                         Text("This report is ")
                         Text(beat >= 3 ? "IMPORTANT" : "important")
                             .fontWeight(beat >= 1 ? .semibold : .regular)
-                            .foregroundColor(beat >= 3 ? .primary : (beat >= 1 ? Color.white : .primary))
+                            .foregroundColor(beat >= 3 ? .primary : (beat >= 1 ? Color.yapOnProminent : .primary))
                             .background {
                                 if beat == 1 || beat == 2 {
-                                    Color.accentColor.opacity(0.85)
+                                    Color.yapProminentFill.opacity(0.85)
                                         .clipShape(RoundedRectangle(cornerRadius: 3))
                                 }
                             }

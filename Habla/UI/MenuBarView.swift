@@ -98,8 +98,8 @@ struct MenuBarView: View {
         .accessibilityLabel(help)
     }
 
-    /// Compact, TRANSLUCENT record control beside the title - accent at reduced opacity so the
-    /// frosted popover shows through, instead of the old full-width solid-blue slab.
+    /// Compact record control beside the title. The prominent fill shows at reduced opacity.
+    /// The frosted popover shows through it. The label uses the paired label color.
     private var recordPill: some View {
         let controller = state.controller
         return Button {
@@ -111,11 +111,11 @@ struct MenuBarView: View {
                 Text(controller.isRecording ? "Stop" : "Start Dictation")
                     .font(.caption.weight(.semibold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(controller.isRecording ? Color.white : Color.yapOnProminent)
             .padding(.horizontal, 11).padding(.vertical, 6)
-            .background((controller.isRecording ? Color.yapRecord : Color.accentColor).opacity(0.72),
+            .background((controller.isRecording ? Color.yapRecord : Color.yapProminentFill).opacity(0.72),
                         in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
+            .overlay(Capsule().stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
