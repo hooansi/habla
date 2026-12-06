@@ -188,6 +188,12 @@ final class DictationController {
     private let permissions: PermissionsManager
     private let models: ModelLibrary
 
+    /// True while this session holds the system muffle. Released when the session ends.
+    private var muffleActive = false
+    /// Non-nil exactly while this session records through the Mac mic instead
+    /// of the headset's (see MicSubstitution).
+    private var sessionHeadset: MicSubstitution.Headset?
+    private var sessionPeakLevel: Float = 0
     private let recorder = AudioRecorder()
     private let aiTransformer = FoundationModelsTransformer()
     /// Live FFT spectrum + level for the panel visualizer, read every display frame.
@@ -450,7 +456,18 @@ final class DictationController {
                 }
             }
         }
-        recorder.preferredDeviceUID = settings.inputDeviceUID
+        // An explicit mic pick always wins over the Mac-mic rule (MicSubstitution).
+        sessionPeakLevel = 0
+        switch MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth,
+                                         explicitPick: settings.inputDeviceUID) {
+        case .normal:
+            sessionHeadset = nil
+            recorder.preferredDeviceUID = settings.inputDeviceUID
+        case .macMic(let deviceUID, let headset):
+            sessionHeadset = headset
+            recorder.preferredDeviceUID = deviceUID
+            yapdiag("mic: using Mac microphone instead of \(headset.name) (music link kept)")
+        }
         recorder.inputGain = Float(settings.inputGain)
         recorder.autoAmplify = settings.autoAmplifyInput
         recorder.reduceNoise = settings.reduceBackgroundNoise
@@ -487,7 +504,27 @@ final class DictationController {
         sessionDeliverySeconds = nil
         sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
-        if settings.pauseMediaDuringDictation { MediaPauser.pauseIfPlaying() }
+        // Muffle leads the mic, so the link drops onto dull sound. Muffle wins
+        // over Pause: both default on, and if Pause won, the music would simply
+        // stop instead. Pause still applies when the muffle cannot engage
+        // (wired output, old macOS, tap failure). Muffle applies whatever mic
+        // hears the user, Mac mic included.
+        if settings.mufflePlayback {
+            muffleActive = SystemMuffle.shared.engageIfNeeded()
+            if muffleActive {
+                let sidAtEngage = sessionID
+                try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
+                guard sidAtEngage == sessionID else {
+                    muffleActive = false
+                    SystemMuffle.shared.release()
+                    startInFlight = false
+                    return
+                }
+            }
+        }
+        // Substituted sessions skip Pause: the music never dropped.
+        // so there is nothing to pause away from. Music simply keeps playing.
+        if settings.pauseMediaDuringDictation, !muffleActive, sessionHeadset == nil { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
 
@@ -534,6 +571,7 @@ final class DictationController {
                 // Publish-time NaN/Inf guard: `level` is @Observable state read by several views;
                 // a non-finite value here becomes a bogus CGFloat in the view graph.
                 let level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
+                if level > self.sessionPeakLevel { self.sessionPeakLevel = level }
                 self.level = level
                 self.visualData.level = level
                 self.levelHistory.append(level)
@@ -683,6 +721,7 @@ final class DictationController {
                 yapdiag("beginRecording: session cancelled during prologue, aborting")
                 startInFlight = false
                 recorder.stop()
+                if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
                 await engine.cancel()
                 if self.engine === engine { self.engine = nil }
                 return
@@ -705,6 +744,7 @@ final class DictationController {
         } catch {
             yapdiag("beginRecording: THREW \(error)")
             startInFlight = false
+            if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
             recorder.stop()
             await engine.cancel()
             self.engine = nil
@@ -1393,6 +1433,7 @@ final class DictationController {
         }
         sessionAudioFileName = nil
         if settings.playSounds { Sound.playStop() }
+        presentMicNoticeIfNeeded()
         engine = nil
         isFinishing = false
         if text.isEmpty {
@@ -1415,6 +1456,7 @@ final class DictationController {
         level = 0
         sessionTargetApp = nil
         isScratchpadSession = false
+        if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
         if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
         MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
@@ -1474,6 +1516,7 @@ final class DictationController {
         isScratchpadSession = false
         onRecordingDidStop?()
         clearRecoveryMarker()   // deliberate cancel: the user chose to discard, nothing to recover
+        if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
         if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
         MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
@@ -1495,6 +1538,31 @@ final class DictationController {
         closeIsCancel = true
         onDismissPanel?()   // unconditional: if the setting was toggled off mid-session, the panel must still go away
         announce(archiveCancelled ? String(localized: "Canceled, saved to History") : String(localized: "Canceled"))
+    }
+
+    /// After a substituted Mac-mic session that stayed very quiet, offer the switch
+    /// back to the headset mic: the user may be far from the Mac, or speaking
+    /// toward the earbuds. "Keep" is remembered per headset, so it asks once.
+    private func presentMicNoticeIfNeeded() {
+        guard let headset = sessionHeadset else { return }
+        sessionHeadset = nil
+        let headsetName = headset.name
+        let headsetMicUID = headset.micUID
+        let baseUID = headset.baseUID
+        let duration = (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated
+        guard duration >= 2, sessionPeakLevel < 0.05 else { return }
+        guard settings.macMicDismissedHeadsetUID != baseUID else { return }
+        yapdiag("mic: substituted session was quiet (peak \(String(format: "%.3f", sessionPeakLevel))); offering headset mic")
+        let alert = NSAlert()
+        alert.messageText = String(localized: "We could barely hear you")
+        alert.informativeText = String(localized: "Habla used your MacBook microphone instead of \(headsetName), so your music kept its full quality. If you were speaking toward your earbuds, the headset mic may hear you better.")
+        alert.addButton(withTitle: String(localized: "Use Headset Mic"))
+        alert.addButton(withTitle: String(localized: "Keep MacBook Mic"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            settings.inputDeviceUID = headsetMicUID
+        } else {
+            settings.macMicDismissedHeadsetUID = baseUID
+        }
     }
 
     // MARK: Pause / resume

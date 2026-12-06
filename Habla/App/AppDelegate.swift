@@ -232,6 +232,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
 #if DEBUG
+        // Keep the muffle tap chain warm whenever a Bluetooth output is present:
+        // a cold chain spends ~0.3 s delivering silence while the HAL primes it,
+        // which lands as a stop at the keypress.
+        SystemMuffle.shared.warmWanted = state.settings.mufflePlayback
         // Self-test hooks (debug builds only): let a shell script drive the real dictation
         // pipeline - start/stop/cancel exactly as the hotkeys would - so the Liquid Glass crash
         // can be reproduced and bisected autonomously instead of by hand.
@@ -502,6 +506,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         dnc.addObserver(forName: .init("yap.debug.toggle"), object: nil, queue: .main) { [weak self] _ in
             self?.state.controller.toggle()
+        }
+        dnc.addObserver(forName: .init("yap.debug.pauseoff"), object: nil, queue: .main) { [weak self] _ in
+            self?.state.settings.pauseMediaDuringDictation = false
+            muffleNote("debug hook: pause off for muffle test")
+        }
+        dnc.addObserver(forName: .init("yap.debug.muffletest"), object: nil, queue: .main) { note in
+            if (note.object as? String) == "off" {
+                SystemMuffle.shared.release()
+            } else {
+                _ = SystemMuffle.shared.engageIfNeeded()
+            }
+        }
+        dnc.addObserver(forName: .init("yap.debug.probestart"), object: nil, queue: .main) { _ in
+            if #available(macOS 14.2, *) { AudioLevelProbe.shared.start() }
+        }
+        dnc.addObserver(forName: .init("yap.debug.probestop"), object: nil, queue: .main) { _ in
+            if #available(macOS 14.2, *) { AudioLevelProbe.shared.stopAndDump() }
         }
         dnc.addObserver(forName: .init("yap.debug.simulateStall"), object: nil, queue: .main) { [weak self] _ in
             self?.state.controller.debugSimulateStall()

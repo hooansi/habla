@@ -46,6 +46,20 @@ struct DictationPage: View {
                     SubOptions {
                         Caption("App-wide defaults; any mode can override the timings in its editor. Playback pauses when dictation starts and resumes at full quality when it ends.")
                     }
+                    Toggle("Use MacBook microphone on Bluetooth headsets", isOn: $settings.useMacMicOnBluetooth)
+                        .toggleStyle(.switch).controlSize(.small)
+                    SubOptions {
+                        Caption("When your headset would be both speaker and mic, Habla listens through the Mac instead, so your music never drops to phone quality and is not paused. Muffle below still applies while you dictate. If we can barely hear you, we will ask whether to switch. A mic you pick yourself always wins.")
+                    }
+                    Toggle("Muffle other audio while dictating", isOn: $settings.mufflePlayback)
+                        .toggleStyle(.switch).controlSize(.small)
+                        .onChange(of: settings.mufflePlayback) { _, on in
+                            SystemMuffle.shared.warmWanted = on
+                            if !on { SystemMuffle.shared.cancel() }
+                        }
+                    SubOptions {
+                        Caption("On a Bluetooth headset, other apps keep playing but sound as if they are in the next room, so the headset's drop to phone quality stays hidden. Needs system audio access. On Bluetooth it replaces Pause above; Pause still applies on wired output.")
+                    }
 
                 }
 
