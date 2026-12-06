@@ -1,11 +1,11 @@
 name: Bug report
-description: Something in YapToText does not work as it should
+description: Something in Habla does not work as it should
 labels: [bug]
 body:
   - type: input
     id: version
     attributes:
-      label: YapToText version
+      label: Habla version
       description: Shown in the About window, for example 1.6 (32)
     validations:
       required: true

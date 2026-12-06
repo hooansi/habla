@@ -38,7 +38,7 @@ Procedure:
 1. Start the VM. Share the repo and the staged models:
 
    ```sh
-   tart run --dir=habla:/Users/whoansi/Development/habla --dir=models:"/Users/whoansi/Library/Application Support/YapToText-bundled-models" habla-debug
+   tart run --dir=habla:/Users/whoansi/Development/habla --dir=models:"/Users/whoansi/Library/Application Support/Habla-bundled-models" habla-debug
    ```
 
    Use the graphics form. The `--no-graphics` form gave no IP.
@@ -54,15 +54,15 @@ Procedure:
    ```sh
    git clone "/Volumes/My Shared Files/habla/.git" ~/habla-src
    cd ~/habla-src && git checkout <branch>
-   mkdir -p ~/Library/Application\ Support/YapToText-bundled-models
-   cp "/Volumes/My Shared Files/models/"* ~/Library/Application\ Support/YapToText-bundled-models/
+   mkdir -p ~/Library/Application\ Support/Habla-bundled-models
+   cp "/Volumes/My Shared Files/models/"* ~/Library/Application\ Support/Habla-bundled-models/
    ```
 
 5. Build Debug. The product must read `com.whoansi.habla.debug`:
 
    ```sh
-   xcodebuild build -project YapToText.xcodeproj -scheme YapToText -configuration Debug -derivedDataPath ~/build
-   defaults read ~/build/Build/Products/Debug/YapToText.app/Contents/Info CFBundleIdentifier
+   xcodebuild build -project Habla.xcodeproj -scheme Habla -configuration Debug -derivedDataPath ~/build
+   defaults read ~/build/Build/Products/Debug/Habla.app/Contents/Info CFBundleIdentifier
    ```
 
 6. Launch the app. Drive it with the `yap.debug.*` hooks
@@ -96,7 +96,7 @@ boot rejoins the same node. Do not run `tailscale up` again unless
 - Auth: the ed25519 key with comment `hatch` in `~/.ssh/authorized_keys`
 - Remote Login: On
 - Repo: `/Users/admin/AdLab`, branch `main`, remote `https://github.com/hooansi/habla.git`
-- Models: `~/Library/Application Support/YapToText-bundled-models/` (both files are present)
+- Models: `~/Library/Application Support/Habla-bundled-models/` (both files are present)
 - Signing: the Apple Development identity `AF507C74BF2B2E80EEE0D9116722D721F210DEB1` is in the guest login keychain. `build.sh` uses this hash. Do not export the key again.
 
 The guest has no IPv4 route to the internet. GitHub SSH on port 22 times out.

@@ -24,7 +24,7 @@ Run one command:
 ./build.sh
 ```
 
-Product: `build/Build/Products/Release/YapToText.app`
+Product: `build/Build/Products/Release/Habla.app`
 
 `build.sh` does these steps:
 
@@ -41,8 +41,8 @@ Product: `build/Build/Products/Release/YapToText.app`
 To check the result:
 
 ```sh
-codesign -dv build/Build/Products/Release/YapToText.app
-defaults read "$PWD/build/Build/Products/Release/YapToText.app/Contents/Info" CFBundleIdentifier
+codesign -dv build/Build/Products/Release/Habla.app
+defaults read "$PWD/build/Build/Products/Release/Habla.app/Contents/Info" CFBundleIdentifier
 ```
 
 Expect `Identifier=com.whoansi.habla` and the Apple Development authority.
@@ -54,7 +54,7 @@ The app is not notarized. Use the app only on this Mac.
 The app ships with two models inside the bundle. Dictation works at the
 first start. No model download is necessary.
 
-Staging folder: `~/Library/Application Support/YapToText-bundled-models/`
+Staging folder: `~/Library/Application Support/Habla-bundled-models/`
 Keep both files in that folder. Each Release build copies them from there.
 
 | File | SHA-256 | Source |
@@ -85,8 +85,8 @@ The build phase does not verify the hash. Verify by hand after a change.
 
 Do these steps by hand. Grant each permission only when you decide to.
 
-1. Copy the app to a stable place: `cp -R build/Build/Products/Release/YapToText.app /Applications/`
-2. Start the app from `/Applications/YapToText.app`.
+1. Copy the app to a stable place: `cp -R build/Build/Products/Release/Habla.app /Applications/`
+2. Start the app from `/Applications/Habla.app`.
 3. Finish onboarding. Grant Microphone when the app asks.
 4. Grant Accessibility in System Settings > Privacy & Security > Accessibility.
    Dictation and paste work without it. Accessibility adds selected-text
@@ -116,7 +116,7 @@ Tests use the Debug test action (the test target needs testability).
 The app for daily use comes from `./build.sh` and is always Release.
 
 ```sh
-xcodebuild test -project YapToText.xcodeproj -scheme YapToText -configuration Debug -derivedDataPath build -only-testing:YapToTextTests/ModelCatalogTests
+xcodebuild test -project Habla.xcodeproj -scheme Habla -configuration Debug -derivedDataPath build -only-testing:HablaTests/ModelCatalogTests
 ```
 
 Known failures on the untouched upstream base (13, do not chase them here):
@@ -159,41 +159,34 @@ This list covers each path in `git status`. No other file has a change.
 | A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
 | A | `FORK.md` | This file. | Record identity, procedure, and decisions in one place. | Documentation only. |
 | A | `AGENTS.md` | Agent instructions: hands-on runs in the Tart VM, and PR screenshots by attachment. | Keep agent process rules out of the fork record. Give agents one entry point. | No product effect. |
-| M | `YapToText/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
-| M | `YapToText/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.habla.settings`. The restore scratch suite is `com.whoansi.habla.restore-scratch`. Load now forces the stored pop-up color values to `#0F0F0F` and `#9E9E9E`. | Do not store audio by default. Do not use the upstream settings key. Use one fixed theme. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. Old color values do not change the pop-up look. |
-| M | `YapToText/Support/PresetPorter.swift` | The settings key is `com.whoansi.habla.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
-| D | `YapToText/Support/TipJarService.swift` | File deleted. It held the StoreKit product IDs and the purchase code. | The products belong to the upstream App Store account. They cannot work under the bundle ID of this fork. | No payment code in the build. No effect on dictation, models, or history. |
-| M | `YapToText/Settings/SupportSettingsView.swift` | The StoreKit view is replaced by a small links-only view. It has no product list, no purchase action, and no restore action. | Show support links. Do not show a dead payment UI. | Support window only. |
-| M | `YapToText/Support/SupportWindow.swift` | Window title is now Support YapToText. The header comment matches the new view. | The old title named a donation flow that does not exist here. | Support window title and comments only. |
-| M | `YapToText/Settings/AboutView.swift` | The support box text says this fork has no in-app tips. The button label is Support. One comment uses the same word. | Remove tip wording that does not apply to this fork. | About view text only. The button still opens the Support window. |
-| M | `YapToText/UI/ContentView.swift` | The sidebar button and help text say Support. The search entry says Support with upstream-link keywords. Search no longer lists accent color or pop-up colors. | Same reason: no tip flow in this fork. Remove dead color destinations. | Sidebar labels and settings search only. The button action does not change. |
-| M | `YapToText/UI/MenuBarView.swift` | The heart button help text and accessibility label say Support YapToText. | Same reason: no tip flow in this fork. | Menu bar tooltip and VoiceOver label only. The button action does not change. |
-| M | `YapToTextTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
-| M | `YapToText.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
-| M | `YapToText/App/AppDelegate.swift` | The menu bar waveform tint reads the stored visualizer color, then the stored accent. Load pins both values to grey. | Use one fixed theme. Keep the standby icon as a template. | Menu bar waveform only. The grey marks a live session. |
-| M | `YapToText/Assets.xcassets/AccentColor.colorset/Contents.json` | The accent is now near-black in light mode. The accent is white in dark mode. | Use a fixed monochrome accent with safe contrast. | All views that use `Color.accentColor`. Prominent buttons keep a readable label. |
-| M | `YapToText/Settings/GeneralSettingsView.swift` | The Appearance card is gone. The menu bar visualizer color picker is gone. The preset list and color bindings are gone. | Remove accent customization. | Settings > General only. No color control remains there. |
-| M | `YapToText/Support/Help.swift` | The floating panel help no longer names colors. | Match the Dictation page. | Help text only. |
-| M | `YapToText/UI/DesignSystem.swift` | The color getters use the tint styles again. No new theme type stands beside them. Load pins the stored values, so each getter returns black or grey. The brand gradients use grey steps. | Pin the values in one place. Keep the tint mechanism. | Dictation pop-up, Quick Edit card, previews, and menu demos. Status colors keep their job. |
-| M | `YapToText/UI/DictationPage.swift` | The Pop-up colors card is gone. Dead color bindings and the dead tint preview are gone. | Remove pop-up color customization. Keep layout and position controls. | Dictation page only. The live pop-up preview stays. |
-| M | `YapToText/UI/PopupPreviews.swift` | The preview chrome keeps the primary-based fill. The pinned tint makes the card read dark. | Show the pinned theme in settings. | Dictation pop-up preview only. |
-| M | `YapToText/UI/QuickEditPage.swift` | The Pop-up colors card is now a preview-only Pop-up card. Dead color bindings are gone. | Remove Quick Edit color customization. | Quick Edit page only. The live card preview stays. |
-| M | `YapToText/UI/QuickEditTutorial.swift` | The onboarding picker keeps preview, layout, position, and menu bar icon. All color rows, strength rows, RGB rows, preset dots, and the accent cycle are gone. | Remove onboarding color customization. | Onboarding appearance step only. Choices apply at once. |
-| M | `YapToText/UI/QuickEditWindow.swift` | The card content uses the dark scheme. The glass tint comes from the pinned tint value. | Keep the card dark and readable in light mode. | Quick Edit card only. Text stays white on black. |
-| M | `YapToText/UI/RecordingPanelView.swift` | The panel content uses the dark scheme. The glass tint comes from the pinned tint value. | Keep the panel dark and readable in light mode. | Dictation pop-up only. Text stays white on black. |
-| M | `YapToText/UI/WaveformView.swift` | The default ribbons use white and grey. A grey tint steps brightness only. | Give the wave one grey scale. Do not add color to a grey tint. | All waveform views that use the default style. The success and failure ring keeps green and red as a status signal. |
-| M | `YapToText/UI/WelcomeView.swift` | The appearance step is now Pop-up layout. The aurora uses white and grey. | Name the step for the controls that remain. | Onboarding only. |
-| M | `YapToTextTests/AccentContrastTests.swift` | The test checks the load pin through the tint mechanism. A reload must hold `#0F0F0F` and `#9E9E9E`. | Keep the fixed theme under test. | Test target only. No effect on the app. |
-Files with the old name string that have no change, with reason:
+| M | `Habla/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
+| M | `Habla/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.habla.settings`. The restore scratch suite is `com.whoansi.habla.restore-scratch`. Load now forces the stored pop-up color values to `#0F0F0F` and `#9E9E9E`. | Do not store audio by default. Do not use the upstream settings key. Use one fixed theme. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. Old color values do not change the pop-up look. |
+| M | `Habla/Support/PresetPorter.swift` | The settings key is `com.whoansi.habla.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |
+| D | `Habla/Support/TipJarService.swift` | File deleted. It held the StoreKit product IDs and the purchase code. | The products belong to the upstream App Store account. They cannot work under the bundle ID of this fork. | No payment code in the build. No effect on dictation, models, or history. |
+| M | `Habla/Settings/SupportSettingsView.swift` | The StoreKit view is replaced by a small links-only view. It has no product list, no purchase action, and no restore action. | Show support links. Do not show a dead payment UI. | Support window only. |
+| M | `Habla/Support/SupportWindow.swift` | Window title is now Support Habla. The header comment matches the new view. | The old title named a donation flow that does not exist here. | Support window title and comments only. |
+| M | `Habla/Settings/AboutView.swift` | The support box text says this fork has no in-app tips. The button label is Support. One comment uses the same word. | Remove tip wording that does not apply to this fork. | About view text only. The button still opens the Support window. |
+| M | `Habla/UI/ContentView.swift` | The sidebar button and help text say Support. The search entry says Support with upstream-link keywords. Search no longer lists accent color or pop-up colors. | Same reason: no tip flow in this fork. Remove dead color destinations. | Sidebar labels and settings search only. The button action does not change. |
+| M | `Habla/UI/MenuBarView.swift` | The heart button help text and accessibility label say Support Habla. | Same reason: no tip flow in this fork. | Menu bar tooltip and VoiceOver label only. The button action does not change. |
+| M | `HablaTests/ModelCatalogTests.swift` | New test `testDownloadableModelsArePinnedAndVerified`. It rejects `resolve/main` URLs and missing or short `sha256` values. | Keep the pin rule under test. | Test target only. No effect on the app. |
+| M | `Habla.xcodeproj/project.pbxproj` | The app target Debug bundle ID is now `com.whoansi.habla.debug`. Release stays `com.whoansi.habla`. Test bundle IDs do not change. | Give the Debug build its own package, as with an Android debug build. The Debug app then runs beside the installed app and keeps its own container and permissions. | Debug builds and the test host only. `build.sh` passes the Release ID on the command line, so the daily build does not change. |
+| M | `Habla/App/AppDelegate.swift` | The menu bar waveform tint reads the stored visualizer color, then the stored accent. Load pins both values to grey. | Use one fixed theme. Keep the standby icon as a template. | Menu bar waveform only. The grey marks a live session. |
+| M | `Habla/Assets.xcassets/AccentColor.colorset/Contents.json` | The accent is now near-black in light mode. The accent is white in dark mode. | Use a fixed monochrome accent with safe contrast. | All views that use `Color.accentColor`. Prominent buttons keep a readable label. |
+| M | `Habla/Settings/GeneralSettingsView.swift` | The Appearance card is gone. The menu bar visualizer color picker is gone. The preset list and color bindings are gone. | Remove accent customization. | Settings > General only. No color control remains there. |
+| M | `Habla/Support/Help.swift` | The floating panel help no longer names colors. | Match the Dictation page. | Help text only. |
+| M | `Habla/UI/DesignSystem.swift` | The color getters use the tint styles again. No new theme type stands beside them. Load pins the stored values, so each getter returns black or grey. The brand gradients use grey steps. | Pin the values in one place. Keep the tint mechanism. | Dictation pop-up, Quick Edit card, previews, and menu demos. Status colors keep their job. |
+| M | `Habla/UI/DictationPage.swift` | The Pop-up colors card is gone. Dead color bindings and the dead tint preview are gone. | Remove pop-up color customization. Keep layout and position controls. | Dictation page only. The live pop-up preview stays. |
+| M | `Habla/UI/PopupPreviews.swift` | The preview chrome keeps the primary-based fill. The pinned tint makes the card read dark. | Show the pinned theme in settings. | Dictation pop-up preview only. |
+| M | `Habla/UI/QuickEditPage.swift` | The Pop-up colors card is now a preview-only Pop-up card. Dead color bindings are gone. | Remove Quick Edit color customization. | Quick Edit page only. The live card preview stays. |
+| M | `Habla/UI/QuickEditTutorial.swift` | The onboarding picker keeps preview, layout, position, and menu bar icon. All color rows, strength rows, RGB rows, preset dots, and the accent cycle are gone. | Remove onboarding color customization. | Onboarding appearance step only. Choices apply at once. |
+| M | `Habla/UI/QuickEditWindow.swift` | The card content uses the dark scheme. The glass tint comes from the pinned tint value. | Keep the card dark and readable in light mode. | Quick Edit card only. Text stays white on black. |
+| M | `Habla/UI/RecordingPanelView.swift` | The panel content uses the dark scheme. The glass tint comes from the pinned tint value. | Keep the panel dark and readable in light mode. | Dictation pop-up only. Text stays white on black. |
+| M | `Habla/UI/WaveformView.swift` | The default ribbons use white and grey. A grey tint steps brightness only. | Give the wave one grey scale. Do not add color to a grey tint. | All waveform views that use the default style. The success and failure ring keeps green and red as a status signal. |
+| M | `Habla/UI/WelcomeView.swift` | The appearance step is now Pop-up layout. The aurora uses white and grey. | Name the step for the controls that remain. | Onboarding only. |
+| M | `HablaTests/AccentContrastTests.swift` | The test checks the load pin through the tint mechanism. A reload must hold `#0F0F0F` and `#9E9E9E`. | Keep the fixed theme under test. | Test target only. No effect on the app. |
 
-- `YapToText/Audio/AudioRecorder.swift` keeps two dispatch-queue labels with
-  the upstream name. They are internal labels. They are not a bundle ID, not a
-  team ID, and not a permission key. The file is a high-risk transcription
-  file. Do not edit it for a label.
-- `YapToText/Support/SupportLinks.swift` and the About view keep upstream web
-  links. A link opens only after a click. It is not a network call of the app
-  and not an identifier of this build.
-- `YapToText.xcodeproj/project.pbxproj` keeps the upstream team ID and test
-  bundle ID. The Debug app bundle ID is `com.whoansi.habla.debug` in the
-  project. The Release app bundle ID stays `com.whoansi.habla`. `build.sh`
-  passes the Release ID on the command line and re-signs the product.
+All `YapToText` naming, Xcode targets, folders, schemes, entitlements, links, and
+internal queue labels have been renamed to `Habla` (with GitHub links pointing to
+`hooansi/habla`). `Habla.xcodeproj/project.pbxproj` keeps the upstream team ID
+for project-level config; `build.sh` passes `PRODUCT_BUNDLE_IDENTIFIER=com.whoansi.habla`
+and re-signs the Release product.

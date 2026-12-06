@@ -1,13 +1,13 @@
-# YapToText release history
+# Habla release history
 
 Newest first. The build number is in parentheses; the Mac App Store and Homebrew ship the same build.
 
 ## 1.5.4
 
-- YapToText is now in 27 languages: English, then Arabic, Chinese (Simplified and Traditional), Czech, Danish, Dutch, Finnish, French, German, Hebrew, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese (Brazil), Russian, Slovak, Spanish, Swedish, Thai, Turkish, Ukrainian, and Vietnamese. Pick one in Settings > General, or let it follow your Mac
+- Habla is now in 27 languages: English, then Arabic, Chinese (Simplified and Traditional), Czech, Danish, Dutch, Finnish, French, German, Hebrew, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese (Brazil), Russian, Slovak, Spanish, Swedish, Thai, Turkish, Ukrainian, and Vietnamese. Pick one in Settings > General, or let it follow your Mac
 - Improved VoiceOver and Voice Control support: every control, slider, color swatch, and pop-up element now has a spoken name, the dictation pop-up and Quick Edit card are announced by name, and the keyboard focus ring is back for Full Keyboard Access
 - Fixed a crash when Intelligent Insert put your clipboard back after a slow app, such as Gmail in Safari
-- Fixed long dictations going silent partway through: if the microphone stops sending audio, YapToText restarts it within seconds and the dictation keeps going
+- Fixed long dictations going silent partway through: if the microphone stops sending audio, Habla restarts it within seconds and the dictation keeps going
 - Your words land in the app you switched to while talking, and never in a window that only popped up while they were being transcribed
 - Inserting into an empty text field, such as a Slack or Messages composer, no longer waits several seconds: Intelligent Insert's read of the surrounding text returns at once when the field answers with nothing
 - Dictating over a selected word in a web app replaces the word again, instead of landing after it when the page is slow to answer
