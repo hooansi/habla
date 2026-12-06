@@ -64,6 +64,11 @@ final class SystemMuffle {
     private var routeListenerBlock: AudioObjectPropertyListenerBlock?
     private var deviceListeners: [(object: AudioObjectID, address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
     private var listenedDeviceID: AudioDeviceID = 0
+    /// True while a tap chain exists, engaged or warm. A fresh chain delivers
+    /// about 0.3 s of silence while the HAL primes it, so chains are kept warm
+    /// (depth 0) between dictations instead of rebuilt at every keypress.
+    private var chainRunning = false
+    private var warmTimer: Timer?
 
     private init() {}
 
@@ -95,6 +100,19 @@ final class SystemMuffle {
             muffleNote("output \(output.name) is not Bluetooth; leaving playback alone")
             return false
         }
+        if chainRunning, builtSignature.hasPrefix(output.uid + "|") {
+            // Warm chain on this output: it primed long ago, so the muffle
+            // starts with no silent gap at the keypress.
+            warmTimer?.invalidate()
+            warmTimer = nil
+            processor.clearLevelBins()
+            rebuildCount = 0
+            isEngaged = true
+            rampDepth(to: 1, seconds: Self.easeInSeconds)
+            muffleNote("engaged on \(output.name) (warm chain)")
+            return true
+        }
+        if chainRunning { teardown() }
         processor.clearLevelBins()
         rebuildCount = 0
         guard startTap(outputUID: output.uid) else { return false }
@@ -102,6 +120,39 @@ final class SystemMuffle {
         rampDepth(to: 1, seconds: Self.easeInSeconds)
         muffleNote("engaged on \(output.name)")
         return true
+    }
+
+    /// Start the tap chain at depth 0 so the next dictation engages with no
+    /// priming gap. Call at launch; releases keep the chain warm on their own.
+    func prewarmIfNeeded() {
+        guard !isEngaged, !chainRunning else { return }
+        guard #available(macOS 14.2, *) else { return }
+        guard let output = Self.defaultOutput(), output.isBluetooth else { return }
+        processor.clearLevelBins()
+        rebuildCount = 0
+        if startTap(outputUID: output.uid) {
+            processor.depth = 0
+            scheduleWarmTeardown()
+            muffleNote("chain prewarmed on \(output.name)")
+        }
+    }
+
+    /// Keep a released chain alive at depth 0 for a few minutes: the next
+    /// dictation then starts muffling instantly instead of paying the tap's
+    /// priming silence. The route watch keeps it valid across profile flips.
+    private func scheduleWarmTeardown() {
+        statsTimer?.invalidate()
+        statsTimer = nil
+        warmTimer?.invalidate()
+        let timer = Timer(timeInterval: 300, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.isEngaged, self.chainRunning else { return }
+                self.teardown()
+                muffleNote("warm chain torn down")
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        warmTimer = timer
     }
 
     /// Start the release when the mic closes. Measured on Nothing Ear (3): the
@@ -130,8 +181,7 @@ final class SystemMuffle {
         releaseTimer?.invalidate()
         releaseTimer = nil
         isReleasing = false
-        removeRouteListeners()
-        if isEngaged { teardown() }
+        if chainRunning { teardown() }
         isEngaged = false
     }
 
@@ -227,21 +277,26 @@ final class SystemMuffle {
         }
         RunLoop.main.add(stats, forMode: .common)
         statsTimer = stats
+        chainRunning = true
         startRouteWatch()
         return true
     }
 
     private func teardown() {
+        warmTimer?.invalidate()
+        warmTimer = nil
         routeWatchTimer?.invalidate()
         routeWatchTimer = nil
         statsTimer?.invalidate()
         statsTimer = nil
         rampTimer?.invalidate()
         rampTimer = nil
+        removeRouteListeners()
         destroyChain(tap: tapID, aggregate: aggregateID, proc: ioProcID)
         tapID = 0
         aggregateID = 0
         ioProcID = nil
+        chainRunning = false
         processor.reset()
     }
 
@@ -405,9 +460,21 @@ final class SystemMuffle {
     }
 
     private func checkRouteWatch() {
-        guard isEngaged else { return }
+        guard chainRunning else { return }
         retargetDeviceListener()
-        guard let output = Self.defaultOutput(), output.isBluetooth else { return }
+        guard let output = Self.defaultOutput() else {
+            if !isEngaged { teardown() }
+            return
+        }
+        guard output.isBluetooth else {
+            // A warm chain follows the user: if the output leaves Bluetooth,
+            // there is nothing to stay warm for.
+            if !isEngaged {
+                teardown()
+                muffleNote("warm chain: output left Bluetooth; torn down")
+            }
+            return
+        }
         let total = processor.totalCallbacks
         if total != lastCallbackTotal {
             lastCallbackTotal = total
@@ -426,8 +493,13 @@ final class SystemMuffle {
         let stalled = Date().timeIntervalSince(lastCallbackAt) > 1.0
         guard signatureNow != builtSignature || stalled else { return }
         guard rebuildCount < 3 else {
-            muffleNote("replay still dead after \(rebuildCount) rebuilds; failing open to direct audio")
-            cancel()
+            if isEngaged {
+                muffleNote("replay still dead after \(rebuildCount) rebuilds; failing open to direct audio")
+                cancel()
+            } else {
+                muffleNote("warm chain still dead after \(rebuildCount) rebuilds; torn down")
+                teardown()
+            }
             return
         }
         rebuildCount += 1
@@ -450,6 +522,7 @@ final class SystemMuffle {
             tapID = oldTap
             aggregateID = oldAggregate
             ioProcID = oldProc
+            chainRunning = true
             processor.depth = depthBefore
             startRouteWatch()
             muffleNote("swap failed; keeping previous replay chain")
@@ -467,9 +540,10 @@ final class SystemMuffle {
         idleSince = nil
         isReleasing = false
         isEngaged = false
-        removeRouteListeners()
-        teardown()
-        yapdiag("muffle: released")
+        // Keep the chain warm at depth 0 (scheduleWarmTeardown owns the eventual
+        // teardown): the next dictation must not pay the tap's priming silence.
+        scheduleWarmTeardown()
+        yapdiag("muffle: released (chain warm)")
     }
 
     // MARK: Level probe access
