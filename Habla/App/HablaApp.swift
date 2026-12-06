@@ -1,12 +1,19 @@
 import SwiftUI
 import AppKit
 
+/// Scene identifiers for the two SwiftUI windows. The welcome window root and
+/// ContentView open and dismiss each other by these ids.
+enum HablaWindow {
+    static let main = "main"
+    static let welcome = "welcome"
+}
+
 @main
 struct HablaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: HablaWindow.main) {
             ContentView()
                 .environment(appDelegate.state)
                 // The floor a laptop can actually use: sidebar at its 190 pt minimum plus a
@@ -18,6 +25,16 @@ struct HablaApp: App {
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1020, height: 720)
         .commands { AppCommands(state: appDelegate.state) }
+
+        // Onboarding in its own window, sized for the flow instead of for the app behind it.
+        // It used to be a full-window overlay, so first run inherited the main window's
+        // large default size and could never be smaller than the app itself.
+        Window("Welcome to Habla", id: HablaWindow.welcome) {
+            WelcomeWindowRoot()
+                .environment(appDelegate.state)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 760, height: 600)
 
         // The menu bar item is a MANUAL NSStatusItem owned by AppDelegate, NOT a MenuBarExtra:
         // a MenuBarExtra label is a SwiftUI graph living inside the system's glass menu bar, and

@@ -89,61 +89,51 @@ enum AppDestination: String, Hashable, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     @State private var destination: AppDestination = .home
     @State private var modePath: [UUID] = []
     @State private var settingsTab: SettingsView.SettingsTab = .general
     @State private var sidebarQuery = ""
-    @State private var showWelcome = false
     @State private var showWhatsNew = false
     /// Bound so the split view offers its sidebar toggle and can hide the column
     /// entirely in a narrow window instead of starving the detail pane.
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .doubleColumn
 
     var body: some View {
-        ZStack {
-            NavigationSplitView(columnVisibility: $sidebarVisibility) {
-                sidebar
-            } detail: {
-                detail
-                    // Fade content out under the navigation title as it scrolls up, so a section
-                    // name like "Commands" never collides with the page content. The fade must span
-                    // the whole title-bar band (not just the very top), so it's a tall, soft ramp.
-                    .mask(
-                        VStack(spacing: 0) {
-                            LinearGradient(stops: [.init(color: .clear, location: 0),
-                                                   .init(color: .black.opacity(0.35), location: 0.45),
-                                                   .init(color: .black, location: 1)],
-                                           startPoint: .top, endPoint: .bottom)
-                                .frame(height: 76)
-                            Rectangle().fill(.black)
-                        }
-                        .ignoresSafeArea()
-                    )
-            }
-            // No focusEffectDisabled here: Full Keyboard Access users need the focus ring to
-            // see where Tab has taken them.
-            .background(AppWindowBackground())
-            .toolbarBackground(.hidden, for: .windowToolbar)
-            // During onboarding the welcome overlay owns the whole window, so hide the sidebar
-            // toggle and "Home" title that would otherwise peek through the titlebar.
-            .toolbar(showWelcome ? .hidden : .automatic, for: .windowToolbar)
-            // VoiceOver must not wander into the page under the onboarding overlay.
-            .accessibilityHidden(showWelcome)
-
-            if showWelcome {
-                WelcomeView(isPresented: $showWelcome)
-                    .transition(.opacity)
-                    .zIndex(1)
-                    .accessibilityAddTraits(.isModal)
-            }
+        NavigationSplitView(columnVisibility: $sidebarVisibility) {
+            sidebar
+        } detail: {
+            detail
+                // Fade content out under the navigation title as it scrolls up, so a section
+                // name like "Commands" never collides with the page content. The fade must span
+                // the whole title-bar band (not just the very top), so it's a tall, soft ramp.
+                .mask(
+                    VStack(spacing: 0) {
+                        LinearGradient(stops: [.init(color: .clear, location: 0),
+                                               .init(color: .black.opacity(0.35), location: 0.45),
+                                               .init(color: .black, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 76)
+                        Rectangle().fill(.black)
+                    }
+                    .ignoresSafeArea()
+                )
         }
+        // No focusEffectDisabled here: Full Keyboard Access users need the focus ring to
+        // see where Tab has taken them.
+        .background(AppWindowBackground())
+        .toolbarBackground(.hidden, for: .windowToolbar)
         // Hierarchical rendering across the whole app: every colored SF Symbol draws its tint at
         // varying opacities (an element of transparency in the secondary layers) instead of one
         // flat solid fill - no gradients.
         .symbolRenderingMode(.hierarchical)
         .onAppear {
             if !state.settings.hasCompletedOnboarding {
-                showWelcome = true
+                // First run: the welcome window replaces this one until setup finishes.
+                // WelcomeWindowRoot reopens the main window at the end of the flow.
+                openWindow(id: HablaWindow.welcome)
+                dismissWindow(id: HablaWindow.main)
             } else if state.settings.lastSeenWhatsNewVersion != Changelog.whatsNewKey {
                 // Existing user, new version: one What's New sheet, once. New installs never
                 // see it (onboarding stamps the version when it completes).
@@ -151,7 +141,11 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showWhatsNew) { WhatsNewView().environment(state) }
-        .onReceive(publisher(.init("yapDebugShowWelcome"))) { note in showWelcome = (note.object as? String) != "close" }
+        // Debug/marketing hook: open the welcome window. The close form is handled by
+        // WelcomeWindowRoot itself, which swaps back to this window.
+        .onReceive(publisher(.init("yapDebugShowWelcome"))) { note in
+            if (note.object as? String) != "close" { openWindow(id: HablaWindow.welcome) }
+        }
         .onReceive(publisher(.init("yapDebugShowWhatsNew"))) { note in showWhatsNew = (note.object as? String) != "close" }
         // Tapping any grayed-out mode/AI control while post-transcription analysis is off raises
         // this - explaining WHY it's disabled and offering to turn it back on or go to the setting.
@@ -164,7 +158,7 @@ struct ContentView: View {
         } message: {
             Text("Modes, Auto formatting, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
         }
-        .onReceive(publisher(.yapShowWelcome)) { _ in withAnimation { showWelcome = true } }
+        .onReceive(publisher(.yapShowWelcome)) { _ in openWindow(id: HablaWindow.welcome) }
         .onReceive(publisher(.yapShowHome)) { _ in destination = .home }
         .onReceive(publisher(.yapShowModes)) { _ in destination = .modes }
         .onReceive(publisher(.yapShowDictionaries)) { _ in destination = .dictionaries }
