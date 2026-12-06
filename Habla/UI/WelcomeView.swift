@@ -12,7 +12,7 @@ struct WelcomeView: View {
     @Binding var isPresented: Bool
 
     enum Step: Int, CaseIterable, Identifiable {
-        case welcome, permissions, controls, demo, quickEdit, appearance, privacy, support, ready
+        case welcome, permissions, controls, demo, quickEdit, appearance, privacy, ready
         var id: Int { rawValue }
     }
 
@@ -135,7 +135,6 @@ struct WelcomeView: View {
         case .appearance: appearanceStep
         case .controls: controlsStep
         case .privacy: privacyStep
-        case .support: supportStep
         case .ready: readyStep
         }
     }
@@ -392,31 +391,6 @@ struct WelcomeView: View {
                            String(localized: "Dictation needs no network. Nothing is uploaded, and there are no servers to trust."))
             }
             .frame(maxWidth: 480)
-            HStack(spacing: 4) {
-                Text("Our official privacy policy can be read")
-                    .font(.caption).foregroundStyle(.secondary)
-                Link("here", destination: SupportLinks.privacy)
-                    .font(.caption.weight(.medium))
-            }
-        }
-    }
-
-    @State private var welcomeDiagnosticsCopied = false
-    private var supportStep: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "heart.text.clipboard")
-                .font(.system(size: 40, weight: .semibold))
-                .iconTint(Color.accentColor)
-                .frame(width: 74, height: 74)
-            Text("Here for you!").font(.title.weight(.bold)).multilineTextAlignment(.center)
-            Text("If you run into a bug or something that doesn't feel right, please reach out so it can be fixed. Habla is built by one person who depends on hearing from you, and your experience means a lot.")
-                .font(.body).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 470)
-            Text("Help is always at the bottom of the sidebar.")
-                .font(.callout).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.top, 6)
         }
     }
 

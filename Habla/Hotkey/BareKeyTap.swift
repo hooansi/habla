@@ -2,7 +2,7 @@ import AppKit
 
 /// Global listener for a MODIFIER-LESS dictation shortcut (a bare letter like J). Carbon's
 /// RegisterEventHotKey silently ignores ordinary keys with no modifiers, so those route through
-/// a CGEvent tap instead - the same infrastructure as DigitKeyTap (and InputConfig). The key is
+/// a CGEvent tap instead - the same infrastructure as DigitKeyTap . The key is
 /// swallowed so it doesn't also type into the front app.
 ///
 /// Needs Accessibility permission like every event tap; `start` returns false when the tap can't

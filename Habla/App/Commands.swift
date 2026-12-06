@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// Menu bar commands for the main window, mirroring InputConfig's menu structure. Actions
-/// that touch UI state go through NotificationCenter so the ContentView can react.
+/// Menu bar commands for the main window. Actions that touch UI state go through
+/// NotificationCenter so the ContentView can react.
 struct AppCommands: Commands {
     let state: AppState
 
@@ -39,10 +39,6 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Habla Help") { HelpWindowController.shared.show(state: state) }
                 .keyboardShortcut("?", modifiers: .command)
-            Divider()
-            Button("Support Habla…") { SupportWindowController.shared.show(state: state) }
-            Button("Report an Issue…") { NSWorkspace.shared.open(SupportLinks.issues) }
-            Button("View Source on GitHub") { NSWorkspace.shared.open(SupportLinks.repo) }
         }
     }
 }

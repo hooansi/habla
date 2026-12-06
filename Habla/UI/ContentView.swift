@@ -1,8 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Behind-window vibrancy giving the app the same frosted, translucent look as InputConfig and
-/// CubeAura: an NSVisualEffectView with the `.hudWindow` material blending behind the window,
+/// Behind-window vibrancy giving the app a frosted, translucent look: an NSVisualEffectView with the `.hudWindow` material blending behind the window,
 /// and the host window made non-opaque so the blur samples the desktop rather than a solid fill.
 struct VisualEffectBackground: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .hudWindow
@@ -234,7 +233,7 @@ struct ContentView: View {
         .navigationTitle("Habla")
         .frame(minWidth: 248)
         // A crisp hairline down the sidebar's trailing edge, so the vertical menu reads as its own
-        // defined panel (matching InputConfig).
+        // defined panel.
         .overlay(alignment: .trailing) {
             Rectangle()
                 .fill(Color.primary.opacity(0.08))
@@ -249,8 +248,7 @@ struct ContentView: View {
 
     // MARK: Sidebar search (find any page or setting by name)
 
-    /// One place a setting or page can be found from. `tab` routes inside Settings; `support`
-    /// opens the tip-jar window.
+    /// One place a setting or page can be found from. `tab` routes inside Settings.
     private struct SearchHit: Identifiable {
         let id = UUID()
         let title: String
@@ -259,7 +257,6 @@ struct ContentView: View {
         let keywords: String
         var destination: AppDestination?
         var tab: SettingsView.SettingsTab?
-        var opensSupport = false
     }
 
     private var sidebarSearchField: some View {
@@ -315,7 +312,7 @@ struct ContentView: View {
         SearchHit(title: String(localized: "Your name"), subtitle: String(localized: "Settings > Advanced"), icon: "person",
                   keywords: "name sign signature email personalize", destination: .settings, tab: .advanced),
         SearchHit(title: String(localized: "About"), subtitle: String(localized: "Version, story, links"), icon: "info.circle",
-                  keywords: "about version open source github credits", destination: .settings, tab: .about),
+                  keywords: "about version credits", destination: .settings, tab: .about),
         // Individual settings (all live in Settings > General unless noted)
         SearchHit(title: String(localized: "Keyboard shortcut"), subtitle: String(localized: "Settings > General"), icon: "keyboard",
                   keywords: "shortcut hotkey start stop key combo record", destination: .settings, tab: .general),
@@ -357,8 +354,6 @@ struct ContentView: View {
                   keywords: "export import preset backup share setup", destination: .settings, tab: .advanced),
         SearchHit(title: String(localized: "Per-app modes"), subtitle: String(localized: "Settings > Advanced"), icon: "app.badge",
                   keywords: "per app modes override automatic application", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "Support"), subtitle: String(localized: "Upstream project links"), icon: "heart",
-                  keywords: "support upstream github heart", opensSupport: true),
     ]
 
     private var searchResults: [SearchHit] {
@@ -373,10 +368,6 @@ struct ContentView: View {
 
     private func open(_ hit: SearchHit) {
         sidebarQuery = ""
-        if hit.opensSupport {
-            SupportWindowController.shared.show(state: state)
-            return
-        }
         if let tab = hit.tab { settingsTab = tab }
         if let dest = hit.destination { destination = dest }
     }
@@ -393,20 +384,6 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Help")
-            Link(destination: SupportLinks.repo) {
-                Text("GitHub")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Button { SupportWindowController.shared.show(state: state) } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "heart").font(.system(size: 11))
-                    Text("Support").font(.caption)
-                }
-                .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .help("Support Habla")
             Spacer()
         }
         .padding(.horizontal, 10).padding(.vertical, 6)

@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The Settings page, shown inside the main window (not a separate popup). Mirrors InputConfig:
-/// a segmented Picker (not a TabView) over a switch of section views. Modes live in the sidebar,
-/// History in a toolbar sheet, and Support in its own window, so this page is just preferences.
+/// The Settings page, shown inside the main window (not a separate popup). Uses a segmented Picker (not a TabView) over a switch of section views. Modes live in the sidebar
+/// and History in a toolbar sheet, so this page is just preferences.
 struct SettingsView: View {
     @Binding var tab: SettingsTab
 

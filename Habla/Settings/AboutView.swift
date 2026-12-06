@@ -9,10 +9,8 @@ struct AboutView: View {
             hero
             changelogRow
             story
-            sourceAndSupport
             communityRow
             diagnosticsRow
-            siblingApp
         }
         .navigationTitle("About")
     }
@@ -90,12 +88,8 @@ struct AboutView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("So I made the dictation app of my dreams: free, fully on device, and endlessly customizable. I hope it's helpful for you too. If you run into any problems, or have suggestions, please let me know.")
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Ryleigh Newman").font(.callout.weight(.semibold))
-                Link("ryleighnewman.com", destination: SupportLinks.personalSite)
-                    .font(.caption)
-            }
-            .padding(.top, 4)
+            Text("Ryleigh Newman").font(.callout.weight(.semibold))
+                .padding(.top, 4)
         }
     }
 
@@ -114,7 +108,7 @@ struct AboutView: View {
     private var diagnosticsRow: some View {
         HStack(spacing: Space.m) {
             Image(systemName: "stethoscope").iconTint(Color.accentColor).frame(width: 22)
-            Text("Something misbehaving? Copy a diagnostics report (Mac model, versions, model setup, latency stats - no transcript text) and paste it into a GitHub issue.")
+            Text("Something misbehaving? Copy a diagnostics report (Mac model, versions, model setup, latency stats - no transcript text) for a bug report.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.m)
             Button(diagnosticsCopied ? "Copied!" : "Copy Diagnostics") {
@@ -123,84 +117,6 @@ struct AboutView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { diagnosticsCopied = false }
             }
             .buttonStyle(.solidSecondary).controlSize(.small)
-        }
-        .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
-    }
-
-    // MARK: Open source & support (one row, two title-less glass boxes)
-
-    private var sourceAndSupport: some View {
-        // One fixed height for BOTH boxes, everything centered on the same vertical axis, and the
-        // Support button pinned to the right edge of its box - so neither box ever looks taller or
-        // misaligned because of the button.
-        let boxHeight: CGFloat = 76
-        return HStack(spacing: Metrics.gap) {
-            // Open source (left)
-            Link(destination: SupportLinks.repo) {
-                HStack(spacing: Space.m) {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .iconTint(Color.accentColor)
-                        .frame(width: 22)
-                    Text("View the source code on GitHub")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.forward").imageScale(.small).foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Metrics.cardPad)
-            .frame(maxWidth: .infinity)
-            .frame(height: boxHeight)
-            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
-
-            // Support (right)
-            HStack(spacing: Space.m) {
-                Image(systemName: "heart.fill")
-                    .iconTint(.pink)
-                    .frame(width: 22)
-                Text("Free software. This fork has no in-app tips.")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: Space.m)
-                Button("Support") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    SupportWindowController.shared.show(state: state)
-                }
-                .buttonStyle(.solid)
-                .controlSize(.small)
-            }
-            .padding(.horizontal, Metrics.cardPad)
-            .frame(maxWidth: .infinity)
-            .frame(height: boxHeight)
-            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
-        }
-    }
-
-    // MARK: Also by me
-
-    private var siblingApp: some View {
-        HStack(spacing: Space.m + 2) {
-            Image("InputConfigIcon")
-                .resizable().scaledToFit()
-                .frame(width: 44, height: 44)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("InputConfig").font(.callout.weight(.semibold))
-                Text("Habla is built on the same foundation as InputConfig, my accessibility tool for input mapping.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Space.s)
-            Link(destination: SupportLinks.inputConfigAppStore) {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.forward.app")
-                    Text("App Store")
-                }
-                .font(.callout)
-            }
         }
         .padding(Metrics.cardPad)
         .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
@@ -216,21 +132,6 @@ struct AboutView: View {
         (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
-    // MARK: Link row
-
-    private func linkRow(_ icon: String, _ text: String, _ url: URL) -> some View {
-        Link(destination: url) {
-            HStack(spacing: Space.m) {
-                Image(systemName: icon).frame(width: 22)
-                    .iconTint(Color.accentColor)
-                Text(text)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.forward").imageScale(.small).foregroundStyle(.tertiary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 /// The About hero: the Habla dot-waveform mark alive (a soft emphasis wave travels across

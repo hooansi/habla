@@ -55,7 +55,6 @@ struct HelpArticle: Identifiable {
             case .paragraph(let t), .tip(let t), .heading(let t): parts.append(String(localized: t))
             case .steps(let items): parts.append(contentsOf: items.map { String(localized: $0) })
             case .keys(let rows): parts.append(contentsOf: rows.map { "\($0.0) \(String(localized: $0.1))" })
-            case .links(let rows): parts.append(contentsOf: rows.map { "\(String(localized: $0.title)) \(String(localized: $0.detail))" })
             }
         }
         return parts.joined(separator: " ").lowercased()
@@ -68,14 +67,6 @@ enum HelpBlock {
     case steps([LocalizedStringResource])
     case keys([(String, LocalizedStringResource)])   // (shortcut, what it does)
     case tip(LocalizedStringResource)
-    case links([HelpLink])          // rows that open a page on the web
-}
-
-struct HelpLink {
-    let icon: String
-    let title: LocalizedStringResource
-    let detail: LocalizedStringResource
-    let url: URL
 }
 
 // MARK: - The manual
@@ -89,15 +80,7 @@ enum HelpContent {
             summary: "Glad you are here.",
             blocks: [
                 .paragraph("Habla turns your voice into text in any app, entirely on your Mac. One key starts it and the same key finishes it. Everything else is optional."),
-                .paragraph("It is built by one person, so if something misbehaves, please say:"),
-                .links([
-                    HelpLink(icon: "ladybug", title: "Direct support",
-                             detail: "Open an issue on GitHub. Every one gets read.",
-                             url: SupportLinks.issues),
-                                        HelpLink(icon: "chevron.left.forwardslash.chevron.right", title: "The source code",
-                             detail: "Open source. Nothing leaves your Mac.",
-                             url: SupportLinks.repo),
-                ]),
+                .paragraph("Nothing leaves your Mac. Use the Troubleshooting article and the Copy Diagnostics button in Settings > About when something misbehaves."),
             ]),
 
         HelpArticle(
@@ -273,7 +256,7 @@ enum HelpContent {
                 .heading("The first dictation is slow"),
                 .paragraph("Models load once per launch. Every dictation after that is quick."),
                 .heading("Something else"),
-                .paragraph("Settings, About has a Copy Diagnostics button (Mac model, versions, latency, never your words). Paste it into a GitHub issue; every one gets read."),
+                .paragraph("Settings > About has a Copy Diagnostics button (Mac model, versions, latency, never your words). Copy the report for a bug report."),
             ]),
     ]
 
@@ -428,28 +411,6 @@ struct HelpView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 7)
-                    if i < rows.count - 1 { Divider().padding(.leading, 12) }
-                }
-            }
-            .innerWell(radius: Metrics.innerRadius)
-        case .links(let rows):
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    Link(destination: row.url) {
-                        HStack(alignment: .top, spacing: 10) {
-                            IconBadge(symbol: row.icon, tint: .accentColor, size: 30)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(String(localized: row.title)).font(.callout.weight(.semibold)).foregroundStyle(.primary)
-                                Text(String(localized: row.detail)).font(.caption).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.forward").imageScale(.small).foregroundStyle(.tertiary)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
                     if i < rows.count - 1 { Divider().padding(.leading, 12) }
                 }
             }

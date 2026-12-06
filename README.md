@@ -220,10 +220,13 @@ Yes, from the first launch. The speech model and the AI cleanup model are inside
 No. There are no network calls at all unless you click a button to download an optional
 model. The Privacy section above documents every byte.
 
+**Is it really free? What is the catch?**
+No catch. No paid tier, no locked features, no ads, no data collection. I built it
+because I need it, and charging disabled people for the ability to type felt wrong.
+
 **Which Macs does it run on?**
 macOS 14 (Sonoma) or later on Apple Silicon.
 
 ## Support
 
-Bug reports and ideas are welcome in
-[Issues](https://github.com/hooansi/habla/issues).
+Habla is free with no locked features. Bug reports and ideas are welcome in Issues.

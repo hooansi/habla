@@ -283,9 +283,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        dnc.addObserver(forName: .init("yap.debug.rating"), object: nil, queue: .main) { note in
-            if (note.object as? String) == "close" { RatingPrompt.close() } else { RatingPrompt.present() }
-        }
         dnc.addObserver(forName: .init("yap.debug.whatsnew"), object: nil, queue: .main) { note in
             let raw = note.object as? String
             NotificationCenter.default.post(name: .init("yapDebugShowWhatsNew"), object: raw)

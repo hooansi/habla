@@ -156,7 +156,7 @@ enum TextInserter {
 
     /// Type a literal string by posting keyboard events whose characters are set with
     /// keyboardSetUnicodeString, in 20-UTF-16-unit chunks (the API's per-event limit). This is
-    /// the same approach as InputConfig's InputSimulator - posting per-character instead drops
+    /// the same approach as a per-character input simulator - posting per-character instead drops
     /// and reorders characters under load, which is why fast typing came out garbled. Chunking
     /// keeps capitals, symbols, emoji, and non-Latin text intact because the characters bypass
     /// keycode translation entirely.
