@@ -15,8 +15,12 @@ final class LLMGauntletTests: XCTestCase {
 
     private func transformer() throws -> LlamaTransformer {
         guard let url = Self.modelURL, FileManager.default.fileExists(atPath: url.path) else {
+            #if DEBUG
+            throw XCTSkip("no bundled model in Debug - run this suite in Release")
+            #else
             XCTFail("bundled Phi model missing from the app bundle - the shipping artifact is broken")
             throw XCTSkip("no bundled model")
+            #endif
         }
         return LlamaTransformer(modelURL: url)
     }
