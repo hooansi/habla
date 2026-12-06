@@ -190,8 +190,6 @@ final class DictationController {
 
     /// True while this session holds the system muffle. Released when the session ends.
     private var muffleActive = false
-    /// Mac-mic substitution state for the running session (MicSubstitution): when the
-    /// headset would be both speaker and mic, we record from the Mac's mic instead.
     /// Non-nil exactly while this session records through the Mac mic instead
     /// of the headset's (see MicSubstitution).
     private var sessionHeadset: MicSubstitution.Headset?
@@ -458,10 +456,7 @@ final class DictationController {
                 }
             }
         }
-        // Mac-mic rule: on a Bluetooth headset that would be both speaker and mic,
-        // listen through the Mac's mic instead, so the headset stays on its music
-        // link and playback keeps full quality (MicSubstitution). An explicit mic
-        // pick always wins.
+        // An explicit mic pick always wins over the Mac-mic rule (MicSubstitution).
         sessionPeakLevel = 0
         switch MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth,
                                          explicitPick: settings.inputDeviceUID) {
@@ -509,14 +504,11 @@ final class DictationController {
         sessionDeliverySeconds = nil
         sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
-        // Muffle leads the mic: filter the system mix first, let it settle, then open the
-        // headset mic onto sound that is already dull. Muffle keeps the music playing, so
-        // it takes precedence over Pause: both default on, and if Pause won, the muffle
-        // would never run and the music would simply stop. Pause still applies when the
-        // muffle cannot engage (wired output, old macOS, tap failure). Muffle is the
-        // dictation sound treatment on a Bluetooth headset whatever mic hears the
-        // user: a substituted Mac-mic session keeps the music link at full quality,
-        // and the muffle simply filters that full-quality stream while dictating.
+        // Muffle leads the mic, so the link drops onto dull sound. Muffle wins
+        // over Pause: both default on, and if Pause won, the music would simply
+        // stop instead. Pause still applies when the muffle cannot engage
+        // (wired output, old macOS, tap failure). Muffle applies whatever mic
+        // hears the user, Mac mic included.
         if settings.mufflePlayback {
             muffleActive = SystemMuffle.shared.engageIfNeeded()
             if muffleActive {
@@ -530,7 +522,7 @@ final class DictationController {
                 }
             }
         }
-        // A substituted Mac-mic session also skips Pause: the music never dropped,
+        // Substituted sessions skip Pause: the music never dropped.
         // so there is nothing to pause away from. Music simply keeps playing.
         if settings.pauseMediaDuringDictation, !muffleActive, sessionHeadset == nil { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()

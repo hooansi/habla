@@ -10,19 +10,14 @@ import Foundation
 /// be both speaker and microphone; any other setup keeps the normal mic choice.
 enum MicSubstitution {
 
-    /// The headset whose mic the rule stands aside for.
     struct Headset: Equatable {
-        /// Display name, for the panel note and the switch-back offer.
         var name: String
-        /// The headset mic's UID, so "use the earbuds instead" is one assignment.
         var micUID: String
-        /// Base UID shared by the headset's input and output (dismissal key).
         var baseUID: String
     }
 
-    /// What one dictation should record from. Two cases, no other combination
-    /// exists: either the normal selection runs, or the Mac mic stands in for
-    /// one named headset.
+    /// What one dictation should record from: the normal selection, or the
+    /// Mac mic standing in for one named headset. No other combination exists.
     enum Decision: Equatable {
         case normal
         case macMic(deviceUID: String, headset: Headset)
@@ -38,7 +33,6 @@ enum MicSubstitution {
         return uid
     }
 
-    /// The pure decision, split out for tests. All inputs are plain facts.
     static func decide(enabled: Bool,
                        explicitPick: String?,
                        outputIsBluetooth: Bool,
@@ -49,7 +43,6 @@ enum MicSubstitution {
         let none = Decision.normal
         guard enabled, outputIsBluetooth, explicitPick == nil,
               let outputName, let defaultInputUID, let builtInMicUID else { return none }
-        // The system default input must BE the headset's mic: same name, Bluetooth.
         guard let headsetMic = inputDevices.first(where: {
             $0.uid == defaultInputUID && $0.name == outputName && $0.isBluetooth
         }) else { return none }
@@ -59,7 +52,6 @@ enum MicSubstitution {
                                         baseUID: baseUID(headsetMic.uid)))
     }
 
-    /// Survey the live devices and decide for the next dictation.
     @MainActor
     static func decideNow(enabled: Bool, explicitPick: String?) -> Decision {
         let output = SystemMuffle.defaultOutput()

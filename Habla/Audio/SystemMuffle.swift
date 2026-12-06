@@ -11,7 +11,6 @@ func muffleNote(_ message: String) {
     yapdiag("muffle: \(message)")
 }
 
-/// Monotonic host clock in seconds, for the level probe's time series.
 func muffleHostSeconds() -> Double {
     struct Timebase { static let info: mach_timebase_info_data_t = {
         var info = mach_timebase_info_data_t()
@@ -28,8 +27,6 @@ func muffleHostSeconds() -> Double {
 /// the direct path, and plays a low, roomy copy to the headset, so the voice link has
 /// little left to damage. A cold tap chain delivers ~0.3 s of silence while the HAL
 /// primes it, so the chain stays warm between dictations and engaging only moves the
-/// filter depth. One standing tick drives everything; there are no listeners, because
-/// the 0.5 s route backstop this replaces already polled at that rate.
 ///
 /// The tap needs macOS 14.2 and the system audio recording permission. Every failure
 /// fails open: no muffle, no silence, no retry inside a session.
@@ -37,29 +34,24 @@ func muffleHostSeconds() -> Double {
 final class SystemMuffle {
     static let shared = SystemMuffle()
 
-    /// The sound the playground settled on: a 1000 Hz ceiling with a short room echo.
     static let cutoffHz: Float = 1000
     static let room: Float = 35
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
 
-    /// The whole lifecycle, one case at a time. A chain exists in every case but .off.
     private enum Phase: Equatable {
         case off
-        /// Chain live at depth 0. until is when a non-standing warm expires.
         case warm(until: Date?)
         case engaged
         case releasing
     }
 
-    /// Bookkeeping for .releasing: non-nil exactly while phase is .releasing.
     private struct ReleaseState {
         var deadline: Date
         var idleSince: Date?
         var easingOut = false
     }
 
-    /// One built tap chain and the route it was built against.
     private struct Chain {
         var tap: AudioObjectID
         var aggregate: AudioObjectID
@@ -67,14 +59,12 @@ final class SystemMuffle {
         var route: RouteKey
     }
 
-    /// Typed identity of an output route.
     struct RouteKey: Equatable {
         var uid: String
         var rate: Int
         var channels: Int
     }
 
-    /// IO health for stall detection and the consecutive-dead-chain budget.
     private struct Health {
         var lastTotal = 0
         var lastAt = Date()
@@ -90,12 +80,10 @@ final class SystemMuffle {
     private let processor = MuffleProcessor()
     private var tickCount = 0
 
-    /// True while a session is muffling or easing out (probe reads this).
     var isEngaged: Bool { phase == .engaged || phase == .releasing }
     private var isWarm: Bool { if case .warm = phase { return true }; return false }
 
-    /// Keep a chain warm whenever a Bluetooth output is present. Set from the muffle
-    /// setting. The standing tick picks up headphones that connect mid-session.
+    /// Keep a chain warm whenever a Bluetooth output is present.
     var warmWanted = false {
         didSet { if warmWanted { prewarmIfNeeded() } }
     }
@@ -107,8 +95,6 @@ final class SystemMuffle {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    // MARK: Session control
-
     /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
     /// so the caller can hold the microphone for the lead time before it opens.
     func engageIfNeeded() -> Bool {
@@ -116,7 +102,6 @@ final class SystemMuffle {
         case .engaged:
             return true
         case .releasing:
-            // New dictation during the release wait: keep the chain, muffle again.
             releaseState = nil
             phase = .engaged
             health.rebuilds = 0
@@ -152,15 +137,12 @@ final class SystemMuffle {
         tick()
     }
 
-    /// Tear the tap down at once. Use on quit and when the user turns the setting off.
     func cancel() {
         phase = .off
         releaseState = nil
         teardown()
     }
 
-    /// Prewarm when a Bluetooth output is present and no chain exists. The tick calls
-    /// this whenever warmWanted and the chain is down, so connects are covered.
     func prewarmIfNeeded() {
         guard warmWanted, phase == .off,
               let output = Self.defaultOutput(), output.isBluetooth,
@@ -170,7 +152,6 @@ final class SystemMuffle {
         muffleNote("chain prewarmed on \(output.name)")
     }
 
-    /// Make sure a chain exists for this output, rebuilding on an output change.
     private func ensureChain(output: OutputInfo) -> Bool {
         if let chain {
             if chain.route.uid == output.uid { return true }
@@ -187,10 +168,6 @@ final class SystemMuffle {
         return true
     }
 
-    // MARK: Tick
-
-    /// The one heartbeat: prewarm checks, route watch, release progress, warm
-    /// expiry, and the per-second IO stats line while engaged.
     private func tick() {
         guard let chain else {
             if warmWanted, phase == .off { prewarmIfNeeded() }
@@ -202,8 +179,7 @@ final class SystemMuffle {
             health.lastTotal = total
             health.lastAt = Date()
         }
-        // The budget counts consecutive dead chains: a chain healthy for a few
-        // seconds earns it back, so route churn swaps instead of failing open.
+        // A chain healthy for a few seconds earns the rebuild budget back.
         if health.rebuilds > 0, total > health.callbacksAtSwap,
            Date().timeIntervalSince(health.swapAt) > 3,
            Date().timeIntervalSince(health.lastAt) < 0.5 {
@@ -229,9 +205,8 @@ final class SystemMuffle {
         if case .warm(let until) = phase, let until, Date() >= until { teardown() }
     }
 
-    /// Swap the chain when the route flips or the IO cycle dies. The flip kills the
-    /// aggregate built on the old format; a silent cycle over a second means the
-    /// same. The new chain is built before the old one is destroyed.
+    /// Swap the chain when the route flips or the IO cycle dies: the flip kills
+    /// the aggregate built on the old format. Build the new chain first.
     private func tickRoute(output: OutputInfo, chain: Chain) {
         let now = Self.routeKey(output)
         let stalled = Date().timeIntervalSince(health.lastAt) > 1.0
@@ -274,8 +249,7 @@ final class SystemMuffle {
             if processor.depth <= 0.002 { finishRelease() }
             return
         }
-        // One idle reading is not enough: during renegotiation the HAL can report
-        // the new output as not running while music clearly plays. Demand 1.5 s.
+        // The HAL reports false idle during renegotiation; demand 1.5 s of it.
         if !output.isRunning {
             let since = state.idleSince ?? Date()
             state.idleSince = since
@@ -296,15 +270,12 @@ final class SystemMuffle {
 
     private func finishRelease() {
         releaseState = nil
-        // Stay warm at depth 0: the next dictation must not pay the priming silence.
         phase = .warm(until: warmWanted ? nil : Date().addingTimeInterval(300))
         yapdiag("muffle: released (chain warm)")
     }
 
-    // MARK: Chain build and teardown
-
-    /// Build and start a tap chain against the given output. On any failure the
-    /// partial chain is destroyed and nil returned: playback stays untouched.
+    /// Build and start a tap chain. On failure the partial chain is destroyed
+    /// and nil returned: playback stays untouched.
     @available(macOS 14.2, *)
     private func buildChain(output: OutputInfo) -> Chain? {
         func fail(_ why: String, tap: AudioObjectID = 0, agg: AudioObjectID = 0,
@@ -385,18 +356,12 @@ final class SystemMuffle {
         processor.reset()
     }
 
-    // MARK: Level probe access (Debug only, like the probe itself)
-
     #if DEBUG
-    /// The replay level bins the processor recorded since the tap started.
     func probeBins() -> [MuffleProcessor.LevelBin] { processor.levelBins() }
 
-    /// Current filter depth (0 = open, 1 = fully muffled), for probe route samples.
     var probeDepth: Float { processor.depth }
     #endif
 }
-
-// MARK: - HAL reads
 
 extension SystemMuffle {
     struct OutputInfo {
@@ -432,7 +397,6 @@ extension SystemMuffle {
             isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
     }
 
-    /// Any process as a HAL process object, for per-process taps and exclusion lists.
     static func processObject(forPID pid: pid_t) -> AudioObjectID? {
         var addr = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
         var input = pid, object: AudioObjectID = 0
@@ -443,7 +407,6 @@ extension SystemMuffle {
         return object
     }
 
-    /// The default output device's volume scalar (0...1), or nil if it has none.
     static func outputVolume() -> Float? {
         guard let id = systemDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return nil }
         var addr = address(kAudioDevicePropertyVolumeScalar, scope: kAudioObjectPropertyScopeOutput)
@@ -479,7 +442,6 @@ extension SystemMuffle {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    /// One typed property read: get a value of the requested type, or nil.
     private static func value<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                  _ initial: T) -> T? {
         var addr = address(selector)
@@ -526,8 +488,6 @@ extension SystemMuffle {
     }
 }
 
-// MARK: - Filter
-
 /// The muffle sound on the IO thread: a low-pass that sinks with depth, a high-pass
 /// that lifts the floor, a short feedback delay for the room, and a small level drop.
 /// All entry points are safe to call from the HAL IO thread.
@@ -548,23 +508,18 @@ final class MuffleProcessor: @unchecked Sendable {
         return body()
     }
 
-    /// Monotonic IO callback count, for stall detection.
     var totalCallbacks: Int { locked { callbackTotal } }
 
-    /// The live, smoothed depth the filter is actually at right now.
     var depth: Float {
         get { locked { _depth } }
         set { locked { _depth = min(max(newValue, 0), 1); target = _depth } }
     }
 
-    /// Where the depth is heading. process() slews toward it inside the IO callback,
-    /// so the move is zipper-free with no stepped ticks.
     var depthTarget: Float {
         get { locked { target } }
         set { locked { target = min(max(newValue, 0), 1) } }
     }
 
-    /// Read and clear the per-second IO counters.
     func drainStats() -> (callbacks: Int, inputPeak: Float, outputPeak: Float) {
         locked {
             let drained = (statCallbacks, statIn, statOut)
@@ -590,7 +545,6 @@ final class MuffleProcessor: @unchecked Sendable {
         }
     }
 
-    /// Fill the output with the filtered input. The tap stream is the first input.
     func process(input: UnsafePointer<AudioBufferList>, output: UnsafeMutablePointer<AudioBufferList>) {
         let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
         let outputs = UnsafeMutableAudioBufferListPointer(output)
@@ -606,15 +560,11 @@ final class MuffleProcessor: @unchecked Sendable {
         let frames = (Int(outFirst.mDataByteSize) / MemoryLayout<Float>.size) / (outInter ? max(outCh, 1) : 1)
         guard inCh > 0, outCh > 0, frames > 0 else { return }
         while chans.count < outCh { chans.append(Chan()) }
-        // Slew the depth toward its target with an exponential approach (150 ms
-        // time constant, ~95% there in 0.45 s), per block here instead of 30
-        // stepped timer updates a second: stepped cutoffs tick audibly.
+        // Slew the depth inside the callback: stepped timer updates tick audibly.
         let blockSeconds = Float(frames) / Float(max(rate, 1))
         _depth += (target - _depth) * (1 - exp(-blockSeconds / 0.15))
         if abs(target - _depth) < 0.002 { _depth = target }
         let amount = _depth
-        // The low-pass sinks from open to the cutoff as depth grows, on a log
-        // scale so the sink sounds even. Coefficients for both biquads:
         func coeff(_ lowPass: Bool, _ hz: Float) -> (b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
             let w = 2 * Float.pi * min(max(hz, 20), Float(rate) * 0.45) / Float(rate)
             let alpha = sin(w) / (2 * 0.7071), cosW = cos(w), a0 = 1 + alpha
@@ -694,8 +644,6 @@ final class MuffleProcessor: @unchecked Sendable {
         }
     }
 
-    // MARK: Level bins (Debug only: they feed the level probe)
-
     #if DEBUG
     /// One 50 ms slice of input/output level, recorded for the level probe.
     typealias LevelBin = (t: Double, inRMS: Float, outRMS: Float, inPeak: Float, outPeak: Float, depth: Float)
@@ -723,7 +671,6 @@ final class MuffleProcessor: @unchecked Sendable {
     }
     #endif
 
-    // MARK: Filter state
     /// Per-channel filter and delay state. lx/ly are the low-pass history,
     /// hx/hy the high-pass history, ring the room delay line.
     private struct Chan {

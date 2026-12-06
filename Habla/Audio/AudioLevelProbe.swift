@@ -118,8 +118,6 @@ final class AudioLevelProbe {
         muffleNote("probe: started")
     }
 
-    /// Tap one app's own output (Superwhisper when it runs): what that app sends
-    /// to the device, e.g. its muffle replay. Needs the app to be running.
     private func startProcessTap(outputUID: String) {
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.superduper.superwhisper").first,
               let object = SystemMuffle.processObject(forPID: app.processIdentifier) else {
@@ -191,7 +189,7 @@ final class AudioLevelProbe {
         running = false
         routeTimer?.invalidate()
         routeTimer = nil
-        // Read the bins before teardown: teardown resets the meter.
+        // Read the bins before teardown resets the meters.
         let mix = meter.bins()
         let sw = swMeter.bins()
         let replay = SystemMuffle.shared.probeBins()
@@ -219,7 +217,6 @@ final class AudioLevelProbe {
             volume: SystemMuffle.outputVolume() ?? -1))
     }
 
-    /// One CSV row per mix bin; replay and route values come from the nearest sample.
     private func merge(mix: [(t: Double, rms: Float, peak: Float)],
                        replay: [MuffleProcessor.LevelBin],
                        sw: [(t: Double, rms: Float, peak: Float)]) -> [String] {
@@ -305,7 +302,7 @@ final class AudioLevelProbe {
     }
 }
 
-/// RMS meter for the probe's mix tap. Safe to call from the HAL IO thread.
+/// RMS meter for the probe taps. Safe to call from the HAL IO thread.
 private final class MixMeter: @unchecked Sendable {
     private let lock = NSLock()
     private var rate: Double = 48000
