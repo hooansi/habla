@@ -139,10 +139,10 @@ final class MuffleTests: XCTestCase {
             SystemMuffle.OutputInfo(uid: "buds", name: "Buds", isBluetooth: true,
                                     nominalRate: rate, physicalRate: rate, channels: channels, isRunning: true)
         }
-        XCTAssertEqual(SystemMuffle.signature(output(rate: 44100, channels: 2)),
-                       SystemMuffle.signature(output(rate: 44100, channels: 2)))
-        XCTAssertNotEqual(SystemMuffle.signature(output(rate: 44100, channels: 2)),
-                          SystemMuffle.signature(output(rate: 16000, channels: 1)),
+        XCTAssertEqual(SystemMuffle.routeKey(output(rate: 44100, channels: 2)),
+                       SystemMuffle.routeKey(output(rate: 44100, channels: 2)))
+        XCTAssertNotEqual(SystemMuffle.routeKey(output(rate: 44100, channels: 2)),
+                          SystemMuffle.routeKey(output(rate: 16000, channels: 1)),
                           "The music-to-voice flip must change the signature so the replay rebuilds")
     }
 }

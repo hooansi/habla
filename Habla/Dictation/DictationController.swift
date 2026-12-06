@@ -192,10 +192,9 @@ final class DictationController {
     private var muffleActive = false
     /// Mac-mic substitution state for the running session (MicSubstitution): when the
     /// headset would be both speaker and mic, we record from the Mac's mic instead.
-    private var sessionSubstitutedMic = false
-    private var sessionHeadsetName: String?
-    private var sessionHeadsetMicUID: String?
-    private var sessionHeadsetBaseUID: String?
+    /// Non-nil exactly while this session records through the Mac mic instead
+    /// of the headset's (see MicSubstitution).
+    private var sessionHeadset: MicSubstitution.Headset?
     private var sessionPeakLevel: Float = 0
     private let recorder = AudioRecorder()
     private let aiTransformer = FoundationModelsTransformer()
@@ -463,18 +462,16 @@ final class DictationController {
         // listen through the Mac's mic instead, so the headset stays on its music
         // link and playback keeps full quality (MicSubstitution). An explicit mic
         // pick always wins.
-        let micDecision = MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth,
-                                                    explicitPick: settings.inputDeviceUID)
-        sessionSubstitutedMic = micDecision.substituted
-        sessionHeadsetName = micDecision.headsetName
-        sessionHeadsetMicUID = micDecision.headsetMicUID
-        sessionHeadsetBaseUID = micDecision.headsetBaseUID
         sessionPeakLevel = 0
-        if micDecision.substituted {
-            recorder.preferredDeviceUID = micDecision.useDeviceUID
-            yapdiag("mic: using Mac microphone instead of \(micDecision.headsetName ?? "headset") (music link kept)")
-        } else {
+        switch MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth,
+                                         explicitPick: settings.inputDeviceUID) {
+        case .normal:
+            sessionHeadset = nil
             recorder.preferredDeviceUID = settings.inputDeviceUID
+        case .macMic(let deviceUID, let headset):
+            sessionHeadset = headset
+            recorder.preferredDeviceUID = deviceUID
+            yapdiag("mic: using Mac microphone instead of \(headset.name) (music link kept)")
         }
         recorder.inputGain = Float(settings.inputGain)
         recorder.autoAmplify = settings.autoAmplifyInput
@@ -535,7 +532,7 @@ final class DictationController {
         }
         // A substituted Mac-mic session also skips Pause: the music never dropped,
         // so there is nothing to pause away from. Music simply keeps playing.
-        if settings.pauseMediaDuringDictation, !muffleActive, !sessionSubstitutedMic { MediaPauser.pauseIfPlaying() }
+        if settings.pauseMediaDuringDictation, !muffleActive, sessionHeadset == nil { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
 
@@ -1555,11 +1552,11 @@ final class DictationController {
     /// back to the headset mic: the user may be far from the Mac, or speaking
     /// toward the earbuds. "Keep" is remembered per headset, so it asks once.
     private func presentMicNoticeIfNeeded() {
-        guard sessionSubstitutedMic,
-              let headsetName = sessionHeadsetName,
-              let headsetMicUID = sessionHeadsetMicUID,
-              let baseUID = sessionHeadsetBaseUID else { return }
-        sessionSubstitutedMic = false
+        guard let headset = sessionHeadset else { return }
+        sessionHeadset = nil
+        let headsetName = headset.name
+        let headsetMicUID = headset.micUID
+        let baseUID = headset.baseUID
         let duration = (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated
         guard duration >= 2, sessionPeakLevel < 0.05 else { return }
         guard settings.macMicDismissedHeadsetUID != baseUID else { return }

@@ -1,3 +1,5 @@
+#if DEBUG
+import AppKit
 import CoreAudio
 import Foundation
 
@@ -19,8 +21,12 @@ final class AudioLevelProbe {
     private var aggregateID: AudioObjectID = 0
     private var ioProcID: AudioDeviceIOProcID?
     private let meter = MixMeter()
+    private var swTapID: AudioObjectID = 0
+    private var swAggregateID: AudioObjectID = 0
+    private var swIOProcID: AudioDeviceIOProcID?
+    private let swMeter = MixMeter()
     private var routeTimer: Timer?
-    private var routeSamples: [(t: Double, rate: Double, channels: Int, running: Bool, engaged: Bool, depth: Float)] = []
+    private var routeSamples: [(t: Double, rate: Double, channels: Int, running: Bool, engaged: Bool, depth: Float, volume: Float)] = []
     private var startedAt: Double = 0
     private var running = false
 
@@ -28,7 +34,7 @@ final class AudioLevelProbe {
 
     func start() {
         guard !running else { return }
-        let ownProcess = SystemMuffle.ownProcessObject()
+        let ownProcess = SystemMuffle.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
         let exclude = ownProcess.map { [$0] } ?? []
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
         description.name = "Habla Probe"
@@ -99,6 +105,7 @@ final class AudioLevelProbe {
             teardown()
             return
         }
+        startProcessTap(outputUID: outputUID)
         startedAt = muffleHostSeconds()
         routeSamples = []
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -111,6 +118,74 @@ final class AudioLevelProbe {
         muffleNote("probe: started")
     }
 
+    /// Tap one app's own output (Superwhisper when it runs): what that app sends
+    /// to the device, e.g. its muffle replay. Needs the app to be running.
+    private func startProcessTap(outputUID: String) {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.superduper.superwhisper").first,
+              let object = SystemMuffle.processObject(forPID: app.processIdentifier) else {
+            muffleNote("probe: Superwhisper not running; no per-app tap")
+            return
+        }
+        let description = CATapDescription(stereoMixdownOfProcesses: [object])
+        description.name = "Habla Probe SW"
+        description.muteBehavior = .unmuted
+        description.isPrivate = true
+        var newTapID: AudioObjectID = 0
+        let tapStatus = AudioHardwareCreateProcessTap(description, &newTapID)
+        guard tapStatus == noErr, newTapID != 0 else {
+            muffleNote("probe: Superwhisper tap failed (\(tapStatus))")
+            return
+        }
+        swTapID = newTapID
+        guard let tapUID = SystemMuffle.tapUID(newTapID) else {
+            muffleNote("probe: Superwhisper tap has no UID")
+            return
+        }
+        if let format = SystemMuffle.tapFormat(newTapID) {
+            swMeter.configure(rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
+        }
+        let aggregateUID = "com.whoansi.habla.probe-sw.\(UUID().uuidString)"
+        let spec: [String: Any] = [
+            kAudioAggregateDeviceUIDKey: aggregateUID,
+            kAudioAggregateDeviceNameKey: "Habla Probe SW",
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
+            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
+            kAudioAggregateDeviceIsPrivateKey: 1,
+            kAudioAggregateDeviceIsStackedKey: 0,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUID]],
+        ]
+        var newAggregateID: AudioObjectID = 0
+        let aggStatus = AudioHardwareCreateAggregateDevice(spec as CFDictionary, &newAggregateID)
+        guard aggStatus == noErr, newAggregateID != 0 else {
+            muffleNote("probe: Superwhisper aggregate failed (\(aggStatus))")
+            return
+        }
+        swAggregateID = newAggregateID
+        let swMeter = self.swMeter
+        var newProcID: AudioDeviceIOProcID?
+        let procStatus = AudioDeviceCreateIOProcIDWithBlock(&newProcID, newAggregateID, nil) {
+            _, inInputData, _, outOutputData, _ in
+            swMeter.process(input: inInputData)
+            let outputs = UnsafeMutableAudioBufferListPointer(outOutputData)
+            for buffer in outputs {
+                if let data = buffer.mData {
+                    memset(data, 0, Int(buffer.mDataByteSize))
+                }
+            }
+        }
+        guard procStatus == noErr, let procID = newProcID else {
+            muffleNote("probe: Superwhisper IO proc failed (\(procStatus))")
+            return
+        }
+        swIOProcID = procID
+        let startStatus = AudioDeviceStart(newAggregateID, procID)
+        guard startStatus == noErr else {
+            muffleNote("probe: Superwhisper start failed (\(startStatus))")
+            return
+        }
+        muffleNote("probe: Superwhisper tap running (pid \(app.processIdentifier))")
+    }
+
     func stopAndDump() {
         guard running else { return }
         running = false
@@ -118,10 +193,11 @@ final class AudioLevelProbe {
         routeTimer = nil
         // Read the bins before teardown: teardown resets the meter.
         let mix = meter.bins()
+        let sw = swMeter.bins()
         let replay = SystemMuffle.shared.probeBins()
-        muffleNote("probe: mixBins=\(mix.count) replayBins=\(replay.count) routeSamples=\(routeSamples.count)")
+        muffleNote("probe: mixBins=\(mix.count) swBins=\(sw.count) replayBins=\(replay.count) routeSamples=\(routeSamples.count)")
         teardown()
-        let rows = merge(mix: mix, replay: replay)
+        let rows = merge(mix: mix, replay: replay, sw: sw)
         guard let url = writeCSV(rows) else {
             muffleNote("probe: dump failed (no Logs directory)")
             return
@@ -139,23 +215,29 @@ final class AudioLevelProbe {
             channels: output?.channels ?? 0,
             running: output?.isRunning ?? false,
             engaged: SystemMuffle.shared.isEngaged,
-            depth: SystemMuffle.shared.probeDepth))
+            depth: SystemMuffle.shared.probeDepth,
+            volume: SystemMuffle.outputVolume() ?? -1))
     }
 
     /// One CSV row per mix bin; replay and route values come from the nearest sample.
     private func merge(mix: [(t: Double, rms: Float, peak: Float)],
-                       replay: [MuffleProcessor.LevelBin]) -> [String] {
-        var rows = ["t,mix_rms,mix_peak,replay_rms,replay_peak,replay_in_rms,depth,engaged,route_hz,route_ch,route_running"]
+                       replay: [MuffleProcessor.LevelBin],
+                       sw: [(t: Double, rms: Float, peak: Float)]) -> [String] {
+        var rows = ["t,mix_rms,mix_peak,replay_rms,replay_peak,replay_in_rms,depth,engaged,route_hz,route_ch,route_running,volume,sw_rms,sw_peak"]
         var ri = 0
         var si = 0
+        var wi = 0
         for bin in mix {
             let t = bin.t - startedAt
             guard t >= -0.001 else { continue }
             while ri + 1 < replay.count, abs(replay[ri + 1].t - bin.t) < abs(replay[ri].t - bin.t) { ri += 1 }
             while si + 1 < routeSamples.count, abs(routeSamples[si + 1].t - bin.t) < abs(routeSamples[si].t - bin.t) { si += 1 }
+            while wi + 1 < sw.count, abs(sw[wi + 1].t - bin.t) < abs(sw[wi].t - bin.t) { wi += 1 }
             let rep = replay.isEmpty ? nil : replay[min(ri, replay.count - 1)]
             let repFresh = rep.map { abs($0.t - bin.t) < 0.2 } ?? false
             let route = routeSamples.isEmpty ? nil : routeSamples[min(si, routeSamples.count - 1)]
+            let swBin = sw.isEmpty ? nil : sw[min(wi, sw.count - 1)]
+            let swFresh = swBin.map { abs($0.t - bin.t) < 0.2 } ?? false
             let depth = repFresh ? rep!.depth : (route?.depth ?? 0)
             rows.append([
                 String(format: "%.3f", t),
@@ -169,6 +251,9 @@ final class AudioLevelProbe {
                 String(format: "%.0f", route?.rate ?? 0),
                 "\(route?.channels ?? 0)",
                 (route?.running ?? false) ? "1" : "0",
+                String(format: "%.3f", route?.volume ?? -1),
+                swFresh ? String(format: "%.5f", swBin!.rms) : "",
+                swFresh ? String(format: "%.5f", swBin!.peak) : "",
             ].joined(separator: ","))
         }
         return rows
@@ -189,6 +274,20 @@ final class AudioLevelProbe {
     }
 
     private func teardown() {
+        if swAggregateID != 0, let swIOProcID {
+            AudioDeviceStop(swAggregateID, swIOProcID)
+            AudioDeviceDestroyIOProcID(swAggregateID, swIOProcID)
+        }
+        swIOProcID = nil
+        if swAggregateID != 0 {
+            AudioHardwareDestroyAggregateDevice(swAggregateID)
+            swAggregateID = 0
+        }
+        if swTapID != 0 {
+            AudioHardwareDestroyProcessTap(swTapID)
+            swTapID = 0
+        }
+        swMeter.reset()
         if aggregateID != 0, let ioProcID {
             AudioDeviceStop(aggregateID, ioProcID)
             AudioDeviceDestroyIOProcID(aggregateID, ioProcID)
@@ -288,3 +387,5 @@ private final class MixMeter: @unchecked Sendable {
         return data.assumingMemoryBound(to: Float.self)[frame]
     }
 }
+
+#endif

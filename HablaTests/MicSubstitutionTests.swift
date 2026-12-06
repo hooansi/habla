@@ -30,44 +30,45 @@ final class MicSubstitutionTests: XCTestCase {
     }
 
     func testSubstitutesMacMicWhenHeadsetWouldBeMicAndSpeaker() {
-        let d = decide()
-        XCTAssertTrue(d.substituted)
-        XCTAssertEqual(d.useDeviceUID, "BuiltInMicrophoneDevice")
-        XCTAssertEqual(d.headsetName, "Buds")
-        XCTAssertEqual(d.headsetMicUID, "AA-BB:input")
-        XCTAssertEqual(d.headsetBaseUID, "AA-BB")
+        guard case .macMic(let deviceUID, let headset) = decide() else {
+            return XCTFail("Expected the Mac mic to stand in")
+        }
+        XCTAssertEqual(deviceUID, "BuiltInMicrophoneDevice")
+        XCTAssertEqual(headset.name, "Buds")
+        XCTAssertEqual(headset.micUID, "AA-BB:input")
+        XCTAssertEqual(headset.baseUID, "AA-BB")
     }
 
     func testSettingOffKeepsHeadsetMic() {
-        XCTAssertFalse(decide(enabled: false).substituted)
+        XCTAssertEqual(decide(enabled: false), .normal)
     }
 
     func testExplicitPickAlwaysWins() {
-        XCTAssertFalse(decide(explicitPick: "AA-BB:input").substituted, "User picked the buds mic on purpose")
-        XCTAssertFalse(decide(explicitPick: "some-usb-mic").substituted, "User picked another mic; no rule needed")
+        XCTAssertEqual(decide(explicitPick: "AA-BB:input"), .normal, "User picked the buds mic on purpose")
+        XCTAssertEqual(decide(explicitPick: "some-usb-mic"), .normal, "User picked another mic; no rule needed")
     }
 
     func testWiredOutputNeverSubstitutes() {
-        XCTAssertFalse(decide(outputIsBluetooth: false).substituted)
+        XCTAssertEqual(decide(outputIsBluetooth: false), .normal)
     }
 
     func testNonHeadsetDefaultInputNeverSubstitutes() {
-        XCTAssertFalse(decide(defaultInputUID: "BuiltInMicrophoneDevice").substituted,
+        XCTAssertEqual(decide(defaultInputUID: "BuiltInMicrophoneDevice"), .normal,
                        "Already on the Mac mic: nothing to replace")
-        XCTAssertFalse(decide(defaultInputUID: "usb-mic",
-                              devices: [budsMic, macMic, device("usb-mic", "USB", bluetooth: false)]).substituted)
+        XCTAssertEqual(decide(defaultInputUID: "usb-mic",
+                              devices: [budsMic, macMic, device("usb-mic", "USB", bluetooth: false)]), .normal)
     }
 
     func testHeadsetNameMustMatchAndBeBluetooth() {
         let renamed = device("AA-BB:input", "Other Buds", bluetooth: true)
-        XCTAssertFalse(decide(devices: [renamed, macMic]).substituted, "Default input is a different headset")
+        XCTAssertEqual(decide(devices: [renamed, macMic]), .normal, "Default input is a different headset")
         let wiredTwin = AudioInputDevices.Device(id: 0, uid: "AA-BB:input", name: "Buds",
                                                  transport: kAudioDeviceTransportTypeUSB)
-        XCTAssertFalse(decide(devices: [wiredTwin, macMic]).substituted, "Same name but wired: no flip to avoid")
+        XCTAssertEqual(decide(devices: [wiredTwin, macMic]), .normal, "Same name but wired: no flip to avoid")
     }
 
     func testNoBuiltInMicNoSubstitution() {
-        XCTAssertFalse(decide(builtIn: nil).substituted)
+        XCTAssertEqual(decide(builtIn: nil), .normal)
     }
 
     func testBaseUIDStripsDirectionSuffix() {

@@ -4,6 +4,13 @@ import os
 
 private let muffleLogger = Logger(subsystem: "com.whoansi.habla", category: "muffle")
 
+/// Fault-line log for the muffle. The dictation tracer is Debug-only; these lines carry
+/// no speech content, so they stay on in Release for field diagnosis.
+func muffleNote(_ message: String) {
+    muffleLogger.info("\(message, privacy: .public)")
+    yapdiag("muffle: \(message)")
+}
+
 /// Monotonic host clock in seconds, for the level probe's time series.
 func muffleHostSeconds() -> Double {
     struct Timebase { static let info: mach_timebase_info_data_t = {
@@ -14,22 +21,17 @@ func muffleHostSeconds() -> Double {
     return Double(mach_absolute_time()) * Double(Timebase.info.numer) / Double(Timebase.info.denom) / 1_000_000_000
 }
 
-/// Fault-line log for the muffle. The dictation tracer is Debug-only; these lines carry
-/// no speech content, so they stay on in Release for field diagnosis.
-func muffleNote(_ message: String) {
-    muffleLogger.info("\(message, privacy: .public)")
-    yapdiag("muffle: \(message)")
-}
-
-/// Muffles other apps' audio while a Bluetooth headset microphone is open.
+/// Muffles other apps' audio while dictating on a Bluetooth headset.
 ///
-/// Opening a headset mic drops the headset from its music link to its voice link. Music
-/// then sounds thin and harsh. This filter covers the drop: it taps the system mix, mutes
-/// the direct path, and plays a low, roomy copy to the headset. The copy enters the voice
-/// link already dull, so the link has little left to damage.
+/// Opening a headset mic drops the headset from its music link to its voice link, and
+/// playback turns thin and harsh. This covers the drop: it taps the system mix, mutes
+/// the direct path, and plays a low, roomy copy to the headset, so the voice link has
+/// little left to damage. Because a cold tap chain delivers ~0.3 s of silence while the
+/// HAL primes it, the chain is kept warm between dictations; engaging only moves the
+/// filter depth. The lifecycle is one state machine (Phase) driven by one tick.
 ///
 /// The tap needs macOS 14.2 and the system audio recording permission. Every failure
-/// leaves dictation and playback alone: no muffle, no silence, no retry inside a session.
+/// fails open: no muffle, no silence, no retry inside a session.
 @MainActor
 final class SystemMuffle {
     static let shared = SystemMuffle()
@@ -42,552 +44,455 @@ final class SystemMuffle {
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
 
-    private(set) var isEngaged = false
-    private var isReleasing = false
-    private var releaseTimer: Timer?
-    private var releaseDeadline: Date?
-    private var releaseGeneration = 0
-    private var idleSince: Date?
-    private var tapID: AudioObjectID = 0
-    private var aggregateID: AudioObjectID = 0
-    private var ioProcID: AudioDeviceIOProcID?
-    private let processor = MuffleProcessor()
-    private var rampTimer: Timer?
-    private var statsTimer: Timer?
-    private var routeWatchTimer: Timer?
-    private var builtSignature = ""
-    private var lastCallbackTotal = 0
-    private var lastCallbackAt = Date()
-    private var rebuildCount = 0
-    private var lastSwapAt: Date = .distantPast
-    private var callbacksAtSwap = 0
-    private var routeListenerBlock: AudioObjectPropertyListenerBlock?
-    private var deviceListeners: [(object: AudioObjectID, address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
-    private var listenedDeviceID: AudioDeviceID = 0
-    /// True while a tap chain exists, engaged or warm. A fresh chain delivers
-    /// about 0.3 s of silence while the HAL primes it, so chains are kept warm
-    /// (depth 0) between dictations instead of rebuilt at every keypress.
-    private var chainRunning = false
-    private var warmTimer: Timer?
+    /// The whole lifecycle, one case at a time. A chain exists in every case but .off.
+    private enum Phase: Equatable {
+        case off
+        /// Chain live at depth 0. until is when a non-standing warm expires.
+        case warm(until: Date?)
+        case engaged
+        case releasing
+    }
 
-    /// Keep a chain warm whenever a Bluetooth output is present. Set from the
-    /// muffle setting: turning it on installs a standing default-output observer
-    /// (headphones connect mid-session too, not just at launch) and prewarms now.
+    /// Bookkeeping for .releasing: non-nil exactly while phase is .releasing.
+    private struct ReleaseState {
+        var deadline: Date
+        var idleSince: Date?
+        var easingOut = false
+    }
+
+    /// One built tap chain and the route it was built against.
+    private struct Chain {
+        var tap: AudioObjectID
+        var aggregate: AudioObjectID
+        var ioProc: AudioDeviceIOProcID
+        var route: RouteKey
+    }
+
+    /// Typed identity of an output route (replaces string signatures).
+    struct RouteKey: Equatable {
+        var uid: String
+        var rate: Int
+        var channels: Int
+    }
+
+    /// IO health for stall detection and the consecutive-dead-chain budget.
+    private struct Health {
+        var lastTotal = 0
+        var lastAt = Date()
+        var rebuilds = 0
+        var swapAt: Date = .distantPast
+        var callbacksAtSwap = 0
+    }
+
+    private var phase: Phase = .off
+    private var releaseState: ReleaseState?
+    private var chain: Chain?
+    private var health = Health()
+    private let processor = MuffleProcessor()
+    private var tickTimer: Timer?
+    private var tickCount = 0
+    private var outputListener: AudioObjectPropertyListenerBlock?
+    private var deviceListener: AudioObjectPropertyListenerBlock?
+    private var listenedDevice: AudioDeviceID = 0
+
+    /// True while a session is muffling or easing out (probe reads this).
+    var isEngaged: Bool { phase == .engaged || phase == .releasing }
+
+    /// Keep a chain warm whenever a Bluetooth output is present. Set from the muffle
+    /// setting; turning it on installs the standing output observer and prewarms now.
     var warmWanted = false {
         didSet {
             guard warmWanted else { return }
-            installOutputObserver()
+            installOutputListener()
             prewarmIfNeeded()
         }
-    }
-    private var outputObserverBlock: AudioObjectPropertyListenerBlock?
-
-    private func installOutputObserver() {
-        guard outputObserverBlock == nil else { return }
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.prewarmIfNeeded() }
-        }
-        outputObserverBlock = block
-        var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
     }
 
     private init() {}
 
+    // MARK: Session control
+
     /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
     /// so the caller can hold the microphone for the lead time before it opens.
     func engageIfNeeded() -> Bool {
-        if isEngaged, isReleasing {
-            // A new dictation starts while the previous release is still waiting
-            // for the flip: keep the chain, cancel the release, muffle again.
-            releaseGeneration += 1
-            releaseTimer?.invalidate()
-            releaseTimer = nil
-            isReleasing = false
-            rebuildCount = 0
-            rampDepth(to: 1, seconds: Self.easeInSeconds)
+        switch phase {
+        case .engaged:
+            return true
+        case .releasing:
+            // New dictation during the release wait: keep the chain, muffle again.
+            releaseState = nil
+            phase = .engaged
+            health.rebuilds = 0
+            processor.depthTarget = 1
             muffleNote("re-engaged during release; keeping the chain")
             return true
+        case .off, .warm:
+            break
         }
-        guard !isEngaged else { return isEngaged }
         guard #available(macOS 14.2, *) else {
             muffleNote("needs macOS 14.2; leaving playback alone")
             return false
         }
-        guard let output = Self.defaultOutput() else {
-            muffleNote("no default output; leaving playback alone")
+        guard let output = Self.defaultOutput(), output.isBluetooth else {
+            muffleNote("output is not Bluetooth; leaving playback alone")
             return false
         }
-        guard output.isBluetooth else {
-            muffleNote("output \(output.name) is not Bluetooth; leaving playback alone")
-            return false
+        if let chain, chain.route.uid != output.uid {
+            destroy(chain)
+            self.chain = nil
+            phase = .off
         }
-        if chainRunning, builtSignature.hasPrefix(output.uid + "|") {
-            // Warm chain on this output: it primed long ago, so the muffle
-            // starts with no silent gap at the keypress.
-            warmTimer?.invalidate()
-            warmTimer = nil
-            processor.clearLevelBins()
-            rebuildCount = 0
-            isEngaged = true
-            rampDepth(to: 1, seconds: Self.easeInSeconds)
-            muffleNote("engaged on \(output.name) (warm chain)")
-            return true
+        if chain == nil {
+            guard let built = buildChain(output: output) else { return false }
+            chain = built
         }
-        if chainRunning { teardown() }
+        phase = .engaged
+        health.rebuilds = 0
+        #if DEBUG
         processor.clearLevelBins()
-        rebuildCount = 0
-        guard startTap(outputUID: output.uid) else { return false }
-        isEngaged = true
-        rampDepth(to: 1, seconds: Self.easeInSeconds)
+        #endif
+        processor.depthTarget = 1
         muffleNote("engaged on \(output.name)")
         return true
     }
 
-    /// Start the tap chain at depth 0 so the next dictation engages with no
-    /// priming gap. Called at launch, whenever the default output changes, and
-    /// after releases (which keep the chain warm on their own).
-    func prewarmIfNeeded() {
-        guard warmWanted, !isEngaged else { return }
-        guard #available(macOS 14.2, *) else { return }
-        guard let output = Self.defaultOutput(), output.isBluetooth else { return }
-        if chainRunning {
-            if builtSignature.hasPrefix(output.uid + "|") { return }
-            teardown()   // Warm chain belongs to another output; rebuild below.
-        }
-        processor.clearLevelBins()
-        rebuildCount = 0
-        if startTap(outputUID: output.uid) {
-            processor.depth = 0
-            scheduleWarmTeardown()
-            muffleNote("chain prewarmed on \(output.name)")
-        }
-    }
-
-    /// Keep a released chain alive at depth 0 for a few minutes: the next
-    /// dictation then starts muffling instantly instead of paying the tap's
-    /// priming silence. The route watch keeps it valid across profile flips.
-    private func scheduleWarmTeardown() {
-        statsTimer?.invalidate()
-        statsTimer = nil
-        // With warmWanted set, warm is the standing state while a Bluetooth
-        // output is present; the route watch owns validity, no timer teardown.
-        guard !warmWanted else {
-            warmTimer?.invalidate()
-            warmTimer = nil
-            return
-        }
-        warmTimer?.invalidate()
-        let timer = Timer(timeInterval: 300, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, !self.isEngaged, self.chainRunning else { return }
-                self.teardown()
-                muffleNote("warm chain torn down")
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        warmTimer = timer
-    }
-
-    /// Start the release when the mic closes. Measured on Nothing Ear (3): the
-    /// profile flip back to the music link is gated by the retired mic engines,
-    /// not by this replay chain — with the muffle held and the mic closed, the
-    /// route flipped and the watcher swapped the replay onto the music link.
-    /// So hold the replay through the flip (checkRelease eases out once the
-    /// music link is back), and the user never hears the loud voice-link stage
-    /// or the renegotiation gap. An idle output or the deadline ends it early.
+    /// Start releasing when the mic closes. The flip back to the music link is gated
+    /// by the retired mic engines, not by this chain (measured), so the replay holds
+    /// through the flip and eases out on full quality. Idle output or the deadline
+    /// ends the wait early.
     func release() {
-        guard isEngaged, !isReleasing else { return }
-        isReleasing = true
-        idleSince = nil
-        releaseDeadline = Date().addingTimeInterval(20)
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.checkRelease() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        releaseTimer = timer
-        checkRelease()
+        guard phase == .engaged else { return }
+        releaseState = ReleaseState(deadline: Date().addingTimeInterval(20), idleSince: nil)
+        phase = .releasing
+        tick()
     }
 
     /// Tear the tap down at once. Use on quit and when the user turns the setting off.
     func cancel() {
-        releaseGeneration += 1
-        releaseTimer?.invalidate()
-        releaseTimer = nil
-        isReleasing = false
-        if chainRunning { teardown() }
-        isEngaged = false
+        phase = .off
+        releaseState = nil
+        teardown()
     }
 
-    // MARK: Tap and aggregate device
-
-    @available(macOS 14.2, *)
-    private func startTap(outputUID: String) -> Bool {
-        // A swap builds the new chain while the old one still exists; drop the old
-        // chain's timers so only the new chain reports stats and watches the route.
-        statsTimer?.invalidate()
-        statsTimer = nil
-        routeWatchTimer?.invalidate()
-        routeWatchTimer = nil
-        let ownProcess = Self.ownProcessObject()
-        let exclude = ownProcess.map { [$0] } ?? []
-        muffleNote("exclude own process: \(ownProcess != nil ? "yes" : "NOT FOUND")")
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
-        description.name = "Habla Muffle"
-        // Fail open: the direct sound is silenced only while our IO cycle actually
-        // reads the tap. If the replay ever stalls, the user hears plain audio again
-        // instead of dead silence.
-        description.muteBehavior = .mutedWhenTapped
-        description.isPrivate = true
-        var newTapID: AudioObjectID = 0
-        let tapStatus = AudioHardwareCreateProcessTap(description, &newTapID)
-        guard tapStatus == noErr, newTapID != 0 else {
-            muffleNote("tap failed (\(tapStatus)); leaving playback alone")
-            return false
-        }
-        tapID = newTapID
-        guard let tapUID = Self.tapUID(newTapID) else {
-            muffleNote("tap has no UID; leaving playback alone")
-            teardown()
-            return false
-        }
-        // The filter runs at the aggregate's rate, which follows the output device:
-        // 44.1/48 kHz on the music link, 16 kHz on the voice link. Configure with the
-        // device's real rate, not the tap's, or every cutoff lands at the wrong place.
-        let outputNow = Self.defaultOutput()
-        builtSignature = outputNow.map { Self.signature($0) } ?? outputUID
-        if let format = Self.tapFormat(newTapID) {
-            muffleNote("tap format \(Int(format.mSampleRate)) Hz, \(format.mChannelsPerFrame) ch")
-            let deviceRate = outputNow.map { $0.physicalRate > 0 ? $0.physicalRate : $0.nominalRate } ?? 0
-            processor.configure(rate: deviceRate > 0 ? deviceRate : format.mSampleRate,
-                                channels: Int(format.mChannelsPerFrame))
-        }
-        let aggregateUID = "com.whoansi.habla.muffle.\(UUID().uuidString)"
-        let spec: [String: Any] = [
-            kAudioAggregateDeviceUIDKey: aggregateUID,
-            kAudioAggregateDeviceNameKey: "Habla Muffle",
-            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
-            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
-            kAudioAggregateDeviceIsPrivateKey: 1,
-            kAudioAggregateDeviceIsStackedKey: 0,
-            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUID]],
-        ]
-        var newAggregateID: AudioObjectID = 0
-        let aggStatus = AudioHardwareCreateAggregateDevice(spec as CFDictionary, &newAggregateID)
-        guard aggStatus == noErr, newAggregateID != 0 else {
-            yapdiag("muffle: aggregate failed (\(aggStatus)); leaving playback alone")
-            teardown()
-            return false
-        }
-        aggregateID = newAggregateID
-        let processor = self.processor
-        var newProcID: AudioDeviceIOProcID?
-        let procStatus = AudioDeviceCreateIOProcIDWithBlock(&newProcID, newAggregateID, nil) {
-            _, inInputData, _, outOutputData, _ in
-            processor.process(input: inInputData, output: outOutputData)
-        }
-        guard procStatus == noErr, let procID = newProcID else {
-            yapdiag("muffle: IO proc failed (\(procStatus)); leaving playback alone")
-            teardown()
-            return false
-        }
-        ioProcID = procID
-        let startStatus = AudioDeviceStart(newAggregateID, procID)
-        guard startStatus == noErr else {
-            muffleNote("aggregate start failed (\(startStatus)); leaving playback alone")
-            teardown()
-            return false
-        }
-        // One stats line per second while engaged: callback rate plus the loudest
-        // input and output sample. Zero callbacks means the IO cycle never runs;
-        // zero input means the tap delivers silence; zero output means the write
-        // path loses the sound.
-        let stats = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isEngaged else { return }
-                let drained = self.processor.drainStats()
-                muffleNote("io callbacks=\(drained.callbacks)/s inPeak=\(String(format: "%.3f", drained.inputPeak)) outPeak=\(String(format: "%.3f", drained.outputPeak)) depth=\(String(format: "%.2f", self.processor.depth))")
+    /// Keep the chain warm: prewarm when a Bluetooth output is present. Called at
+    /// launch, whenever the default output changes, and after releases.
+    func prewarmIfNeeded() {
+        guard warmWanted, phase == .off || isWarm else { return }
+        guard #available(macOS 14.2, *) else { return }
+        guard let output = Self.defaultOutput(), output.isBluetooth else { return }
+        if let chain {
+            if chain.route.uid == output.uid {
+                phase = .warm(until: nil)
+                return
             }
+            destroy(chain)
+            self.chain = nil
         }
-        RunLoop.main.add(stats, forMode: .common)
-        statsTimer = stats
-        chainRunning = true
-        startRouteWatch()
-        return true
+        guard let built = buildChain(output: output) else { return }
+        chain = built
+        processor.depth = 0
+        phase = .warm(until: nil)
+        muffleNote("chain prewarmed on \(output.name)")
     }
 
-    private func teardown() {
-        warmTimer?.invalidate()
-        warmTimer = nil
-        routeWatchTimer?.invalidate()
-        routeWatchTimer = nil
-        statsTimer?.invalidate()
-        statsTimer = nil
-        rampTimer?.invalidate()
-        rampTimer = nil
-        removeRouteListeners()
-        destroyChain(tap: tapID, aggregate: aggregateID, proc: ioProcID)
-        tapID = 0
-        aggregateID = 0
-        ioProcID = nil
-        chainRunning = false
-        processor.reset()
+    private var isWarm: Bool {
+        if case .warm = phase { return true }
+        return false
     }
 
-    /// Stop and destroy one tap chain. The route listeners survive this: a swap
-    /// destroys the old chain only after the new one is running.
-    private func destroyChain(tap: AudioObjectID, aggregate: AudioObjectID, proc: AudioDeviceIOProcID?) {
-        if aggregate != 0, let proc {
-            AudioDeviceStop(aggregate, proc)
-            AudioDeviceDestroyIOProcID(aggregate, proc)
-        }
-        if aggregate != 0 {
-            AudioHardwareDestroyAggregateDevice(aggregate)
-        }
-        if tap != 0 {
-            if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(tap) }
-        }
-    }
+    // MARK: Tick
 
-    // MARK: Depth ramp and route watch
-
-    /// Set the muffle depth moving. The processor slews toward the target inside
-    /// the IO callback (exponential, zipper-free); this only hands over the target
-    /// and, for the ease-out, watches for the slew to land so the release can end.
-    private func rampDepth(to target: Float, seconds _: Float) {
-        rampTimer?.invalidate()
-        rampTimer = nil
-        processor.depthTarget = target
-        guard target == 0, isReleasing else { return }
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
-            if self.processor.depth <= 0.002 {
-                timer.invalidate()
-                if self.rampTimer === timer { self.rampTimer = nil }
-                self.finishRelease()
-            }
+    /// One 0.25 s heartbeat for everything time-based while a chain exists: route
+    /// watch, release progress, warm expiry, and the per-second IO stats line.
+    private func startTick() {
+        guard tickTimer == nil else { return }
+        tickCount = 0
+        health.lastTotal = processor.totalCallbacks
+        health.lastAt = Date()
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.tick() }
         }
         RunLoop.main.add(timer, forMode: .common)
-        rampTimer = timer
+        tickTimer = timer
     }
 
-    /// True when a route reading is the music link: stereo at a music rate.
-    nonisolated static func isMusicLink(rate: Double, channels: Int) -> Bool {
-        rate >= 40000 && channels >= 2
-    }
-
-    private func checkRelease() {
-        guard isEngaged, isReleasing else { return }
-        guard let output = Self.defaultOutput() else {
-            finishRelease()
-            return
-        }
-        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
-        if Self.isMusicLink(rate: rate, channels: output.channels) {
-            releaseTimer?.invalidate()
-            releaseTimer = nil
-            yapdiag("muffle: music link back; easing out")
-            rampDepth(to: 0, seconds: Self.easeOutSeconds)
-            // The ramp timer finishes the release; a stalled timer must not
-            // leave the tap up, so finish from a deadline too.
-            let generation = releaseGeneration
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(Self.easeOutSeconds) + 1) { [weak self] in
-                guard let self, self.releaseGeneration == generation, self.isReleasing, self.isEngaged else { return }
-                self.finishRelease()
-            }
-            return
-        }
-        // One idle reading is not enough: during the profile renegotiation the
-        // HAL can report the new output object as not running while music is
-        // clearly playing (measured: tone at full level, one false idle read,
-        // release tore down early). Demand a sustained idle before believing it.
-        if !output.isRunning {
-            if let idleSince {
-                if Date().timeIntervalSince(idleSince) > 1.5 {
-                    yapdiag("muffle: output idle; releasing")
-                    finishRelease()
-                }
-            } else {
-                idleSince = Date()
-            }
-            return
-        }
-        idleSince = nil
-        if Date() >= (releaseDeadline ?? .distantFuture) {
-            yapdiag("muffle: release deadline hit; releasing")
-            finishRelease()
-        }
-    }
-
-    // MARK: Route watch
-
-    /// Identity of the output route the replay chain was built against.
-    nonisolated static func signature(_ output: OutputInfo) -> String {
-        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
-        return "\(output.uid)|\(Int(rate))|\(output.channels)"
-    }
-
-    /// Watch for the Bluetooth profile flip while engaged. The flip (music link to
-    /// voice link when the mic opens) kills the aggregate built on the old format:
-    /// its IO cycle never runs again, and the user hears silence. Property
-    /// listeners hear the flip the moment it happens; a slow timer backstop also
-    /// catches a silent IO cycle, which means the same death with no event.
-    private func startRouteWatch() {
-        routeWatchTimer?.invalidate()
-        lastCallbackTotal = processor.totalCallbacks
-        lastCallbackAt = Date()
-        installRouteListeners()
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.checkRouteWatch() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        routeWatchTimer = timer
-    }
-
-    private func installRouteListeners() {
-        guard routeListenerBlock == nil else {
-            retargetDeviceListener()
-            return
-        }
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.checkRouteWatch() }
-        }
-        routeListenerBlock = block
-        var addr = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main, block)
+    private func tick() {
+        guard let chain else { return }
+        tickCount += 1
         retargetDeviceListener()
-    }
+        updateHealth()
+        if tickCount % 4 == 0, isEngaged { logStats() }
 
-    /// Keep the rate and stream listeners on whichever device is the output now.
-    private func retargetDeviceListener() {
-        guard let block = routeListenerBlock,
-              let id = Self.systemDevice(kAudioHardwarePropertyDefaultOutputDevice),
-              id != listenedDeviceID else { return }
-        for (object, var address, listener) in deviceListeners {
-            AudioObjectRemovePropertyListenerBlock(object, &address, .main, listener)
-        }
-        deviceListeners = []
-        listenedDeviceID = id
-        let watched: [(AudioObjectPropertySelector, AudioObjectPropertyScope)] = [
-            (kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal),
-            (kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput),
-        ]
-        for (selector, scope) in watched {
-            var addr = Self.address(selector, scope: scope)
-            if AudioObjectAddPropertyListenerBlock(id, &addr, .main, block) == noErr {
-                deviceListeners.append((id, addr, block))
-            }
-        }
-    }
-
-    private func removeRouteListeners() {
-        if let block = routeListenerBlock {
-            var addr = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main, block)
-            routeListenerBlock = nil
-        }
-        for (object, var address, listener) in deviceListeners {
-            AudioObjectRemovePropertyListenerBlock(object, &address, .main, listener)
-        }
-        deviceListeners = []
-        listenedDeviceID = 0
-    }
-
-    private func checkRouteWatch() {
-        guard chainRunning else { return }
-        retargetDeviceListener()
         guard let output = Self.defaultOutput() else {
-            if !isEngaged { teardown() }
+            if isWarm { teardown() }
+            if phase == .releasing { finishRelease() }
             return
         }
         guard output.isBluetooth else {
-            // A warm chain follows the user: if the output leaves Bluetooth,
-            // there is nothing to stay warm for.
-            if !isEngaged {
+            if isWarm {
                 teardown()
                 muffleNote("warm chain: output left Bluetooth; torn down")
             }
             return
         }
+        tickRoute(output: output, chain: chain)
+        if phase == .releasing { tickRelease(output: output) }
+        if case .warm(let until) = phase, let until, Date() >= until { teardown() }
+    }
+
+    private func updateHealth() {
         let total = processor.totalCallbacks
-        if total != lastCallbackTotal {
-            lastCallbackTotal = total
-            lastCallbackAt = Date()
+        if total != health.lastTotal {
+            health.lastTotal = total
+            health.lastAt = Date()
         }
-        // The rebuild budget counts consecutive dead chains, not lifetime swaps:
-        // a chain that has run healthily for a few seconds earns the budget back,
-        // so route churn (a headset power-cycling on a table) swaps and recovers
-        // instead of exhausting the cap and failing open mid-dictation.
-        if rebuildCount > 0, total > callbacksAtSwap,
-           Date().timeIntervalSince(lastSwapAt) > 3,
-           Date().timeIntervalSince(lastCallbackAt) < 0.5 {
-            rebuildCount = 0
+        // The rebuild budget counts consecutive dead chains: a chain healthy for a
+        // few seconds earns it back, so route churn swaps and recovers instead of
+        // exhausting the cap mid-dictation.
+        if health.rebuilds > 0, total > health.callbacksAtSwap,
+           Date().timeIntervalSince(health.swapAt) > 3,
+           Date().timeIntervalSince(health.lastAt) < 0.5 {
+            health.rebuilds = 0
         }
-        let signatureNow = Self.signature(output)
-        let stalled = Date().timeIntervalSince(lastCallbackAt) > 1.0
-        guard signatureNow != builtSignature || stalled else { return }
-        guard rebuildCount < 3 else {
-            if isEngaged {
-                muffleNote("replay still dead after \(rebuildCount) rebuilds; failing open to direct audio")
-                cancel()
-            } else {
-                muffleNote("warm chain still dead after \(rebuildCount) rebuilds; torn down")
+    }
+
+    private func logStats() {
+        let drained = processor.drainStats()
+        muffleNote("io callbacks=\(drained.callbacks)/s inPeak=\(String(format: "%.3f", drained.inputPeak)) outPeak=\(String(format: "%.3f", drained.outputPeak)) depth=\(String(format: "%.2f", processor.depth))")
+    }
+
+    /// Swap the chain when the route flips or the IO cycle dies. The flip kills the
+    /// aggregate built on the old format; a silent cycle for over a second means the
+    /// same. The new chain is built before the old one is destroyed.
+    private func tickRoute(output: OutputInfo, chain: Chain) {
+        let now = Self.routeKey(output)
+        let stalled = Date().timeIntervalSince(health.lastAt) > 1.0
+        guard now != chain.route || stalled else { return }
+        guard health.rebuilds < 3 else {
+            if isWarm {
                 teardown()
+                muffleNote("warm chain still dead after 3 rebuilds; torn down")
+            } else {
+                muffleNote("replay still dead after 3 rebuilds; failing open to direct audio")
+                cancel()
             }
             return
         }
-        rebuildCount += 1
-        lastSwapAt = Date()
-        callbacksAtSwap = total
-        muffleNote("route changed or replay stalled (\(builtSignature) -> \(signatureNow), stalled=\(stalled)); swapping replay")
-        // Build the new chain first and destroy the old one only once the new IO
-        // runs, so the direct path is never left unmuted by our own teardown.
+        health.rebuilds += 1
+        health.swapAt = Date()
+        health.callbacksAtSwap = health.lastTotal
+        muffleNote("route changed or replay stalled (\(chain.route) -> \(now), stalled=\(stalled)); swapping replay")
         let depthBefore = processor.depth
-        let oldTap = tapID
-        let oldAggregate = aggregateID
-        let oldProc = ioProcID
-        tapID = 0
-        aggregateID = 0
-        ioProcID = nil
-        if #available(macOS 14.2, *), startTap(outputUID: output.uid) {
-            processor.depth = depthBefore
-            destroyChain(tap: oldTap, aggregate: oldAggregate, proc: oldProc)
-        } else if oldAggregate != 0 {
-            tapID = oldTap
-            aggregateID = oldAggregate
-            ioProcID = oldProc
-            chainRunning = true
-            processor.depth = depthBefore
-            startRouteWatch()
+        guard #available(macOS 14.2, *), let built = buildChain(output: output) else {
             muffleNote("swap failed; keeping previous replay chain")
-        } else {
-            isEngaged = false
-            muffleNote("rebuild failed; leaving playback alone")
+            return
+        }
+        self.chain = built
+        processor.depth = depthBefore
+        destroy(chain)
+    }
+
+    private func tickRelease(output: OutputInfo) {
+        guard var state = releaseState else { return }
+        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
+        if !state.easingOut, Self.isMusicLink(rate: rate, channels: output.channels) {
+            state.easingOut = true
+            releaseState = state
+            processor.depthTarget = 0
+            yapdiag("muffle: music link back; easing out")
+            return
+        }
+        if state.easingOut {
+            if processor.depth <= 0.002 { finishRelease() }
+            return
+        }
+        // One idle reading is not enough: during renegotiation the HAL can report
+        // the new output as not running while music clearly plays. Demand 1.5 s.
+        if !output.isRunning {
+            let since = state.idleSince ?? Date()
+            state.idleSince = since
+            releaseState = state
+            if Date().timeIntervalSince(since) > 1.5 {
+                yapdiag("muffle: output idle; releasing")
+                finishRelease()
+            }
+            return
+        }
+        state.idleSince = nil
+        releaseState = state
+        if Date() >= state.deadline {
+            yapdiag("muffle: release deadline hit; releasing")
+            finishRelease()
         }
     }
 
     private func finishRelease() {
-        guard isEngaged else { return }
-        releaseGeneration += 1
-        releaseTimer?.invalidate()
-        releaseTimer = nil
-        idleSince = nil
-        isReleasing = false
-        isEngaged = false
-        // Keep the chain warm at depth 0 (scheduleWarmTeardown owns the eventual
-        // teardown): the next dictation must not pay the tap's priming silence.
-        scheduleWarmTeardown()
+        releaseState = nil
+        // Stay warm at depth 0: the next dictation must not pay the priming silence.
+        phase = .warm(until: warmWanted ? nil : Date().addingTimeInterval(300))
         yapdiag("muffle: released (chain warm)")
     }
 
-    // MARK: Level probe access
+    // MARK: Chain build and teardown
 
+    /// Build and start a tap chain against the given output. On any failure the
+    /// partial chain is destroyed and nil returned: playback stays untouched.
+    @available(macOS 14.2, *)
+    private func buildChain(output: OutputInfo) -> Chain? {
+        let ownProcess = Self.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
+        muffleNote("exclude own process: \(ownProcess != nil ? "yes" : "NOT FOUND")")
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: ownProcess.map { [$0] } ?? [])
+        description.name = "Habla Muffle"
+        // Fail open: direct sound is silenced only while our IO cycle actually
+        // reads the tap. A stalled replay returns plain audio, never dead silence.
+        description.muteBehavior = .mutedWhenTapped
+        description.isPrivate = true
+        var tapID: AudioObjectID = 0
+        guard AudioHardwareCreateProcessTap(description, &tapID) == noErr, tapID != 0,
+              let tapUID = Self.tapUID(tapID) else {
+            muffleNote("tap creation failed; leaving playback alone")
+            if tapID != 0 { AudioHardwareDestroyProcessTap(tapID) }
+            return nil
+        }
+        // The filter runs at the device rate (44.1/48 kHz music, 16 kHz voice),
+        // not the tap's, or every cutoff lands at the wrong frequency.
+        if let format = Self.tapFormat(tapID) {
+            muffleNote("tap format \(Int(format.mSampleRate)) Hz, \(format.mChannelsPerFrame) ch")
+            let deviceRate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
+            processor.configure(rate: deviceRate > 0 ? deviceRate : format.mSampleRate,
+                                channels: Int(format.mChannelsPerFrame))
+        }
+        let spec: [String: Any] = [
+            kAudioAggregateDeviceUIDKey: "com.whoansi.habla.muffle.\(UUID().uuidString)",
+            kAudioAggregateDeviceNameKey: "Habla Muffle",
+            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: output.uid]],
+            kAudioAggregateDeviceMainSubDeviceKey: output.uid,
+            kAudioAggregateDeviceIsPrivateKey: 1,
+            kAudioAggregateDeviceIsStackedKey: 0,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUID]],
+        ]
+        var aggregateID: AudioObjectID = 0
+        guard AudioHardwareCreateAggregateDevice(spec as CFDictionary, &aggregateID) == noErr, aggregateID != 0 else {
+            muffleNote("aggregate creation failed; leaving playback alone")
+            AudioHardwareDestroyProcessTap(tapID)
+            return nil
+        }
+        let processor = self.processor
+        var ioProc: AudioDeviceIOProcID?
+        let procStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil) {
+            _, inInputData, _, outOutputData, _ in
+            processor.process(input: inInputData, output: outOutputData)
+        }
+        guard procStatus == noErr, let ioProc else {
+            muffleNote("IO proc creation failed (\(procStatus)); leaving playback alone")
+            AudioHardwareDestroyAggregateDevice(aggregateID)
+            AudioHardwareDestroyProcessTap(tapID)
+            return nil
+        }
+        guard AudioDeviceStart(aggregateID, ioProc) == noErr else {
+            muffleNote("aggregate start failed; leaving playback alone")
+            AudioDeviceDestroyIOProcID(aggregateID, ioProc)
+            AudioHardwareDestroyAggregateDevice(aggregateID)
+            AudioHardwareDestroyProcessTap(tapID)
+            return nil
+        }
+        startTick()
+        if let id = Self.systemDevice(kAudioHardwarePropertyDefaultOutputDevice) {
+            retargetDeviceListener(to: id)
+        }
+        return Chain(tap: tapID, aggregate: aggregateID, ioProc: ioProc, route: Self.routeKey(output))
+    }
+
+    private func destroy(_ chain: Chain) {
+        AudioDeviceStop(chain.aggregate, chain.ioProc)
+        AudioDeviceDestroyIOProcID(chain.aggregate, chain.ioProc)
+        AudioHardwareDestroyAggregateDevice(chain.aggregate)
+        if #available(macOS 14.2, *) { AudioHardwareDestroyProcessTap(chain.tap) }
+    }
+
+    private func teardown() {
+        tickTimer?.invalidate()
+        tickTimer = nil
+        removeDeviceListeners()
+        if let chain { destroy(chain) }
+        chain = nil
+        phase = .off
+        releaseState = nil
+        processor.reset()
+    }
+
+    // MARK: Listeners
+
+    /// Standing observer on the default output (installed once, with warmWanted):
+    /// headphones connecting mid-session prewarm the chain.
+    private func installOutputListener() {
+        guard outputListener == nil else { return }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                self?.prewarmIfNeeded()
+                self?.tick()
+            }
+        }
+        outputListener = block
+        var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
+    }
+
+    /// Device listeners follow the default output while a chain exists: they
+    /// hear the profile flip the moment it happens.
+    private func retargetDeviceListener() {
+        guard chain != nil,
+              let id = Self.systemDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return }
+        retargetDeviceListener(to: id)
+    }
+
+    /// The two device properties whose change means the route flipped.
+    private static let watchedDeviceAddresses: [AudioObjectPropertyAddress] = [
+        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+                                   mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain),
+        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
+                                   mScope: kAudioObjectPropertyScopeOutput,
+                                   mElement: kAudioObjectPropertyElementMain),
+    ]
+
+    private func retargetDeviceListener(to id: AudioDeviceID) {
+        guard id != listenedDevice else { return }
+        removeDeviceListeners()
+        listenedDevice = id
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.tick() }
+        }
+        deviceListener = block
+        for var address in Self.watchedDeviceAddresses {
+            AudioObjectAddPropertyListenerBlock(id, &address, .main, block)
+        }
+    }
+
+    private func removeDeviceListeners() {
+        guard let block = deviceListener, listenedDevice != 0 else {
+            deviceListener = nil
+            listenedDevice = 0
+            return
+        }
+        for var address in Self.watchedDeviceAddresses {
+            AudioObjectRemovePropertyListenerBlock(listenedDevice, &address, .main, block)
+        }
+        deviceListener = nil
+        listenedDevice = 0
+    }
+
+    // MARK: Level probe access (Debug only, like the probe itself)
+
+    #if DEBUG
     /// The replay level bins the processor recorded since the tap started.
     func probeBins() -> [MuffleProcessor.LevelBin] { processor.levelBins() }
 
     /// Current filter depth (0 = open, 1 = fully muffled), for probe route samples.
     var probeDepth: Float { processor.depth }
+    #endif
 }
+
 
 // MARK: - HAL reads
 
@@ -600,6 +505,16 @@ extension SystemMuffle {
         var physicalRate: Double
         var channels: Int
         var isRunning: Bool
+    }
+
+    nonisolated static func routeKey(_ output: OutputInfo) -> RouteKey {
+        let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
+        return RouteKey(uid: output.uid, rate: Int(rate), channels: output.channels)
+    }
+
+    /// True when a route reading is the music link: stereo at a music rate.
+    nonisolated static func isMusicLink(rate: Double, channels: Int) -> Bool {
+        rate >= 40000 && channels >= 2
     }
 
     static func defaultOutput() -> OutputInfo? {
@@ -645,26 +560,6 @@ extension SystemMuffle {
         return value
     }
 
-    /// This process as a HAL process object, so the tap can leave our own output out.
-    static func ownProcessObject() -> AudioObjectID? {
-        var listAddress = address(kAudioHardwarePropertyProcessObjectList)
-        var size: UInt32 = 0
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        guard AudioObjectGetPropertyDataSize(system, &listAddress, 0, nil, &size) == noErr, size > 0 else { return nil }
-        var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &listAddress, 0, nil, &size, &objects) == noErr else { return nil }
-        let ownPID = pid_t(ProcessInfo.processInfo.processIdentifier)
-        for object in objects {
-            var pidAddress = address(kAudioProcessPropertyPID)
-            var pid: pid_t = 0
-            var pidSize = UInt32(MemoryLayout<pid_t>.size)
-            if AudioObjectGetPropertyData(object, &pidAddress, 0, nil, &pidSize, &pid) == noErr, pid == ownPID {
-                return object
-            }
-        }
-        return nil
-    }
-
     @available(macOS 14.2, *)
     static func tapUID(_ tapID: AudioObjectID) -> String? {
         var addr = address(kAudioTapPropertyUID)
@@ -686,6 +581,15 @@ extension SystemMuffle {
         return value
     }
 
+    static func systemDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
+        var addr = address(selector)
+        var id: AudioDeviceID = 0
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr,
+              id != 0 else { return nil }
+        return id
+    }
+
     private static func primaryOutputStream(_ id: AudioDeviceID) -> (rate: Double, channels: Int)? {
         var addr = address(kAudioDevicePropertyStreams)
         var size: UInt32 = 0
@@ -697,8 +601,12 @@ extension SystemMuffle {
             guard uint32(stream, kAudioStreamPropertyDirection) == 0 else { continue }
             guard let format = streamFormat(stream, kAudioStreamPropertyPhysicalFormat)
                     ?? streamFormat(stream, kAudioStreamPropertyVirtualFormat) else { continue }
-            let candidate = (format.mSampleRate, Int(format.mChannelsPerFrame))
-            if best == nil || candidate.1 > best!.channels || candidate.0 > best!.rate { best = candidate }
+            let candidate = (rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
+            if let current = best {
+                if candidate.channels > current.channels || candidate.rate > current.rate { best = candidate }
+            } else {
+                best = candidate
+            }
         }
         return best
     }
@@ -710,25 +618,6 @@ extension SystemMuffle {
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
         return value
-    }
-
-    private static func systemDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
-        var addr = address(selector)
-        var id: AudioDeviceID = 0
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr,
-              id != 0 else { return nil }
-        return id
-    }
-
-    private static func deviceIDs() -> [AudioDeviceID] {
-        var addr = address(kAudioHardwarePropertyDevices)
-        var size: UInt32 = 0
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
-        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids.filter { $0 != 0 }
     }
 
     private static func channelCount(_ id: AudioDeviceID, scope: AudioObjectPropertyScope) -> Int {
@@ -777,7 +666,6 @@ extension SystemMuffle {
         return value.takeRetainedValue() as String
     }
 }
-
 // MARK: - Filter
 
 /// The muffle sound on the IO thread: a low-pass that sinks with depth, a high-pass that
@@ -804,6 +692,7 @@ final class MuffleProcessor: @unchecked Sendable {
         return callbackTotal
     }
 
+    #if DEBUG
     /// One 50 ms slice of input/output level, recorded for the level probe.
     struct LevelBin {
         var t: Double
@@ -841,6 +730,7 @@ final class MuffleProcessor: @unchecked Sendable {
         binFrames = 0
         lock.unlock()
     }
+    #endif
 
     /// Read and clear the per-second IO counters. Call from any thread.
     func drainStats() -> (callbacks: Int, inputPeak: Float, outputPeak: Float) {
@@ -941,7 +831,9 @@ final class MuffleProcessor: @unchecked Sendable {
         let wet = (SystemMuffle.room / 100) * amount * 0.6
         let delayFrames = min(max(Int(0.045 * rate), 1), 16383)
         let muffled = amount > 0.02
+        #if DEBUG
         let framesPerBin = max(Int(rate * 0.05), 1)
+        #endif
         statCallbacks += 1
         callbackTotal += 1
         for frame in 0..<frames {
@@ -950,8 +842,10 @@ final class MuffleProcessor: @unchecked Sendable {
                 var value = readSample(inputs, frame: frame, channel: source,
                                        interleaved: inInterleaved)
                 if abs(value) > statInputPeak { statInputPeak = abs(value) }
+                #if DEBUG
                 binInSq += Double(value * value)
                 if abs(value) > binInPeak { binInPeak = abs(value) }
+                #endif
                 if muffled {
                     value = Self.run(low, state: &lowState[channel], value)
                     value = Self.run(high, state: &highState[channel], value)
@@ -963,12 +857,15 @@ final class MuffleProcessor: @unchecked Sendable {
                 }
                 let outValue = value * gain
                 if abs(outValue) > statOutputPeak { statOutputPeak = abs(outValue) }
+                #if DEBUG
                 binOutSq += Double(outValue * outValue)
                 if abs(outValue) > binOutPeak { binOutPeak = abs(outValue) }
                 binSamples += 1
+                #endif
                 writeSample(outputs, frame: frame, channel: channel,
                             interleaved: outInterleaved, value: outValue)
             }
+            #if DEBUG
             binFrames += 1
             if binFrames >= framesPerBin {
                 let n = max(binSamples, 1)
@@ -985,6 +882,7 @@ final class MuffleProcessor: @unchecked Sendable {
                 binFrames = 0
                 if levelBinList.count > 7200 { levelBinList.removeFirst(600) }
             }
+            #endif
         }
     }
 

@@ -10,18 +10,22 @@ import Foundation
 /// be both speaker and microphone; any other setup keeps the normal mic choice.
 enum MicSubstitution {
 
-    /// What one dictation should record from, decided before the recorder starts.
-    struct Decision: Equatable {
-        /// Device UID to record from, or nil to follow the normal selection.
-        var useDeviceUID: String?
-        /// True when the rule replaced the headset mic with the Mac's mic.
-        var substituted: Bool
-        /// Headset display name, for the panel note and the switch-back offer.
-        var headsetName: String?
+    /// The headset whose mic the rule stands aside for.
+    struct Headset: Equatable {
+        /// Display name, for the panel note and the switch-back offer.
+        var name: String
         /// The headset mic's UID, so "use the earbuds instead" is one assignment.
-        var headsetMicUID: String?
+        var micUID: String
         /// Base UID shared by the headset's input and output (dismissal key).
-        var headsetBaseUID: String?
+        var baseUID: String
+    }
+
+    /// What one dictation should record from. Two cases, no other combination
+    /// exists: either the normal selection runs, or the Mac mic stands in for
+    /// one named headset.
+    enum Decision: Equatable {
+        case normal
+        case macMic(deviceUID: String, headset: Headset)
     }
 
     /// A Bluetooth audio device's base UID: the MAC both halves share, without
@@ -42,8 +46,7 @@ enum MicSubstitution {
                        defaultInputUID: String?,
                        inputDevices: [AudioInputDevices.Device],
                        builtInMicUID: String?) -> Decision {
-        let none = Decision(useDeviceUID: nil, substituted: false,
-                            headsetName: nil, headsetMicUID: nil, headsetBaseUID: nil)
+        let none = Decision.normal
         guard enabled, outputIsBluetooth, explicitPick == nil,
               let outputName, let defaultInputUID, let builtInMicUID else { return none }
         // The system default input must BE the headset's mic: same name, Bluetooth.
@@ -51,9 +54,9 @@ enum MicSubstitution {
             $0.uid == defaultInputUID && $0.name == outputName && $0.isBluetooth
         }) else { return none }
         guard headsetMic.uid != builtInMicUID else { return none }
-        return Decision(useDeviceUID: builtInMicUID, substituted: true,
-                        headsetName: outputName, headsetMicUID: headsetMic.uid,
-                        headsetBaseUID: baseUID(headsetMic.uid))
+        return .macMic(deviceUID: builtInMicUID,
+                       headset: Headset(name: outputName, micUID: headsetMic.uid,
+                                        baseUID: baseUID(headsetMic.uid)))
     }
 
     /// Survey the live devices and decide for the next dictation.
