@@ -1,6 +1,6 @@
-# YapToText Privacy Policy
+# Habla Privacy Policy
 
-YapToText is private by design. The short version: **your voice, your words, and your
+Habla is private by design. The short version: **your voice, your words, and your
 data never leave your Mac.**
 
 ## What the app processes

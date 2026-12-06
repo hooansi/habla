@@ -1,11 +1,11 @@
-# Contributing to YapToText
+# Contributing to Habla
 
-Thank you for helping. YapToText is built and maintained by one person, so the most useful things
+Thank you for helping. Habla is built and maintained with a focus on accessibility, so the most useful things
 are clear bug reports and focused ideas.
 
 ## Bugs
 
-Open an issue with the **Bug report** form. Include the YapToText version (in the About window), your
+Open an issue with the **Bug report** form. Include the Habla version (in the About window), your
 macOS version and Mac model, what you did, what you expected, and what happened instead. A
 screenshot or a short screen recording helps a lot.
 
@@ -24,5 +24,3 @@ repository's license.
 ## Security
 
 Please do not report security issues in public. See the [security policy](SECURITY.md).
-
-Help for using the app is at [yaptotext.com](https://yaptotext.com).

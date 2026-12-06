@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Build the Homebrew distribution of YapToText: a Developer ID signed, notarized,
+# Build the Homebrew distribution of Habla: a Developer ID signed, notarized,
 # models-free .app, zipped and attached to the GitHub release, with the tap's cask
 # checksum updated to match.
 #
@@ -12,16 +12,16 @@
 set -eu
 
 PROJ="$(cd "$(dirname "$0")/.." && pwd)"
-TAP="${TAP:-$PROJ/../homebrew-yaptotext}"
-DD="$HOME/Library/Caches/YapToTextDD-Homebrew"
+TAP="${TAP:-$PROJ/../homebrew-habla}"
+DD="$HOME/Library/Caches/HablaDD-Homebrew"
 STAGE="$DD/stage"
-LOG="/tmp/yap-homebrew.log"
+LOG="/tmp/habla-homebrew.log"
 : > "$LOG"
 
-VERSION=$(/usr/bin/grep -m1 "MARKETING_VERSION" "$PROJ/YapToText.xcodeproj/project.pbxproj" | sed 's/.*= *//; s/;//')
-BUILD=$(/usr/bin/grep -m1 "CURRENT_PROJECT_VERSION" "$PROJ/YapToText.xcodeproj/project.pbxproj" | sed 's/.*= *//; s/;//')
+VERSION=$(/usr/bin/grep -m1 "MARKETING_VERSION" "$PROJ/Habla.xcodeproj/project.pbxproj" | sed 's/.*= *//; s/;//')
+BUILD=$(/usr/bin/grep -m1 "CURRENT_PROJECT_VERSION" "$PROJ/Habla.xcodeproj/project.pbxproj" | sed 's/.*= *//; s/;//')
 TAG="v${VERSION}-${BUILD}"
-ZIP="$DD/YapToText-${VERSION}.zip"
+ZIP="$DD/Habla-${VERSION}.zip"
 
 DEVID=$(security find-identity -v -p codesigning | /usr/bin/grep "Developer ID Application" | head -1 | sed 's/.*"\(.*\)"/\1/')
 if [ -z "$DEVID" ]; then
@@ -34,7 +34,7 @@ echo "signing identity: $DEVID" >> "$LOG"
 
 # 1. Build Release WITHOUT the bundled models.
 rm -rf "$DD/Build" "$STAGE"
-xcodebuild -project "$PROJ/YapToText.xcodeproj" -scheme YapToText \
+xcodebuild -project "$PROJ/Habla.xcodeproj" -scheme Habla \
   -configuration Release -derivedDataPath "$DD" \
   -destination 'generic/platform=macOS' \
   -skipPackagePluginValidation -disableAutomaticPackageResolution \
@@ -55,12 +55,12 @@ while kill -0 $BPID 2>/dev/null; do
 done
 wait $BPID 2>/dev/null || true
 
-APP="$DD/Build/Products/Release/YapToText.app"
+APP="$DD/Build/Products/Release/Habla.app"
 [ -d "$APP" ] || { echo "FATAL: build produced no app" | tee -a "$LOG"; exit 1; }
 
 mkdir -p "$STAGE"
-cp -R "$APP" "$STAGE/YapToText.app"
-APP="$STAGE/YapToText.app"
+cp -R "$APP" "$STAGE/Habla.app"
+APP="$STAGE/Habla.app"
 rm -rf "$APP/Contents/Resources/Models"          # models are downloaded, not shipped
 xattr -cr "$APP"                                  # ITMS-91109 lesson: no stray attributes
 
@@ -70,7 +70,7 @@ xattr -cr "$APP"                                  # ITMS-91109 lesson: no stray 
 #    sandbox, no Music control. The first Homebrew release shipped exactly that: a dictation
 #    app that could not hear. The repo entitlements file is the right source (the xcodebuild
 #    product also carries get-task-allow, which notarization rejects).
-ENT="$PROJ/YapToText.entitlements"
+ENT="$PROJ/Habla.entitlements"
 [ -f "$ENT" ] || { echo "FATAL: entitlements file missing at $ENT" | tee -a "$LOG"; exit 1; }
 codesign --force --deep --timestamp --options=runtime \
   --entitlements "$ENT" --sign "$DEVID" "$APP" >> "$LOG" 2>&1
@@ -84,7 +84,7 @@ fi
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 echo "submitting for notarization (this takes a few minutes)..." | tee -a "$LOG"
-xcrun notarytool submit "$ZIP" --keychain-profile "YapToTextNotary" --wait >> "$LOG" 2>&1
+xcrun notarytool submit "$ZIP" --keychain-profile "HablaNotary" --wait >> "$LOG" 2>&1
 xcrun stapler staple "$APP" >> "$LOG" 2>&1
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"           # re-zip WITH the staple
@@ -94,12 +94,12 @@ spctl --assess --type execute --verbose=4 "$APP" >> "$LOG" 2>&1 \
   || { echo "FATAL: Gatekeeper would reject this build" | tee -a "$LOG"; exit 1; }
 
 # 5. Attach to the GitHub release and point the cask at it.
-gh release upload "$TAG" "$ZIP" --clobber --repo ryleighnewman/YapToText >> "$LOG" 2>&1
+gh release upload "$TAG" "$ZIP" --clobber --repo hooansi/habla >> "$LOG" 2>&1
 SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
-/usr/bin/sed -i '' "s|^  version .*|  version \"${VERSION}\"|" "$TAP/Casks/yaptotext.rb"
-/usr/bin/sed -i '' "s|^  sha256 .*|  sha256 \"${SHA}\"|" "$TAP/Casks/yaptotext.rb"
-/usr/bin/sed -i '' "s|releases/download/v#{version}-[0-9]*|releases/download/v#{version}-${BUILD}|" "$TAP/Casks/yaptotext.rb"
+/usr/bin/sed -i '' "s|^  version .*|  version \"${VERSION}\"|" "$TAP/Casks/habla.rb"
+/usr/bin/sed -i '' "s|^  sha256 .*|  sha256 \"${SHA}\"|" "$TAP/Casks/habla.rb"
+/usr/bin/sed -i '' "s|releases/download/v#{version}-[0-9]*|releases/download/v#{version}-${BUILD}|" "$TAP/Casks/habla.rb"
 
 echo "DONE  $ZIP" | tee -a "$LOG"
 echo "  version $VERSION ($BUILD)   sha256 $SHA" | tee -a "$LOG"
-echo "  cask updated: $TAP/Casks/yaptotext.rb" | tee -a "$LOG"
+echo "  cask updated: $TAP/Casks/habla.rb" | tee -a "$LOG"
