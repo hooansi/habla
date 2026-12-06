@@ -10,6 +10,14 @@ enum AudioInputDevices {
         /// Stable identifier that survives relaunches and re-plugs; what we persist in settings.
         let uid: String
         let name: String
+        /// CoreAudio transport type (Bluetooth, built-in, USB, ...).
+        let transport: UInt32
+
+        var isBluetooth: Bool {
+            transport == kAudioDeviceTransportTypeBluetooth
+                || transport == kAudioDeviceTransportTypeBluetoothLE
+        }
+        var isBuiltIn: Bool { transport == kAudioDeviceTransportTypeBuiltIn }
     }
 
     /// Every device that can capture audio, in system order.
@@ -26,8 +34,15 @@ enum AudioInputDevices {
             guard hasInputChannels(id),
                   let name = stringProperty(id, kAudioObjectPropertyName),
                   let uid = stringProperty(id, kAudioDevicePropertyDeviceUID) else { return nil }
-            return Device(id: id, uid: uid, name: name)
+            return Device(id: id, uid: uid, name: name,
+                          transport: uint32Property(id, kAudioDevicePropertyTransportType) ?? 0)
         }
+    }
+
+    /// The Mac's own microphone, if it has one.
+    static func builtInMicrophone() -> Device? {
+        all().first { $0.uid == "BuiltInMicrophoneDevice" }
+            ?? all().first { $0.isBuiltIn }
     }
 
     static func device(forUID uid: String) -> Device? {
@@ -57,6 +72,17 @@ enum AudioInputDevices {
         guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, raw) == noErr else { return false }
         let buffers = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
         return buffers.reduce(0) { $0 + Int($1.mNumberChannels) } > 0
+    }
+
+    private static func uint32Property(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> UInt32? {
+        var address = AudioObjectPropertyAddress(mSelector: selector,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectHasProperty(id, &address) else { return nil }
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value
     }
 
     private static func stringProperty(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
