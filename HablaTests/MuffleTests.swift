@@ -103,6 +103,29 @@ final class MuffleTests: XCTestCase {
         XCTAssertLessThan(muffledRMS, 0.36, "Muffle still ducks the tone (got \(muffledRMS))")
     }
 
+    func testDepthSlewsSmoothlyTowardTarget() throws {
+        // The ease must move inside the IO callback, not in 30 Hz timer steps:
+        // set the target and confirm the live depth approaches it gradually.
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let processor = MuffleProcessor()
+        processor.configure(rate: 48000, channels: 1)
+        let frames: AVAudioFrameCount = 512
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        func block() {
+            processor.process(input: buffer.audioBufferList, output: buffer.mutableAudioBufferList)
+        }
+        processor.depthTarget = 1
+        block()
+        XCTAssertGreaterThan(processor.depth, 0.01, "Depth starts moving at once")
+        XCTAssertLessThan(processor.depth, 0.3, "Depth must not jump: one block is a small step, not the whole ramp")
+        for _ in 0..<200 { block() }   // ~2.1 s of audio
+        XCTAssertGreaterThan(processor.depth, 0.98, "Depth settles at the target")
+        processor.depthTarget = 0
+        for _ in 0..<200 { block() }
+        XCTAssertLessThan(processor.depth, 0.02, "Depth settles back at zero")
+    }
+
     func testMusicLinkDetection() {
         XCTAssertTrue(SystemMuffle.isMusicLink(rate: 44100, channels: 2))
         XCTAssertTrue(SystemMuffle.isMusicLink(rate: 48000, channels: 2))

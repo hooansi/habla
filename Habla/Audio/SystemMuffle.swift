@@ -37,7 +37,7 @@ final class SystemMuffle {
     /// The sound the playground settled on: a 1000 Hz ceiling with a short room echo.
     static let cutoffHz: Float = 1000
     static let room: Float = 35
-    static let easeInSeconds: Float = 0.25
+    static let easeInSeconds: Float = 0.6
     static let easeOutSeconds: Float = 0.6
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
@@ -262,18 +262,20 @@ final class SystemMuffle {
 
     // MARK: Depth ramp and route watch
 
-    private func rampDepth(to target: Float, seconds: Float) {
+    /// Set the muffle depth moving. The processor slews toward the target inside
+    /// the IO callback (exponential, zipper-free); this only hands over the target
+    /// and, for the ease-out, watches for the slew to land so the release can end.
+    private func rampDepth(to target: Float, seconds _: Float) {
         rampTimer?.invalidate()
-        let step = Float(1.0 / max(Double(seconds) * 30.0, 1))
-        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] timer in
+        rampTimer = nil
+        processor.depthTarget = target
+        guard target == 0, isReleasing else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            let depth = self.processor.depth
-            let next = target > depth ? min(target, depth + step) : max(target, depth - step)
-            self.processor.depth = next
-            if abs(next - target) < 0.001 {
+            if self.processor.depth <= 0.002 {
                 timer.invalidate()
                 if self.rampTimer === timer { self.rampTimer = nil }
-                if target == 0, self.isReleasing { self.finishRelease() }
+                self.finishRelease()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -512,6 +514,29 @@ extension SystemMuffle {
             isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
     }
 
+    /// Any process as a HAL process object, for per-process taps and exclusion lists.
+    static func processObject(forPID pid: pid_t) -> AudioObjectID? {
+        var addr = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
+        var input = pid
+        var object: AudioObjectID = 0
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr,
+                                                UInt32(MemoryLayout<pid_t>.size), &input, &size, &object)
+        guard status == noErr, object != 0 else { return nil }
+        return object
+    }
+
+    /// The default output device's volume scalar (0...1), or nil if it has none.
+    static func outputVolume() -> Float? {
+        guard let id = systemDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return nil }
+        var addr = address(kAudioDevicePropertyVolumeScalar, scope: kAudioObjectPropertyScopeOutput)
+        guard AudioObjectHasProperty(id, &addr) else { return nil }
+        var value: Float32 = 0
+        var size = UInt32(MemoryLayout<Float32>.size)
+        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
+        return value
+    }
+
     /// This process as a HAL process object, so the tap can leave our own output out.
     static func ownProcessObject() -> AudioObjectID? {
         var listAddress = address(kAudioHardwarePropertyProcessObjectList)
@@ -653,6 +678,7 @@ extension SystemMuffle {
 final class MuffleProcessor: @unchecked Sendable {
     private let lock = NSLock()
     private var _depth: Float = 0
+    private var targetDepth: Float = 0
     private var rate: Double = 48000
     private var lowState: [(x1: Float, x2: Float, y1: Float, y2: Float)] = []
     private var highState: [(x1: Float, x2: Float, y1: Float, y2: Float)] = []
@@ -719,9 +745,23 @@ final class MuffleProcessor: @unchecked Sendable {
         return drained
     }
 
+    /// The live, smoothed depth the filter is actually at right now.
     var depth: Float {
         get { lock.lock(); defer { lock.unlock() }; return _depth }
-        set { lock.lock(); _depth = min(max(newValue, 0), 1); lock.unlock() }
+        set {
+            // Immediate set: actual and target together (chain swaps restore this).
+            lock.lock()
+            _depth = min(max(newValue, 0), 1)
+            targetDepth = _depth
+            lock.unlock()
+        }
+    }
+
+    /// Where the depth is heading. process() slews _depth toward this inside the
+    /// IO callback; setting it starts a smooth move with no stepped ticks.
+    var depthTarget: Float {
+        get { lock.lock(); defer { lock.unlock() }; return targetDepth }
+        set { lock.lock(); targetDepth = min(max(newValue, 0), 1); lock.unlock() }
     }
 
     func configure(rate: Double, channels: Int) {
@@ -734,6 +774,7 @@ final class MuffleProcessor: @unchecked Sendable {
     func reset() {
         lock.lock()
         _depth = 0
+        targetDepth = 0
         lowState = lowState.map { _ in (0, 0, 0, 0) }
         highState = highState.map { _ in (0, 0, 0, 0) }
         delays = delays.map { [Float](repeating: 0, count: $0.count) }
@@ -772,6 +813,14 @@ final class MuffleProcessor: @unchecked Sendable {
         let frames = (Int(outFirst.mDataByteSize) / MemoryLayout<Float>.size) / (outInterleaved ? outChannels : 1)
         guard frames > 0 else { return }
         ensureChannels(outChannels)
+        // Slew the depth toward its target with an exponential approach (150 ms
+        // time constant, ~95% there in 0.45 s). Doing this per block here, instead
+        // of 30 stepped timer updates a second, keeps the filter zipper-free —
+        // stepped cutoffs tick audibly on full-range audio.
+        let blockSeconds = Float(frames) / Float(max(rate, 1))
+        let slew = 1 - exp(-blockSeconds / 0.15)
+        _depth += (targetDepth - _depth) * slew
+        if abs(targetDepth - _depth) < 0.002 { _depth = targetDepth }
         let amount = _depth
         // Coefficients for this block: the low-pass sinks from open to the cutoff as
         // depth grows, on a log scale so the sink sounds even.
