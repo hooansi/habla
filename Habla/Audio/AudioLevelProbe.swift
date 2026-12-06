@@ -238,22 +238,22 @@ final class AudioLevelProbe {
             let route = routeSamples.isEmpty ? nil : routeSamples[min(si, routeSamples.count - 1)]
             let swBin = sw.isEmpty ? nil : sw[min(wi, sw.count - 1)]
             let swFresh = swBin.map { abs($0.t - bin.t) < 0.2 } ?? false
-            let depth = repFresh ? rep!.depth : (route?.depth ?? 0)
+            let depth = repFresh ? (rep?.depth ?? 0) : (route?.depth ?? 0)
             rows.append([
                 String(format: "%.3f", t),
                 String(format: "%.5f", bin.rms),
                 String(format: "%.5f", bin.peak),
-                repFresh ? String(format: "%.5f", rep!.outRMS) : "",
-                repFresh ? String(format: "%.5f", rep!.outPeak) : "",
-                repFresh ? String(format: "%.5f", rep!.inRMS) : "",
+                repFresh ? String(format: "%.5f", rep?.outRMS ?? 0) : "",
+                repFresh ? String(format: "%.5f", rep?.outPeak ?? 0) : "",
+                repFresh ? String(format: "%.5f", rep?.inRMS ?? 0) : "",
                 String(format: "%.3f", depth),
                 (route?.engaged ?? false) ? "1" : "0",
                 String(format: "%.0f", route?.rate ?? 0),
                 "\(route?.channels ?? 0)",
                 (route?.running ?? false) ? "1" : "0",
                 String(format: "%.3f", route?.volume ?? -1),
-                swFresh ? String(format: "%.5f", swBin!.rms) : "",
-                swFresh ? String(format: "%.5f", swBin!.peak) : "",
+                swFresh ? String(format: "%.5f", swBin?.rms ?? 0) : "",
+                swFresh ? String(format: "%.5f", swBin?.peak ?? 0) : "",
             ].joined(separator: ","))
         }
         return rows

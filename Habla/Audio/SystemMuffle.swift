@@ -197,7 +197,18 @@ final class SystemMuffle {
             return
         }
         tickCount += 1
-        updateHealth()
+        let total = processor.totalCallbacks
+        if total != health.lastTotal {
+            health.lastTotal = total
+            health.lastAt = Date()
+        }
+        // The budget counts consecutive dead chains: a chain healthy for a few
+        // seconds earns it back, so route churn swaps instead of failing open.
+        if health.rebuilds > 0, total > health.callbacksAtSwap,
+           Date().timeIntervalSince(health.swapAt) > 3,
+           Date().timeIntervalSince(health.lastAt) < 0.5 {
+            health.rebuilds = 0
+        }
         if tickCount % 4 == 0, isEngaged {
             let d = processor.drainStats()
             muffleNote("io callbacks=\(d.callbacks)/s inPeak=\(String(format: "%.3f", d.inputPeak)) outPeak=\(String(format: "%.3f", d.outputPeak)) depth=\(String(format: "%.2f", processor.depth))")
@@ -216,21 +227,6 @@ final class SystemMuffle {
         tickRoute(output: output, chain: chain)
         if phase == .releasing { tickRelease(output: output) }
         if case .warm(let until) = phase, let until, Date() >= until { teardown() }
-    }
-
-    private func updateHealth() {
-        let total = processor.totalCallbacks
-        if total != health.lastTotal {
-            health.lastTotal = total
-            health.lastAt = Date()
-        }
-        // The budget counts consecutive dead chains: a chain healthy for a few
-        // seconds earns it back, so route churn swaps instead of failing open.
-        if health.rebuilds > 0, total > health.callbacksAtSwap,
-           Date().timeIntervalSince(health.swapAt) > 3,
-           Date().timeIntervalSince(health.lastAt) < 0.5 {
-            health.rebuilds = 0
-        }
     }
 
     /// Swap the chain when the route flips or the IO cycle dies. The flip kills the
@@ -400,7 +396,6 @@ final class SystemMuffle {
     #endif
 }
 
-
 // MARK: - HAL reads
 
 extension SystemMuffle {
@@ -428,18 +423,12 @@ extension SystemMuffle {
         guard let id = systemDevice(kAudioHardwarePropertyDefaultOutputDevice),
               let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
         let transport = uint32(id, kAudioDevicePropertyTransportType) ?? 0
-        var physical: Double = 0
-        var channels = channelCount(id)
-        if let stream = primaryOutputStream(id) {
-            physical = stream.rate
-            if stream.channels > 0 { channels = stream.channels }
-        }
+        let rate = float64(id, kAudioDevicePropertyNominalSampleRate) ?? 0
         return OutputInfo(
             uid: uid, name: string(id, kAudioObjectPropertyName) ?? "Output",
             isBluetooth: transport == kAudioDeviceTransportTypeBluetooth
                 || transport == kAudioDeviceTransportTypeBluetoothLE,
-            nominalRate: float64(id, kAudioDevicePropertyNominalSampleRate) ?? 0,
-            physicalRate: physical, channels: channels,
+            nominalRate: rate, physicalRate: rate, channels: channelCount(id),
             isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
     }
 
@@ -523,33 +512,6 @@ extension SystemMuffle {
             AudioObjectGetPropertyData(id, &addr, 0, nil, &size, $0)
         }) == noErr, let value else { return nil }
         return value.takeRetainedValue() as String
-    }
-
-    private static func primaryOutputStream(_ id: AudioDeviceID) -> (rate: Double, channels: Int)? {
-        var addr = address(kAudioDevicePropertyStreams)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr, size > 0 else { return nil }
-        var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
-        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &streams) == noErr else { return nil }
-        var best: (rate: Double, channels: Int)?
-        for stream in streams where uint32(stream, kAudioStreamPropertyDirection) == 0 {
-            guard let format = streamFormat(stream, kAudioStreamPropertyPhysicalFormat)
-                    ?? streamFormat(stream, kAudioStreamPropertyVirtualFormat) else { continue }
-            let candidate = (rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
-            if best.map({ candidate.channels > $0.channels || candidate.rate > $0.rate }) ?? true {
-                best = candidate
-            }
-        }
-        return best
-    }
-
-    private static func streamFormat(_ id: AudioStreamID, _ selector: AudioObjectPropertySelector) -> AudioStreamBasicDescription? {
-        var addr = address(selector)
-        guard AudioObjectHasProperty(id, &addr) else { return nil }
-        var value = AudioStreamBasicDescription()
-        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
-        return value
     }
 
     private static func channelCount(_ id: AudioDeviceID) -> Int {
@@ -641,9 +603,8 @@ final class MuffleProcessor: @unchecked Sendable {
         let inInter = inFirst.mNumberChannels > 1, outInter = outFirst.mNumberChannels > 1
         let inCh = inInter ? Int(inFirst.mNumberChannels) : inputs.count
         let outCh = outInter ? Int(outFirst.mNumberChannels) : outputs.count
-        guard inCh > 0, outCh > 0 else { return }
-        let frames = (Int(outFirst.mDataByteSize) / MemoryLayout<Float>.size) / (outInter ? outCh : 1)
-        guard frames > 0 else { return }
+        let frames = (Int(outFirst.mDataByteSize) / MemoryLayout<Float>.size) / (outInter ? max(outCh, 1) : 1)
+        guard inCh > 0, outCh > 0, frames > 0 else { return }
         while chans.count < outCh { chans.append(Chan()) }
         // Slew the depth toward its target with an exponential approach (150 ms
         // time constant, ~95% there in 0.45 s), per block here instead of 30
@@ -653,10 +614,15 @@ final class MuffleProcessor: @unchecked Sendable {
         if abs(target - _depth) < 0.002 { _depth = target }
         let amount = _depth
         // The low-pass sinks from open to the cutoff as depth grows, on a log
-        // scale so the sink sounds even.
+        // scale so the sink sounds even. Coefficients for both biquads:
+        func coeff(_ lowPass: Bool, _ hz: Float) -> (b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
+            let w = 2 * Float.pi * min(max(hz, 20), Float(rate) * 0.45) / Float(rate)
+            let alpha = sin(w) / (2 * 0.7071), cosW = cos(w), a0 = 1 + alpha
+            let n = lowPass ? (1 - cosW) / 2 : (1 + cosW) / 2
+            return (n / a0, (lowPass ? 2 * n : -2 * n) / a0, n / a0, -2 * cosW / a0, (1 - alpha) / a0)
+        }
         let hz = Float(exp(log(12000.0) + (log(Double(SystemMuffle.cutoffHz)) - log(12000.0)) * Double(amount)))
-        let low = Biquad(lowPass: true, hz: hz, rate: Float(rate))
-        let high = Biquad(lowPass: false, hz: 180, rate: Float(rate))
+        let low = coeff(true, hz), high = coeff(false, 180)
         let gain = Float(pow(10.0, Double(-3 * amount) / 20.0))
         let wet = (SystemMuffle.room / 100) * amount * 0.6
         let delayFrames = min(max(Int(0.045 * rate), 1), 16383)
@@ -683,8 +649,16 @@ final class MuffleProcessor: @unchecked Sendable {
                 if abs(v) > binInPeak { binInPeak = abs(v) }
                 #endif
                 if muffled {
-                    v = chans[ch].low.run(low, v)
-                    v = chans[ch].high.run(high, v)
+                    var y = low.b0 * v + low.b1 * chans[ch].lx1 + low.b2 * chans[ch].lx2
+                        - low.a1 * chans[ch].ly1 - low.a2 * chans[ch].ly2
+                    chans[ch].lx2 = chans[ch].lx1; chans[ch].lx1 = v
+                    chans[ch].ly2 = chans[ch].ly1; chans[ch].ly1 = y
+                    v = y
+                    y = high.b0 * v + high.b1 * chans[ch].hx1 + high.b2 * chans[ch].hx2
+                        - high.a1 * chans[ch].hy1 - high.a2 * chans[ch].hy2
+                    chans[ch].hx2 = chans[ch].hx1; chans[ch].hx1 = v
+                    chans[ch].hy2 = chans[ch].hy1; chans[ch].hy1 = y
+                    v = y
                     let w = chans[ch].w, ringCount = chans[ch].ring.count
                     let read = chans[ch].ring[(w - delayFrames + ringCount) % ringCount]
                     chans[ch].ring[w] = v + read * 0.18 * amount
@@ -704,11 +678,10 @@ final class MuffleProcessor: @unchecked Sendable {
             binFrames += 1
             if binFrames >= framesPerBin {
                 let n = max(binSamples, 1)
-                levelBinList.append(LevelBin(
-                    t: muffleHostSeconds(),
-                    inRMS: Float(sqrt(binInSq / Double(n))),
-                    outRMS: Float(sqrt(binOutSq / Double(n))),
-                    inPeak: binInPeak, outPeak: binOutPeak, depth: amount))
+                levelBinList.append((t: muffleHostSeconds(),
+                                     inRMS: Float(sqrt(binInSq / Double(n))),
+                                     outRMS: Float(sqrt(binOutSq / Double(n))),
+                                     inPeak: binInPeak, outPeak: binOutPeak, depth: amount))
                 binInSq = 0
                 binOutSq = 0
                 binInPeak = 0
@@ -725,14 +698,7 @@ final class MuffleProcessor: @unchecked Sendable {
 
     #if DEBUG
     /// One 50 ms slice of input/output level, recorded for the level probe.
-    struct LevelBin {
-        var t: Double
-        var inRMS: Float
-        var outRMS: Float
-        var inPeak: Float
-        var outPeak: Float
-        var depth: Float
-    }
+    typealias LevelBin = (t: Double, inRMS: Float, outRMS: Float, inPeak: Float, outPeak: Float, depth: Float)
 
     private var levelBinList: [LevelBin] = []
     private var binInSq: Double = 0
@@ -758,37 +724,12 @@ final class MuffleProcessor: @unchecked Sendable {
     #endif
 
     // MARK: Filter state
-
-    private struct Filter {
-        var x1: Float = 0, x2: Float = 0, y1: Float = 0, y2: Float = 0
-
-        mutating func run(_ b: Biquad, _ x: Float) -> Float {
-            let y = b.b0 * x + b.b1 * x1 + b.b2 * x2 - b.a1 * y1 - b.a2 * y2
-            x2 = x1; x1 = x; y2 = y1; y1 = y
-            return y
-        }
-    }
-
+    /// Per-channel filter and delay state. lx/ly are the low-pass history,
+    /// hx/hy the high-pass history, ring the room delay line.
     private struct Chan {
-        var low = Filter()
-        var high = Filter()
+        var lx1: Float = 0, lx2: Float = 0, ly1: Float = 0, ly2: Float = 0
+        var hx1: Float = 0, hx2: Float = 0, hy1: Float = 0, hy2: Float = 0
         var ring = [Float](repeating: 0, count: 16384)
         var w = 0
-    }
-
-    private struct Biquad {
-        let b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
-
-        init(lowPass: Bool, hz: Float, rate: Float) {
-            let f = min(max(hz, 20), rate * 0.45)
-            let w = 2 * Float.pi * f / rate
-            let alpha = sin(w) / (2 * 0.7071), cosW = cos(w), a0 = 1 + alpha
-            let n = lowPass ? (1 - cosW) / 2 : (1 + cosW) / 2
-            b0 = n / a0
-            b1 = (lowPass ? 2 * n : -2 * n) / a0
-            b2 = n / a0
-            a1 = -2 * cosW / a0
-            a2 = (1 - alpha) / a0
-        }
     }
 }
