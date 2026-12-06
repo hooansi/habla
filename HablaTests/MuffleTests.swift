@@ -37,6 +37,17 @@ final class MuffleTests: XCTestCase {
         XCTAssertTrue(reloaded.mufflePlayback, "A file with no muffle key loads with muffle on")
     }
 
+    func testRecoveryDecision() {
+        // Parked at the voice rate with nothing playing and no voice mic: lift.
+        XCTAssertTrue(SystemMuffle.isRecovered(rate: 16000, channels: 1, outputRunning: false, micVoiceActive: false))
+        // Music still playing at the voice rate: keep holding.
+        XCTAssertFalse(SystemMuffle.isRecovered(rate: 16000, channels: 1, outputRunning: true, micVoiceActive: false))
+        // A voice mic still running always holds, even when the output looks idle.
+        XCTAssertFalse(SystemMuffle.isRecovered(rate: 44100, channels: 2, outputRunning: false, micVoiceActive: true))
+        // Music link back: lift.
+        XCTAssertTrue(SystemMuffle.isRecovered(rate: 44100, channels: 2, outputRunning: true, micVoiceActive: false))
+    }
+
     func testProcessorDullsHighFrequencyAtFullDepth() throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2))
         func runRMS(depth: Float) throws -> Float {

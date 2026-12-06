@@ -1,5 +1,15 @@
 import CoreAudio
 import Foundation
+import os
+
+private let muffleLogger = Logger(subsystem: "com.whoansi.habla", category: "muffle")
+
+/// Fault-line log for the muffle. The dictation tracer is Debug-only; these lines carry
+/// no speech content, so they stay on in Release for field diagnosis.
+func muffleNote(_ message: String) {
+    muffleLogger.info("\(message, privacy: .public)")
+    yapdiag("muffle: \(message)")
+}
 
 /// Muffles other apps' audio while a Bluetooth headset microphone is open.
 ///
@@ -29,6 +39,7 @@ final class SystemMuffle {
     private var ioProcID: AudioDeviceIOProcID?
     private let processor = MuffleProcessor()
     private var rampTimer: Timer?
+    private var statsTimer: Timer?
     private var releaseTimer: Timer?
     private var releaseDeadline: Date?
     private var generation = 0
@@ -40,21 +51,21 @@ final class SystemMuffle {
     func engageIfNeeded() -> Bool {
         guard !isEngaged, !isReleasing else { return isEngaged }
         guard #available(macOS 14.2, *) else {
-            yapdiag("muffle: needs macOS 14.2; leaving playback alone")
+            muffleNote("needs macOS 14.2; leaving playback alone")
             return false
         }
         guard let output = Self.defaultOutput() else {
-            yapdiag("muffle: no default output; leaving playback alone")
+            muffleNote("no default output; leaving playback alone")
             return false
         }
         guard output.isBluetooth else {
-            yapdiag("muffle: output \(output.name) is not Bluetooth; leaving playback alone")
+            muffleNote("output \(output.name) is not Bluetooth; leaving playback alone")
             return false
         }
         guard startTap(outputUID: output.uid) else { return false }
         isEngaged = true
         rampDepth(to: 1, seconds: Self.easeInSeconds)
-        yapdiag("muffle: engaged on \(output.name)")
+        muffleNote("engaged on \(output.name)")
         return true
     }
 
@@ -87,24 +98,30 @@ final class SystemMuffle {
 
     @available(macOS 14.2, *)
     private func startTap(outputUID: String) -> Bool {
-        let exclude = Self.ownProcessObject().map { [$0] } ?? []
+        let ownProcess = Self.ownProcessObject()
+        let exclude = ownProcess.map { [$0] } ?? []
+        muffleNote("exclude own process: \(ownProcess != nil ? "yes" : "NOT FOUND")")
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
         description.name = "Habla Muffle"
-        description.muteBehavior = .muted
+        // Fail open: the direct sound is silenced only while our IO cycle actually
+        // reads the tap. If the replay ever stalls, the user hears plain audio again
+        // instead of dead silence.
+        description.muteBehavior = .mutedWhenTapped
         description.isPrivate = true
         var newTapID: AudioObjectID = 0
         let tapStatus = AudioHardwareCreateProcessTap(description, &newTapID)
         guard tapStatus == noErr, newTapID != 0 else {
-            yapdiag("muffle: tap failed (\(tapStatus)); leaving playback alone")
+            muffleNote("tap failed (\(tapStatus)); leaving playback alone")
             return false
         }
         tapID = newTapID
         guard let tapUID = Self.tapUID(newTapID) else {
-            yapdiag("muffle: tap has no UID; leaving playback alone")
+            muffleNote("tap has no UID; leaving playback alone")
             teardown()
             return false
         }
         if let format = Self.tapFormat(newTapID) {
+            muffleNote("tap format \(Int(format.mSampleRate)) Hz, \(format.mChannelsPerFrame) ch")
             processor.configure(rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
         }
         let aggregateUID = "com.whoansi.habla.muffle.\(UUID().uuidString)"
@@ -139,14 +156,29 @@ final class SystemMuffle {
         ioProcID = procID
         let startStatus = AudioDeviceStart(newAggregateID, procID)
         guard startStatus == noErr else {
-            yapdiag("muffle: aggregate start failed (\(startStatus)); leaving playback alone")
+            muffleNote("aggregate start failed (\(startStatus)); leaving playback alone")
             teardown()
             return false
         }
+        // One stats line per second while engaged: callback rate plus the loudest
+        // input and output sample. Zero callbacks means the IO cycle never runs;
+        // zero input means the tap delivers silence; zero output means the write
+        // path loses the sound.
+        let stats = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isEngaged else { return }
+                let drained = self.processor.drainStats()
+                muffleNote("io callbacks=\(drained.callbacks)/s inPeak=\(String(format: "%.3f", drained.inputPeak)) outPeak=\(String(format: "%.3f", drained.outputPeak)) depth=\(String(format: "%.2f", self.processor.depth))")
+            }
+        }
+        RunLoop.main.add(stats, forMode: .common)
+        statsTimer = stats
         return true
     }
 
     private func teardown() {
+        statsTimer?.invalidate()
+        statsTimer = nil
         rampTimer?.invalidate()
         rampTimer = nil
         if aggregateID != 0, let ioProcID {
@@ -221,6 +253,7 @@ extension SystemMuffle {
         var nominalRate: Double
         var physicalRate: Double
         var channels: Int
+        var isRunning: Bool
     }
 
     static func defaultOutput() -> OutputInfo? {
@@ -239,18 +272,30 @@ extension SystemMuffle {
             name: string(id, kAudioObjectPropertyName) ?? "Output",
             isBluetooth: transport == kAudioDeviceTransportTypeBluetooth
                 || transport == kAudioDeviceTransportTypeBluetoothLE,
-            nominalRate: nominal, physicalRate: physical, channels: channels)
+            nominalRate: nominal, physicalRate: physical, channels: channels,
+            isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
     }
 
-    /// True when the ears report a music rate and no headset mic device runs at a voice rate.
+    /// The pure recovery decision, split out for tests. An idle output parks at the
+    /// last voice rate after the song ends, so a parked rate alone must not hold the
+    /// muffle: with nothing playing and no voice mic running, lift at once.
+    nonisolated static func isRecovered(rate: Double, channels: Int, outputRunning: Bool, micVoiceActive: Bool) -> Bool {
+        if micVoiceActive { return false }
+        if !outputRunning { return true }
+        return rate >= 40000 && channels >= 2
+    }
+
+    /// True when the headset is back on its music link, or nothing is playing and
+    /// no headset mic device runs at a voice rate.
     static func routeRecovered() -> Bool {
         guard let output = defaultOutput() else { return true }
         let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
-        guard rate >= 40000, output.channels >= 2 else { return false }
+        var micVoiceActive = false
         if let mic = voiceMic(named: output.name), mic.active, mic.rate > 0, mic.rate < 40000 {
-            return false
+            micVoiceActive = true
         }
-        return true
+        return isRecovered(rate: rate, channels: output.channels,
+                           outputRunning: output.isRunning, micVoiceActive: micVoiceActive)
     }
 
     private static func voiceMic(named outputName: String) -> (active: Bool, rate: Double)? {
@@ -413,6 +458,20 @@ final class MuffleProcessor: @unchecked Sendable {
     private var highState: [(x1: Float, x2: Float, y1: Float, y2: Float)] = []
     private var delays: [[Float]] = []
     private var delayWrite: [Int] = []
+    private var statCallbacks = 0
+    private var statInputPeak: Float = 0
+    private var statOutputPeak: Float = 0
+
+    /// Read and clear the per-second IO counters. Call from any thread.
+    func drainStats() -> (callbacks: Int, inputPeak: Float, outputPeak: Float) {
+        lock.lock()
+        defer { lock.unlock() }
+        let drained = (statCallbacks, statInputPeak, statOutputPeak)
+        statCallbacks = 0
+        statInputPeak = 0
+        statOutputPeak = 0
+        return drained
+    }
 
     var depth: Float {
         get { lock.lock(); defer { lock.unlock() }; return _depth }
@@ -479,11 +538,13 @@ final class MuffleProcessor: @unchecked Sendable {
         let wet = (SystemMuffle.room / 100) * amount * 0.6
         let delayFrames = min(max(Int(0.045 * rate), 1), 16383)
         let muffled = amount > 0.02
+        statCallbacks += 1
         for frame in 0..<frames {
             for channel in 0..<outChannels {
                 let source = min(channel, inChannels - 1)
                 var value = readSample(inputs, frame: frame, channel: source,
                                        interleaved: inInterleaved)
+                if abs(value) > statInputPeak { statInputPeak = abs(value) }
                 if muffled {
                     value = Self.run(low, state: &lowState[channel], value)
                     value = Self.run(high, state: &highState[channel], value)
@@ -493,8 +554,10 @@ final class MuffleProcessor: @unchecked Sendable {
                     delayWrite[channel] = (delayWrite[channel] + 1) % ring.count
                     value = value * (1 - wet) + read * wet
                 }
+                let outValue = value * gain
+                if abs(outValue) > statOutputPeak { statOutputPeak = abs(outValue) }
                 writeSample(outputs, frame: frame, channel: channel,
-                            interleaved: outInterleaved, value: value * gain)
+                            interleaved: outInterleaved, value: outValue)
             }
         }
     }

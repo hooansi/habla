@@ -503,6 +503,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.toggle"), object: nil, queue: .main) { [weak self] _ in
             self?.state.controller.toggle()
         }
+        dnc.addObserver(forName: .init("yap.debug.pauseoff"), object: nil, queue: .main) { [weak self] _ in
+            self?.state.settings.pauseMediaDuringDictation = false
+            muffleNote("debug hook: pause off for muffle test")
+        }
+        dnc.addObserver(forName: .init("yap.debug.muffletest"), object: nil, queue: .main) { note in
+            if (note.object as? String) == "off" {
+                SystemMuffle.shared.release()
+            } else {
+                _ = SystemMuffle.shared.engageIfNeeded()
+            }
+        }
         dnc.addObserver(forName: .init("yap.debug.simulateStall"), object: nil, queue: .main) { [weak self] _ in
             self?.state.controller.debugSimulateStall()
         }
