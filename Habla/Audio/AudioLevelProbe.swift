@@ -309,34 +309,32 @@ final class AudioLevelProbe {
 private final class MixMeter: @unchecked Sendable {
     private let lock = NSLock()
     private var rate: Double = 48000
-    private var channels = 2
     private var binList: [(t: Double, rms: Float, peak: Float)] = []
     private var sumSq: Double = 0
     private var peak: Float = 0
     private var samples = 0
     private var frames = 0
 
-    func configure(rate: Double, channels: Int) {
-        lock.lock()
-        if rate > 0 { self.rate = rate }
-        self.channels = max(channels, 1)
-        lock.unlock()
-    }
-
-    func bins() -> [(t: Double, rms: Float, peak: Float)] {
+    private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return binList
+        return body()
     }
 
+    func configure(rate: Double, channels: Int) {
+        locked { if rate > 0 { self.rate = rate } }
+    }
+
+    func bins() -> [(t: Double, rms: Float, peak: Float)] { locked { binList } }
+
     func reset() {
-        lock.lock()
-        binList = []
-        sumSq = 0
-        peak = 0
-        samples = 0
-        frames = 0
-        lock.unlock()
+        locked {
+            binList = []
+            sumSq = 0
+            peak = 0
+            samples = 0
+            frames = 0
+        }
     }
 
     func process(input: UnsafePointer<AudioBufferList>) {
@@ -348,12 +346,16 @@ private final class MixMeter: @unchecked Sendable {
         guard channelCount > 0 else { return }
         let frameCount = (Int(first.mDataByteSize) / MemoryLayout<Float>.size) / (interleaved ? channelCount : 1)
         guard frameCount > 0 else { return }
+        let stride = interleaved ? channelCount : 1
+        let ptrs: [UnsafeMutablePointer<Float>?] = (0..<channelCount).map {
+            inputs[interleaved ? 0 : $0].mData?.assumingMemoryBound(to: Float.self)
+        }
         lock.lock()
         defer { lock.unlock() }
         let framesPerBin = max(Int(rate * 0.05), 1)
         for frame in 0..<frameCount {
             for channel in 0..<channelCount {
-                let value = readSample(inputs, frame: frame, channel: channel, interleaved: interleaved)
+                let value = ptrs[channel].map { $0[frame * stride + (interleaved ? channel : 0)] } ?? 0
                 sumSq += Double(value * value)
                 if abs(value) > peak { peak = abs(value) }
                 samples += 1
@@ -369,22 +371,6 @@ private final class MixMeter: @unchecked Sendable {
                 if binList.count > 7200 { binList.removeFirst(600) }
             }
         }
-    }
-
-    private func readSample(_ inputs: UnsafeMutableAudioBufferListPointer, frame: Int,
-                            channel: Int, interleaved: Bool) -> Float {
-        if interleaved {
-            let buffer = inputs[0]
-            guard let data = buffer.mData else { return 0 }
-            let offset = frame * Int(buffer.mNumberChannels) + channel
-            guard offset * MemoryLayout<Float>.size < Int(buffer.mDataByteSize) else { return 0 }
-            return data.assumingMemoryBound(to: Float.self)[offset]
-        }
-        guard channel < inputs.count else { return 0 }
-        let buffer = inputs[channel]
-        guard let data = buffer.mData else { return 0 }
-        guard frame * MemoryLayout<Float>.size < Int(buffer.mDataByteSize) else { return 0 }
-        return data.assumingMemoryBound(to: Float.self)[frame]
     }
 }
 

@@ -26,9 +26,10 @@ func muffleHostSeconds() -> Double {
 /// Opening a headset mic drops the headset from its music link to its voice link, and
 /// playback turns thin and harsh. This covers the drop: it taps the system mix, mutes
 /// the direct path, and plays a low, roomy copy to the headset, so the voice link has
-/// little left to damage. Because a cold tap chain delivers ~0.3 s of silence while the
-/// HAL primes it, the chain is kept warm between dictations; engaging only moves the
-/// filter depth. The lifecycle is one state machine (Phase) driven by one tick.
+/// little left to damage. A cold tap chain delivers ~0.3 s of silence while the HAL
+/// primes it, so the chain stays warm between dictations and engaging only moves the
+/// filter depth. One standing tick drives everything; there are no listeners, because
+/// the 0.5 s route backstop this replaces already polled at that rate.
 ///
 /// The tap needs macOS 14.2 and the system audio recording permission. Every failure
 /// fails open: no muffle, no silence, no retry inside a session.
@@ -39,8 +40,6 @@ final class SystemMuffle {
     /// The sound the playground settled on: a 1000 Hz ceiling with a short room echo.
     static let cutoffHz: Float = 1000
     static let room: Float = 35
-    static let easeInSeconds: Float = 0.6
-    static let easeOutSeconds: Float = 0.6
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
 
@@ -68,7 +67,7 @@ final class SystemMuffle {
         var route: RouteKey
     }
 
-    /// Typed identity of an output route (replaces string signatures).
+    /// Typed identity of an output route.
     struct RouteKey: Equatable {
         var uid: String
         var rate: Int
@@ -89,26 +88,24 @@ final class SystemMuffle {
     private var chain: Chain?
     private var health = Health()
     private let processor = MuffleProcessor()
-    private var tickTimer: Timer?
     private var tickCount = 0
-    private var outputListener: AudioObjectPropertyListenerBlock?
-    private var deviceListener: AudioObjectPropertyListenerBlock?
-    private var listenedDevice: AudioDeviceID = 0
 
     /// True while a session is muffling or easing out (probe reads this).
     var isEngaged: Bool { phase == .engaged || phase == .releasing }
+    private var isWarm: Bool { if case .warm = phase { return true }; return false }
 
     /// Keep a chain warm whenever a Bluetooth output is present. Set from the muffle
-    /// setting; turning it on installs the standing output observer and prewarms now.
+    /// setting. The standing tick picks up headphones that connect mid-session.
     var warmWanted = false {
-        didSet {
-            guard warmWanted else { return }
-            installOutputListener()
-            prewarmIfNeeded()
-        }
+        didSet { if warmWanted { prewarmIfNeeded() } }
     }
 
-    private init() {}
+    private init() {
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
 
     // MARK: Session control
 
@@ -129,23 +126,11 @@ final class SystemMuffle {
         case .off, .warm:
             break
         }
-        guard #available(macOS 14.2, *) else {
-            muffleNote("needs macOS 14.2; leaving playback alone")
-            return false
-        }
         guard let output = Self.defaultOutput(), output.isBluetooth else {
             muffleNote("output is not Bluetooth; leaving playback alone")
             return false
         }
-        if let chain, chain.route.uid != output.uid {
-            destroy(chain)
-            self.chain = nil
-            phase = .off
-        }
-        if chain == nil {
-            guard let built = buildChain(output: output) else { return false }
-            chain = built
-        }
+        guard ensureChain(output: output) else { return false }
         phase = .engaged
         health.rebuilds = 0
         #if DEBUG
@@ -174,58 +159,51 @@ final class SystemMuffle {
         teardown()
     }
 
-    /// Keep the chain warm: prewarm when a Bluetooth output is present. Called at
-    /// launch, whenever the default output changes, and after releases.
+    /// Prewarm when a Bluetooth output is present and no chain exists. The tick calls
+    /// this whenever warmWanted and the chain is down, so connects are covered.
     func prewarmIfNeeded() {
-        guard warmWanted, phase == .off || isWarm else { return }
-        guard #available(macOS 14.2, *) else { return }
-        guard let output = Self.defaultOutput(), output.isBluetooth else { return }
-        if let chain {
-            if chain.route.uid == output.uid {
-                phase = .warm(until: nil)
-                return
-            }
-            destroy(chain)
-            self.chain = nil
-        }
-        guard let built = buildChain(output: output) else { return }
-        chain = built
+        guard warmWanted, phase == .off,
+              let output = Self.defaultOutput(), output.isBluetooth,
+              ensureChain(output: output) else { return }
         processor.depth = 0
         phase = .warm(until: nil)
         muffleNote("chain prewarmed on \(output.name)")
     }
 
-    private var isWarm: Bool {
-        if case .warm = phase { return true }
-        return false
+    /// Make sure a chain exists for this output, rebuilding on an output change.
+    private func ensureChain(output: OutputInfo) -> Bool {
+        if let chain {
+            if chain.route.uid == output.uid { return true }
+            destroy(chain)
+            self.chain = nil
+            phase = .off
+        }
+        guard #available(macOS 14.2, *) else {
+            muffleNote("needs macOS 14.2; leaving playback alone")
+            return false
+        }
+        guard let built = buildChain(output: output) else { return false }
+        chain = built
+        return true
     }
 
     // MARK: Tick
 
-    /// One 0.25 s heartbeat for everything time-based while a chain exists: route
-    /// watch, release progress, warm expiry, and the per-second IO stats line.
-    private func startTick() {
-        guard tickTimer == nil else { return }
-        tickCount = 0
-        health.lastTotal = processor.totalCallbacks
-        health.lastAt = Date()
-        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.tick() }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        tickTimer = timer
-    }
-
+    /// The one heartbeat: prewarm checks, route watch, release progress, warm
+    /// expiry, and the per-second IO stats line while engaged.
     private func tick() {
-        guard let chain else { return }
+        guard let chain else {
+            if warmWanted, phase == .off { prewarmIfNeeded() }
+            return
+        }
         tickCount += 1
-        retargetDeviceListener()
         updateHealth()
-        if tickCount % 4 == 0, isEngaged { logStats() }
-
+        if tickCount % 4 == 0, isEngaged {
+            let d = processor.drainStats()
+            muffleNote("io callbacks=\(d.callbacks)/s inPeak=\(String(format: "%.3f", d.inputPeak)) outPeak=\(String(format: "%.3f", d.outputPeak)) depth=\(String(format: "%.2f", processor.depth))")
+        }
         guard let output = Self.defaultOutput() else {
-            if isWarm { teardown() }
-            if phase == .releasing { finishRelease() }
+            if isWarm { teardown() } else if phase == .releasing { finishRelease() }
             return
         }
         guard output.isBluetooth else {
@@ -246,9 +224,8 @@ final class SystemMuffle {
             health.lastTotal = total
             health.lastAt = Date()
         }
-        // The rebuild budget counts consecutive dead chains: a chain healthy for a
-        // few seconds earns it back, so route churn swaps and recovers instead of
-        // exhausting the cap mid-dictation.
+        // The budget counts consecutive dead chains: a chain healthy for a few
+        // seconds earns it back, so route churn swaps instead of failing open.
         if health.rebuilds > 0, total > health.callbacksAtSwap,
            Date().timeIntervalSince(health.swapAt) > 3,
            Date().timeIntervalSince(health.lastAt) < 0.5 {
@@ -256,13 +233,8 @@ final class SystemMuffle {
         }
     }
 
-    private func logStats() {
-        let drained = processor.drainStats()
-        muffleNote("io callbacks=\(drained.callbacks)/s inPeak=\(String(format: "%.3f", drained.inputPeak)) outPeak=\(String(format: "%.3f", drained.outputPeak)) depth=\(String(format: "%.2f", processor.depth))")
-    }
-
     /// Swap the chain when the route flips or the IO cycle dies. The flip kills the
-    /// aggregate built on the old format; a silent cycle for over a second means the
+    /// aggregate built on the old format; a silent cycle over a second means the
     /// same. The new chain is built before the old one is destroyed.
     private func tickRoute(output: OutputInfo, chain: Chain) {
         let now = Self.routeKey(output)
@@ -339,9 +311,20 @@ final class SystemMuffle {
     /// partial chain is destroyed and nil returned: playback stays untouched.
     @available(macOS 14.2, *)
     private func buildChain(output: OutputInfo) -> Chain? {
-        let ownProcess = Self.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
-        muffleNote("exclude own process: \(ownProcess != nil ? "yes" : "NOT FOUND")")
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: ownProcess.map { [$0] } ?? [])
+        func fail(_ why: String, tap: AudioObjectID = 0, agg: AudioObjectID = 0,
+                  proc: AudioDeviceIOProcID? = nil) -> Chain? {
+            muffleNote("\(why); leaving playback alone")
+            if agg != 0, let proc {
+                AudioDeviceStop(agg, proc)
+                AudioDeviceDestroyIOProcID(agg, proc)
+            }
+            if agg != 0 { AudioHardwareDestroyAggregateDevice(agg) }
+            if tap != 0 { AudioHardwareDestroyProcessTap(tap) }
+            return nil
+        }
+        let own = Self.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
+        muffleNote("exclude own process: \(own != nil ? "yes" : "NOT FOUND")")
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: own.map { [$0] } ?? [])
         description.name = "Habla Muffle"
         // Fail open: direct sound is silenced only while our IO cycle actually
         // reads the tap. A stalled replay returns plain audio, never dead silence.
@@ -350,9 +333,7 @@ final class SystemMuffle {
         var tapID: AudioObjectID = 0
         guard AudioHardwareCreateProcessTap(description, &tapID) == noErr, tapID != 0,
               let tapUID = Self.tapUID(tapID) else {
-            muffleNote("tap creation failed; leaving playback alone")
-            if tapID != 0 { AudioHardwareDestroyProcessTap(tapID) }
-            return nil
+            return fail("tap creation failed", tap: tapID)
         }
         // The filter runs at the device rate (44.1/48 kHz music, 16 kHz voice),
         // not the tap's, or every cutoff lands at the wrong frequency.
@@ -372,10 +353,9 @@ final class SystemMuffle {
             kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUID]],
         ]
         var aggregateID: AudioObjectID = 0
-        guard AudioHardwareCreateAggregateDevice(spec as CFDictionary, &aggregateID) == noErr, aggregateID != 0 else {
-            muffleNote("aggregate creation failed; leaving playback alone")
-            AudioHardwareDestroyProcessTap(tapID)
-            return nil
+        guard AudioHardwareCreateAggregateDevice(spec as CFDictionary, &aggregateID) == noErr,
+              aggregateID != 0 else {
+            return fail("aggregate creation failed", tap: tapID)
         }
         let processor = self.processor
         var ioProc: AudioDeviceIOProcID?
@@ -384,22 +364,13 @@ final class SystemMuffle {
             processor.process(input: inInputData, output: outOutputData)
         }
         guard procStatus == noErr, let ioProc else {
-            muffleNote("IO proc creation failed (\(procStatus)); leaving playback alone")
-            AudioHardwareDestroyAggregateDevice(aggregateID)
-            AudioHardwareDestroyProcessTap(tapID)
-            return nil
+            return fail("IO proc creation failed", tap: tapID, agg: aggregateID)
         }
         guard AudioDeviceStart(aggregateID, ioProc) == noErr else {
-            muffleNote("aggregate start failed; leaving playback alone")
-            AudioDeviceDestroyIOProcID(aggregateID, ioProc)
-            AudioHardwareDestroyAggregateDevice(aggregateID)
-            AudioHardwareDestroyProcessTap(tapID)
-            return nil
+            return fail("aggregate start failed", tap: tapID, agg: aggregateID, proc: ioProc)
         }
-        startTick()
-        if let id = Self.systemDevice(kAudioHardwarePropertyDefaultOutputDevice) {
-            retargetDeviceListener(to: id)
-        }
+        health.lastTotal = processor.totalCallbacks
+        health.lastAt = Date()
         return Chain(tap: tapID, aggregate: aggregateID, ioProc: ioProc, route: Self.routeKey(output))
     }
 
@@ -411,75 +382,11 @@ final class SystemMuffle {
     }
 
     private func teardown() {
-        tickTimer?.invalidate()
-        tickTimer = nil
-        removeDeviceListeners()
         if let chain { destroy(chain) }
         chain = nil
         phase = .off
         releaseState = nil
         processor.reset()
-    }
-
-    // MARK: Listeners
-
-    /// Standing observer on the default output (installed once, with warmWanted):
-    /// headphones connecting mid-session prewarm the chain.
-    private func installOutputListener() {
-        guard outputListener == nil else { return }
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            Task { @MainActor [weak self] in
-                self?.prewarmIfNeeded()
-                self?.tick()
-            }
-        }
-        outputListener = block
-        var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice)
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, .main, block)
-    }
-
-    /// Device listeners follow the default output while a chain exists: they
-    /// hear the profile flip the moment it happens.
-    private func retargetDeviceListener() {
-        guard chain != nil,
-              let id = Self.systemDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return }
-        retargetDeviceListener(to: id)
-    }
-
-    /// The two device properties whose change means the route flipped.
-    private static let watchedDeviceAddresses: [AudioObjectPropertyAddress] = [
-        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
-                                   mScope: kAudioObjectPropertyScopeGlobal,
-                                   mElement: kAudioObjectPropertyElementMain),
-        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
-                                   mScope: kAudioObjectPropertyScopeOutput,
-                                   mElement: kAudioObjectPropertyElementMain),
-    ]
-
-    private func retargetDeviceListener(to id: AudioDeviceID) {
-        guard id != listenedDevice else { return }
-        removeDeviceListeners()
-        listenedDevice = id
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.tick() }
-        }
-        deviceListener = block
-        for var address in Self.watchedDeviceAddresses {
-            AudioObjectAddPropertyListenerBlock(id, &address, .main, block)
-        }
-    }
-
-    private func removeDeviceListeners() {
-        guard let block = deviceListener, listenedDevice != 0 else {
-            deviceListener = nil
-            listenedDevice = 0
-            return
-        }
-        for var address in Self.watchedDeviceAddresses {
-            AudioObjectRemovePropertyListenerBlock(listenedDevice, &address, .main, block)
-        }
-        deviceListener = nil
-        listenedDevice = 0
     }
 
     // MARK: Level probe access (Debug only, like the probe itself)
@@ -521,31 +428,29 @@ extension SystemMuffle {
         guard let id = systemDevice(kAudioHardwarePropertyDefaultOutputDevice),
               let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
         let transport = uint32(id, kAudioDevicePropertyTransportType) ?? 0
-        let nominal = float64(id, kAudioDevicePropertyNominalSampleRate) ?? 0
         var physical: Double = 0
-        var channels = channelCount(id, scope: kAudioObjectPropertyScopeOutput)
+        var channels = channelCount(id)
         if let stream = primaryOutputStream(id) {
             physical = stream.rate
             if stream.channels > 0 { channels = stream.channels }
         }
         return OutputInfo(
-            uid: uid,
-            name: string(id, kAudioObjectPropertyName) ?? "Output",
+            uid: uid, name: string(id, kAudioObjectPropertyName) ?? "Output",
             isBluetooth: transport == kAudioDeviceTransportTypeBluetooth
                 || transport == kAudioDeviceTransportTypeBluetoothLE,
-            nominalRate: nominal, physicalRate: physical, channels: channels,
+            nominalRate: float64(id, kAudioDevicePropertyNominalSampleRate) ?? 0,
+            physicalRate: physical, channels: channels,
             isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
     }
 
     /// Any process as a HAL process object, for per-process taps and exclusion lists.
     static func processObject(forPID pid: pid_t) -> AudioObjectID? {
         var addr = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
-        var input = pid
-        var object: AudioObjectID = 0
+        var input = pid, object: AudioObjectID = 0
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr,
-                                                UInt32(MemoryLayout<pid_t>.size), &input, &size, &object)
-        guard status == noErr, object != 0 else { return nil }
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr,
+                                         UInt32(MemoryLayout<pid_t>.size), &input,
+                                         &size, &object) == noErr, object != 0 else { return nil }
         return object
     }
 
@@ -554,22 +459,12 @@ extension SystemMuffle {
         guard let id = systemDevice(kAudioHardwarePropertyDefaultOutputDevice) else { return nil }
         var addr = address(kAudioDevicePropertyVolumeScalar, scope: kAudioObjectPropertyScopeOutput)
         guard AudioObjectHasProperty(id, &addr) else { return nil }
-        var value: Float32 = 0
-        var size = UInt32(MemoryLayout<Float32>.size)
-        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
-        return value
+        return valueAt(id, &addr, Float32(0))
     }
 
     @available(macOS 14.2, *)
     static func tapUID(_ tapID: AudioObjectID) -> String? {
-        var addr = address(kAudioTapPropertyUID)
-        var value: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        let status = withUnsafeMutablePointer(to: &value) {
-            AudioObjectGetPropertyData(tapID, &addr, 0, nil, &size, $0)
-        }
-        guard status == noErr, let value else { return nil }
-        return value.takeRetainedValue() as String
+        string(tapID, kAudioTapPropertyUID)
     }
 
     @available(macOS 14.2, *)
@@ -585,9 +480,49 @@ extension SystemMuffle {
         var addr = address(selector)
         var id: AudioDeviceID = 0
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id) == noErr,
-              id != 0 else { return nil }
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil,
+                                         &size, &id) == noErr, id != 0 else { return nil }
         return id
+    }
+
+    static func address(_ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    /// One typed property read: get a value of the requested type, or nil.
+    private static func value<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                                 _ initial: T) -> T? {
+        var addr = address(selector)
+        return valueAt(id, &addr, initial)
+    }
+
+    private static func valueAt<T>(_ id: AudioObjectID, _ addr: inout AudioObjectPropertyAddress,
+                                   _ initial: T) -> T? {
+        guard AudioObjectHasProperty(id, &addr) else { return nil }
+        var result = initial
+        var size = UInt32(MemoryLayout<T>.size)
+        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &result) == noErr else { return nil }
+        return result
+    }
+
+    private static func uint32(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> UInt32? {
+        value(id, s, UInt32(0))
+    }
+
+    private static func float64(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> Double? {
+        value(id, s, Float64(0))
+    }
+
+    private static func string(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> String? {
+        var addr = address(s)
+        guard AudioObjectHasProperty(id, &addr) else { return nil }
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard withUnsafeMutablePointer(to: &value, {
+            AudioObjectGetPropertyData(id, &addr, 0, nil, &size, $0)
+        }) == noErr, let value else { return nil }
+        return value.takeRetainedValue() as String
     }
 
     private static func primaryOutputStream(_ id: AudioDeviceID) -> (rate: Double, channels: Int)? {
@@ -597,14 +532,11 @@ extension SystemMuffle {
         var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.size)
         guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &streams) == noErr else { return nil }
         var best: (rate: Double, channels: Int)?
-        for stream in streams {
-            guard uint32(stream, kAudioStreamPropertyDirection) == 0 else { continue }
+        for stream in streams where uint32(stream, kAudioStreamPropertyDirection) == 0 {
             guard let format = streamFormat(stream, kAudioStreamPropertyPhysicalFormat)
                     ?? streamFormat(stream, kAudioStreamPropertyVirtualFormat) else { continue }
             let candidate = (rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
-            if let current = best {
-                if candidate.channels > current.channels || candidate.rate > current.rate { best = candidate }
-            } else {
+            if best.map({ candidate.channels > $0.channels || candidate.rate > $0.rate }) ?? true {
                 best = candidate
             }
         }
@@ -620,250 +552,153 @@ extension SystemMuffle {
         return value
     }
 
-    private static func channelCount(_ id: AudioDeviceID, scope: AudioObjectPropertyScope) -> Int {
-        var addr = address(kAudioDevicePropertyStreamConfiguration, scope: scope)
+    private static func channelCount(_ id: AudioDeviceID) -> Int {
+        var addr = address(kAudioDevicePropertyStreamConfiguration, scope: kAudioObjectPropertyScopeOutput)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr, size > 0 else { return 0 }
         let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
         defer { raw.deallocate() }
         guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, raw) == noErr else { return 0 }
-        let buffers = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
-        return buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
-    }
-
-    static func address(_ selector: AudioObjectPropertySelector,
-                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
-    }
-
-    private static func uint32(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
-        var addr = address(selector)
-        guard AudioObjectHasProperty(id, &addr) else { return nil }
-        var value: UInt32 = 0
-        var size = UInt32(MemoryLayout<UInt32>.size)
-        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
-        return value
-    }
-
-    private static func float64(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Double? {
-        var addr = address(selector)
-        guard AudioObjectHasProperty(id, &addr) else { return nil }
-        var value: Float64 = 0
-        var size = UInt32(MemoryLayout<Float64>.size)
-        guard AudioObjectGetPropertyData(id, &addr, 0, nil, &size, &value) == noErr else { return nil }
-        return value
-    }
-
-    private static func string(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
-        var addr = address(selector)
-        guard AudioObjectHasProperty(id, &addr) else { return nil }
-        var value: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        let status = withUnsafeMutablePointer(to: &value) {
-            AudioObjectGetPropertyData(id, &addr, 0, nil, &size, $0)
-        }
-        guard status == noErr, let value else { return nil }
-        return value.takeRetainedValue() as String
+        return UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+            .reduce(0) { $0 + Int($1.mNumberChannels) }
     }
 }
+
 // MARK: - Filter
 
-/// The muffle sound on the IO thread: a low-pass that sinks with depth, a high-pass that
-/// lifts the floor, a short feedback delay for the room, and a small level drop. State is
-/// per channel. All entry points are safe to call from the HAL IO thread.
+/// The muffle sound on the IO thread: a low-pass that sinks with depth, a high-pass
+/// that lifts the floor, a short feedback delay for the room, and a small level drop.
+/// All entry points are safe to call from the HAL IO thread.
 final class MuffleProcessor: @unchecked Sendable {
     private let lock = NSLock()
     private var _depth: Float = 0
-    private var targetDepth: Float = 0
+    private var target: Float = 0
     private var rate: Double = 48000
-    private var lowState: [(x1: Float, x2: Float, y1: Float, y2: Float)] = []
-    private var highState: [(x1: Float, x2: Float, y1: Float, y2: Float)] = []
-    private var delays: [[Float]] = []
-    private var delayWrite: [Int] = []
+    private var chans: [Chan] = []
     private var statCallbacks = 0
-    private var statInputPeak: Float = 0
-    private var statOutputPeak: Float = 0
+    private var statIn: Float = 0
+    private var statOut: Float = 0
     private var callbackTotal = 0
 
-    /// Monotonic IO callback count, for stall detection. Call from any thread.
-    var totalCallbacks: Int {
+    private func locked<T>(_ body: () -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        return callbackTotal
+        return body()
     }
 
-    #if DEBUG
-    /// One 50 ms slice of input/output level, recorded for the level probe.
-    struct LevelBin {
-        var t: Double
-        var inRMS: Float
-        var outRMS: Float
-        var inPeak: Float
-        var outPeak: Float
-        var depth: Float
-    }
-
-    private var levelBinList: [LevelBin] = []
-    private var binInSq: Double = 0
-    private var binOutSq: Double = 0
-    private var binInPeak: Float = 0
-    private var binOutPeak: Float = 0
-    private var binSamples = 0
-    private var binFrames = 0
-
-    /// Read the recorded level bins. Call from any thread.
-    func levelBins() -> [LevelBin] {
-        lock.lock()
-        defer { lock.unlock() }
-        return levelBinList
-    }
-
-    /// Drop all recorded level bins. Call from any thread.
-    func clearLevelBins() {
-        lock.lock()
-        levelBinList = []
-        binInSq = 0
-        binOutSq = 0
-        binInPeak = 0
-        binOutPeak = 0
-        binSamples = 0
-        binFrames = 0
-        lock.unlock()
-    }
-    #endif
-
-    /// Read and clear the per-second IO counters. Call from any thread.
-    func drainStats() -> (callbacks: Int, inputPeak: Float, outputPeak: Float) {
-        lock.lock()
-        defer { lock.unlock() }
-        let drained = (statCallbacks, statInputPeak, statOutputPeak)
-        statCallbacks = 0
-        statInputPeak = 0
-        statOutputPeak = 0
-        return drained
-    }
+    /// Monotonic IO callback count, for stall detection.
+    var totalCallbacks: Int { locked { callbackTotal } }
 
     /// The live, smoothed depth the filter is actually at right now.
     var depth: Float {
-        get { lock.lock(); defer { lock.unlock() }; return _depth }
-        set {
-            // Immediate set: actual and target together (chain swaps restore this).
-            lock.lock()
-            _depth = min(max(newValue, 0), 1)
-            targetDepth = _depth
-            lock.unlock()
-        }
+        get { locked { _depth } }
+        set { locked { _depth = min(max(newValue, 0), 1); target = _depth } }
     }
 
-    /// Where the depth is heading. process() slews _depth toward this inside the
-    /// IO callback; setting it starts a smooth move with no stepped ticks.
+    /// Where the depth is heading. process() slews toward it inside the IO callback,
+    /// so the move is zipper-free with no stepped ticks.
     var depthTarget: Float {
-        get { lock.lock(); defer { lock.unlock() }; return targetDepth }
-        set { lock.lock(); targetDepth = min(max(newValue, 0), 1); lock.unlock() }
+        get { locked { target } }
+        set { locked { target = min(max(newValue, 0), 1) } }
+    }
+
+    /// Read and clear the per-second IO counters.
+    func drainStats() -> (callbacks: Int, inputPeak: Float, outputPeak: Float) {
+        locked {
+            let drained = (statCallbacks, statIn, statOut)
+            statCallbacks = 0
+            statIn = 0
+            statOut = 0
+            return drained
+        }
     }
 
     func configure(rate: Double, channels: Int) {
-        lock.lock()
-        if rate > 0 { self.rate = rate }
-        ensureChannels(max(channels, 1))
-        lock.unlock()
-    }
-
-    func reset() {
-        lock.lock()
-        _depth = 0
-        targetDepth = 0
-        lowState = lowState.map { _ in (0, 0, 0, 0) }
-        highState = highState.map { _ in (0, 0, 0, 0) }
-        delays = delays.map { [Float](repeating: 0, count: $0.count) }
-        delayWrite = delayWrite.map { _ in 0 }
-        lock.unlock()
-    }
-
-    private func ensureChannels(_ count: Int) {
-        // Called with the lock held.
-        let size = 16384
-        while lowState.count < count {
-            lowState.append((0, 0, 0, 0))
-            highState.append((0, 0, 0, 0))
-            delays.append([Float](repeating: 0, count: size))
-            delayWrite.append(0)
+        locked {
+            if rate > 0 { self.rate = rate }
+            while chans.count < max(channels, 1) { chans.append(Chan()) }
         }
     }
 
-    /// Fill the output list with the filtered input. The tap stream is the first input
-    /// stream. Any output channel with no matching input stays silent.
+    func reset() {
+        locked {
+            _depth = 0
+            target = 0
+            chans = chans.map { _ in Chan() }
+        }
+    }
+
+    /// Fill the output with the filtered input. The tap stream is the first input.
     func process(input: UnsafePointer<AudioBufferList>, output: UnsafeMutablePointer<AudioBufferList>) {
         let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
         let outputs = UnsafeMutableAudioBufferListPointer(output)
         guard !inputs.isEmpty, !outputs.isEmpty else { return }
         lock.lock()
         defer { lock.unlock() }
-        let inFirst = inputs[0]
-        let outFirst = outputs[0]
-        // A buffer with more than one channel holds interleaved samples. A stream split
-        // into one buffer per channel holds one channel in each buffer.
-        let inInterleaved = inFirst.mNumberChannels > 1
-        let outInterleaved = outFirst.mNumberChannels > 1
-        let inChannels = inInterleaved ? Int(inFirst.mNumberChannels) : inputs.count
-        let outChannels = outInterleaved ? Int(outFirst.mNumberChannels) : outputs.count
-        guard inChannels > 0, outChannels > 0 else { return }
-        let frames = (Int(outFirst.mDataByteSize) / MemoryLayout<Float>.size) / (outInterleaved ? outChannels : 1)
+        let inFirst = inputs[0], outFirst = outputs[0]
+        // A buffer with more than one channel holds interleaved samples. A stream
+        // split into one buffer per channel holds one channel in each buffer.
+        let inInter = inFirst.mNumberChannels > 1, outInter = outFirst.mNumberChannels > 1
+        let inCh = inInter ? Int(inFirst.mNumberChannels) : inputs.count
+        let outCh = outInter ? Int(outFirst.mNumberChannels) : outputs.count
+        guard inCh > 0, outCh > 0 else { return }
+        let frames = (Int(outFirst.mDataByteSize) / MemoryLayout<Float>.size) / (outInter ? outCh : 1)
         guard frames > 0 else { return }
-        ensureChannels(outChannels)
+        while chans.count < outCh { chans.append(Chan()) }
         // Slew the depth toward its target with an exponential approach (150 ms
-        // time constant, ~95% there in 0.45 s). Doing this per block here, instead
-        // of 30 stepped timer updates a second, keeps the filter zipper-free —
-        // stepped cutoffs tick audibly on full-range audio.
+        // time constant, ~95% there in 0.45 s), per block here instead of 30
+        // stepped timer updates a second: stepped cutoffs tick audibly.
         let blockSeconds = Float(frames) / Float(max(rate, 1))
-        let slew = 1 - exp(-blockSeconds / 0.15)
-        _depth += (targetDepth - _depth) * slew
-        if abs(targetDepth - _depth) < 0.002 { _depth = targetDepth }
+        _depth += (target - _depth) * (1 - exp(-blockSeconds / 0.15))
+        if abs(target - _depth) < 0.002 { _depth = target }
         let amount = _depth
-        // Coefficients for this block: the low-pass sinks from open to the cutoff as
-        // depth grows, on a log scale so the sink sounds even.
-        let openHz: Float = 12000
-        let closedHz = SystemMuffle.cutoffHz
-        let hz = Float(exp(log(Double(openHz)) + (log(Double(closedHz)) - log(Double(openHz))) * Double(amount)))
-        let low = Self.biquad(kind: .lowPass, frequency: hz, rate: Float(rate))
-        let high = Self.biquad(kind: .highPass, frequency: 180, rate: Float(rate))
+        // The low-pass sinks from open to the cutoff as depth grows, on a log
+        // scale so the sink sounds even.
+        let hz = Float(exp(log(12000.0) + (log(Double(SystemMuffle.cutoffHz)) - log(12000.0)) * Double(amount)))
+        let low = Biquad(lowPass: true, hz: hz, rate: Float(rate))
+        let high = Biquad(lowPass: false, hz: 180, rate: Float(rate))
         let gain = Float(pow(10.0, Double(-3 * amount) / 20.0))
         let wet = (SystemMuffle.room / 100) * amount * 0.6
         let delayFrames = min(max(Int(0.045 * rate), 1), 16383)
         let muffled = amount > 0.02
+        let inStride = inInter ? inCh : 1, outStride = outInter ? outCh : 1
+        let inPtrs: [UnsafeMutablePointer<Float>?] = (0..<inCh).map {
+            inputs[inInter ? 0 : $0].mData?.assumingMemoryBound(to: Float.self)
+        }
+        let outPtrs: [UnsafeMutablePointer<Float>?] = (0..<outCh).map {
+            outputs[outInter ? 0 : $0].mData?.assumingMemoryBound(to: Float.self)
+        }
         #if DEBUG
         let framesPerBin = max(Int(rate * 0.05), 1)
         #endif
         statCallbacks += 1
         callbackTotal += 1
         for frame in 0..<frames {
-            for channel in 0..<outChannels {
-                let source = min(channel, inChannels - 1)
-                var value = readSample(inputs, frame: frame, channel: source,
-                                       interleaved: inInterleaved)
-                if abs(value) > statInputPeak { statInputPeak = abs(value) }
+            for ch in 0..<outCh {
+                let src = min(ch, inCh - 1)
+                var v = inPtrs[src].map { $0[frame * inStride + (inInter ? src : 0)] } ?? 0
+                if abs(v) > statIn { statIn = abs(v) }
                 #if DEBUG
-                binInSq += Double(value * value)
-                if abs(value) > binInPeak { binInPeak = abs(value) }
+                binInSq += Double(v * v)
+                if abs(v) > binInPeak { binInPeak = abs(v) }
                 #endif
                 if muffled {
-                    value = Self.run(low, state: &lowState[channel], value)
-                    value = Self.run(high, state: &highState[channel], value)
-                    let ring = delays[channel]
-                    let read = ring[(delayWrite[channel] - delayFrames + ring.count) % ring.count]
-                    delays[channel][delayWrite[channel]] = value + read * 0.18 * amount
-                    delayWrite[channel] = (delayWrite[channel] + 1) % ring.count
-                    value = value * (1 - wet) + read * wet
+                    v = chans[ch].low.run(low, v)
+                    v = chans[ch].high.run(high, v)
+                    let w = chans[ch].w, ringCount = chans[ch].ring.count
+                    let read = chans[ch].ring[(w - delayFrames + ringCount) % ringCount]
+                    chans[ch].ring[w] = v + read * 0.18 * amount
+                    chans[ch].w = (w + 1) % ringCount
+                    v = v * (1 - wet) + read * wet
                 }
-                let outValue = value * gain
-                if abs(outValue) > statOutputPeak { statOutputPeak = abs(outValue) }
+                let outValue = v * gain
+                if abs(outValue) > statOut { statOut = abs(outValue) }
                 #if DEBUG
                 binOutSq += Double(outValue * outValue)
                 if abs(outValue) > binOutPeak { binOutPeak = abs(outValue) }
                 binSamples += 1
                 #endif
-                writeSample(outputs, frame: frame, channel: channel,
-                            interleaved: outInterleaved, value: outValue)
+                outPtrs[ch]?[frame * outStride + (outInter ? ch : 0)] = outValue
             }
             #if DEBUG
             binFrames += 1
@@ -886,62 +721,74 @@ final class MuffleProcessor: @unchecked Sendable {
         }
     }
 
-    private func readSample(_ inputs: UnsafeMutableAudioBufferListPointer, frame: Int,
-                            channel: Int, interleaved: Bool) -> Float {
-        if interleaved {
-            let buffer = inputs[0]
-            guard let data = buffer.mData else { return 0 }
-            let offset = frame * Int(buffer.mNumberChannels) + channel
-            guard offset * MemoryLayout<Float>.size < Int(buffer.mDataByteSize) else { return 0 }
-            return data.assumingMemoryBound(to: Float.self)[offset]
-        }
-        guard channel < inputs.count else { return 0 }
-        let buffer = inputs[channel]
-        guard let data = buffer.mData else { return 0 }
-        guard frame * MemoryLayout<Float>.size < Int(buffer.mDataByteSize) else { return 0 }
-        return data.assumingMemoryBound(to: Float.self)[frame]
+    // MARK: Level bins (Debug only: they feed the level probe)
+
+    #if DEBUG
+    /// One 50 ms slice of input/output level, recorded for the level probe.
+    struct LevelBin {
+        var t: Double
+        var inRMS: Float
+        var outRMS: Float
+        var inPeak: Float
+        var outPeak: Float
+        var depth: Float
     }
 
-    private func writeSample(_ outputs: UnsafeMutableAudioBufferListPointer, frame: Int,
-                             channel: Int, interleaved: Bool, value: Float) {
-        if interleaved {
-            let buffer = outputs[0]
-            guard let data = buffer.mData else { return }
-            let offset = frame * Int(buffer.mNumberChannels) + channel
-            guard offset * MemoryLayout<Float>.size < Int(buffer.mDataByteSize) else { return }
-            data.assumingMemoryBound(to: Float.self)[offset] = value
-            return
+    private var levelBinList: [LevelBin] = []
+    private var binInSq: Double = 0
+    private var binOutSq: Double = 0
+    private var binInPeak: Float = 0
+    private var binOutPeak: Float = 0
+    private var binSamples = 0
+    private var binFrames = 0
+
+    func levelBins() -> [LevelBin] { locked { levelBinList } }
+
+    func clearLevelBins() {
+        locked {
+            levelBinList = []
+            binInSq = 0
+            binOutSq = 0
+            binInPeak = 0
+            binOutPeak = 0
+            binSamples = 0
+            binFrames = 0
         }
-        guard channel < outputs.count else { return }
-        let buffer = outputs[channel]
-        guard let data = buffer.mData else { return }
-        guard frame * MemoryLayout<Float>.size < Int(buffer.mDataByteSize) else { return }
-        data.assumingMemoryBound(to: Float.self)[frame] = value
     }
+    #endif
 
-    private enum BiquadKind { case lowPass, highPass }
-    private struct Biquad { var b0: Float, b1: Float, b2: Float, a1: Float, a2: Float }
+    // MARK: Filter state
 
-    private static func biquad(kind: BiquadKind, frequency: Float, rate: Float) -> Biquad {
-        let clamped = min(max(frequency, 20), rate * 0.45)
-        let w = 2 * Float.pi * clamped / rate
-        let alpha = sin(w) / (2 * 0.7071)
-        let cosW = cos(w)
-        switch kind {
-        case .lowPass:
-            let a0 = 1 + alpha
-            return Biquad(b0: (1 - cosW) / 2 / a0, b1: (1 - cosW) / a0, b2: (1 - cosW) / 2 / a0,
-                          a1: -2 * cosW / a0, a2: (1 - alpha) / a0)
-        case .highPass:
-            let a0 = 1 + alpha
-            return Biquad(b0: (1 + cosW) / 2 / a0, b1: -(1 + cosW) / a0, b2: (1 + cosW) / 2 / a0,
-                          a1: -2 * cosW / a0, a2: (1 - alpha) / a0)
+    private struct Filter {
+        var x1: Float = 0, x2: Float = 0, y1: Float = 0, y2: Float = 0
+
+        mutating func run(_ b: Biquad, _ x: Float) -> Float {
+            let y = b.b0 * x + b.b1 * x1 + b.b2 * x2 - b.a1 * y1 - b.a2 * y2
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            return y
         }
     }
 
-    private static func run(_ b: Biquad, state: inout (x1: Float, x2: Float, y1: Float, y2: Float), _ x: Float) -> Float {
-        let y = b.b0 * x + b.b1 * state.x1 + b.b2 * state.x2 - b.a1 * state.y1 - b.a2 * state.y2
-        state.x2 = state.x1; state.x1 = x; state.y2 = state.y1; state.y1 = y
-        return y
+    private struct Chan {
+        var low = Filter()
+        var high = Filter()
+        var ring = [Float](repeating: 0, count: 16384)
+        var w = 0
+    }
+
+    private struct Biquad {
+        let b0: Float, b1: Float, b2: Float, a1: Float, a2: Float
+
+        init(lowPass: Bool, hz: Float, rate: Float) {
+            let f = min(max(hz, 20), rate * 0.45)
+            let w = 2 * Float.pi * f / rate
+            let alpha = sin(w) / (2 * 0.7071), cosW = cos(w), a0 = 1 + alpha
+            let n = lowPass ? (1 - cosW) / 2 : (1 + cosW) / 2
+            b0 = n / a0
+            b1 = (lowPass ? 2 * n : -2 * n) / a0
+            b2 = n / a0
+            a1 = -2 * cosW / a0
+            a2 = (1 - alpha) / a0
+        }
     }
 }
