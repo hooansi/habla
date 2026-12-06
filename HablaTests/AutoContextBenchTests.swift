@@ -61,8 +61,8 @@ final class AutoContextBenchTests: XCTestCase {
         XCTAssertEqual(AutoContext.destinationBias(bundleID: "com.tinyspeck.slackmacgap"), .message)
         XCTAssertEqual(AutoContext.destinationBias(bundleID: "com.apple.dt.Xcode"), .code)
         XCTAssertEqual(AutoContext.destinationBias(bundleID: "com.apple.Terminal"), .code)
-        XCTAssertEqual(AutoContext.destinationBias(bundleID: "com.apple.Notes"), .note)
-        XCTAssertEqual(AutoContext.destinationBias(bundleID: "md.obsidian"), .note)
+        XCTAssertNil(AutoContext.destinationBias(bundleID: "com.apple.Notes"))
+        XCTAssertNil(AutoContext.destinationBias(bundleID: "md.obsidian"))
         XCTAssertNil(AutoContext.destinationBias(bundleID: "com.example.unknown"))
         XCTAssertNil(AutoContext.destinationBias(bundleID: nil))
     }
@@ -117,7 +117,7 @@ final class AutoContextBenchTests: XCTestCase {
         XCTAssertEqual(AutoContext.verdict(fromAI: "EMAIL"), .email)
         XCTAssertEqual(AutoContext.verdict(fromAI: " email.\n"), .email)
         XCTAssertEqual(AutoContext.verdict(fromAI: "MESSAGE"), .message)
-        XCTAssertEqual(AutoContext.verdict(fromAI: "Note"), .note)
+        XCTAssertEqual(AutoContext.verdict(fromAI: "Note"), .cleanup)
         XCTAssertEqual(AutoContext.verdict(fromAI: "CLEANUP"), .cleanup)
         XCTAssertEqual(AutoContext.verdict(fromAI: "total nonsense"), .cleanup)   // safe default
     }
