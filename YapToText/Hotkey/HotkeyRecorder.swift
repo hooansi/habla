@@ -183,6 +183,7 @@ final class RecorderNSView: NSView {
                 if event.keyCode == 63 {
                     if event.modifierFlags.contains(.function) {
                         self.fnHeldAlone = true   // pressed; commit on release if still alone
+                        self.label.stringValue = KeyCombo.modifierPrefix(KeyCombo.fn) + "\u{2026}"
                     } else if self.fnHeldAlone {
                         self.fnHeldAlone = false
                         let combo = KeyCombo(keyCode: 63, modifiers: KeyCombo.fn)
@@ -192,6 +193,11 @@ final class RecorderNSView: NSView {
                     }
                 } else {
                     self.fnHeldAlone = false   // some other modifier moved: not a bare Fn tap
+                    let mods = HotkeyRecorderField.carbonModifiers(from: event.modifierFlags, keyCode: UInt32(event.keyCode))
+                    let prefix = KeyCombo.modifierPrefix(mods)
+                    self.label.stringValue = prefix.isEmpty
+                        ? String(localized: "Type shortcut\u{2026}")
+                        : prefix + "\u{2026}"
                 }
                 return nil
             }

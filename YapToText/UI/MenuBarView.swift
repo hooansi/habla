@@ -119,7 +119,8 @@ struct MenuBarView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(state.settings.rightCommandTrigger != .off ? "Or tap Right \u{2318}"
+        .help(state.settings.rightCommandTrigger != .off
+              ? "Or press \(state.settings.primaryTriggerKey.label)"
               : "Or press \(state.settings.hotkey.displayString)")
     }
 

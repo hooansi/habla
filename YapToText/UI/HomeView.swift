@@ -98,7 +98,7 @@ struct HomeView: View {
     /// The note names whatever key ACTUALLY starts dictation right now, so it never lies after
     /// someone changes the trigger: Right Command when that trigger is on, else the custom hotkey.
     private var dictationKeyName: String {
-        if state.settings.rightCommandTrigger != .off { return String(localized: "Right \u{2318}") }
+        if state.settings.rightCommandTrigger != .off { return state.settings.primaryTriggerKey.label }
         return state.settings.hotkey.displayString
     }
 
@@ -243,10 +243,10 @@ struct HomeView: View {
                     settings.rightCommandTrigger = .off
                     AppDelegate.shared?.reloadRightCommandTrigger()
                 })
-                    .frame(width: 110, height: 24)
+                    .frame(width: 156, height: 24)
                     .onChange(of: settings.primaryTriggerKey) { AppDelegate.shared?.reloadRightCommandTrigger() }
             }
-            SubOptions { Caption("Tap the key to talk; tap again to process and insert your words.") }
+            SubOptions { Caption("Press the shortcut to talk. Press it again to process and insert your words.") }
             HStack(spacing: 8) {
                 Image(systemName: "pencil.line").font(.caption).iconTint(Color.accentColor).frame(width: 16)
                 Text("Quick Edit key")
@@ -260,7 +260,7 @@ struct HomeView: View {
                     settings.quickEditTrigger = .off
                     AppDelegate.shared?.reloadQuickEditKey()
                 })
-                    .frame(width: 110, height: 24)
+                    .frame(width: 156, height: 24)
                     .onChange(of: settings.quickEditTriggerKey) { AppDelegate.shared?.reloadQuickEditKey() }
             }
             SubOptions { Caption("Select some text, then press this key and say what you want to change.") }

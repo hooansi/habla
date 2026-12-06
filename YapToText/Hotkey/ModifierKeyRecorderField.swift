@@ -8,6 +8,85 @@ enum KeyRecorderRole {
     case quickEdit
 }
 
+/// Turns key events into one trigger. A bare modifier commits when it is released alone.
+/// A chord commits on the other key, with every modifier that is held. There is no cap
+/// on the modifier count. Escape cancels. Two ordinary keys are not a shortcut: the
+/// first one commits on its own.
+struct TriggerChordCapture {
+    private var lone: PrimaryTriggerKey?
+    private var mixed = false
+    private var sawKey = false
+
+    enum Effect: Equatable {
+        case none
+        case preview(String)
+        case flash(String)
+        case commit(PrimaryTriggerKey)
+        case cancel
+    }
+
+    mutating func reset() {
+        lone = nil
+        mixed = false
+        sawKey = false
+    }
+
+    /// `modifierDown` is the flag state of `keyCode` when that code is a known modifier.
+    mutating func handleFlags(keyCode: UInt16, modifierDown: Bool, carbonModifiers: UInt32) -> Effect {
+        if keyCode == 57 { return .commit(.capsLock) }
+        if let picked = PrimaryTriggerKey.allCases.first(where: { $0.keyCode == keyCode }), picked != .capsLock {
+            if modifierDown {
+                if lone == nil, !mixed {
+                    lone = picked
+                } else if lone != picked {
+                    mixed = true
+                    lone = nil
+                }
+                return .preview(Self.previewText(lone: lone, modifiers: carbonModifiers))
+            }
+            if !sawKey, !mixed, carbonModifiers == 0, lone == picked {
+                return .commit(picked)
+            }
+            if carbonModifiers == 0, !sawKey {
+                lone = nil
+                mixed = false
+                return .flash(Self.hint)
+            }
+            return .preview(Self.previewText(lone: lone, modifiers: carbonModifiers))
+        }
+        // Left Command, Left Shift, and the other keys this app cannot watch alone.
+        if carbonModifiers != 0 {
+            mixed = true
+            lone = nil
+            return .preview(Self.previewText(lone: nil, modifiers: carbonModifiers))
+        }
+        if !sawKey {
+            lone = nil
+            mixed = false
+            return .flash(Self.hint)
+        }
+        return .none
+    }
+
+    mutating func handleKeyDown(keyCode: UInt16, carbonModifiers: UInt32) -> Effect {
+        if keyCode == 53 { return .cancel }
+        sawKey = true
+        if carbonModifiers == 0 { return .commit(.custom(keyCode)) }
+        return .commit(.chord(keyCode: keyCode, modifiers: carbonModifiers))
+    }
+
+    static func previewText(lone: PrimaryTriggerKey?, modifiers: UInt32) -> String {
+        if let lone, PrimaryTriggerKey.carbonBit(for: lone) == modifiers || modifiers == 0 {
+            return lone.label + "\u{2026}"
+        }
+        let prefix = KeyCombo.modifierPrefix(modifiers)
+        if prefix.isEmpty { return String(localized: "Press a shortcut\u{2026}") }
+        return prefix + "\u{2026}"
+    }
+
+    static let hint = String(localized: "Hold it and press a key, or tap Right \u{2318}, Fn, or Caps Lock")
+}
+
 /// THE RECORDING SESSION LIVES HERE, NOT IN THE VIEW. SwiftUI freely destroys and
 /// recreates the little NSViews on busy pages (Home re-renders on every status tick),
 /// and a session owned by the view died the instant that happened: the field flashed
@@ -21,10 +100,11 @@ final class KeyRecorderHub {
     static let recordingEnded = Notification.Name("yap.keyRecorder.ended")
 
     private(set) var armedRole: KeyRecorderRole?
-    /// Transient guidance shown in the armed field ("Modifier keys only") when the user
-    /// presses something the trigger system can't watch. Silence here was why rebinding
-    /// felt broken: unsupported presses just did nothing.
+    /// Live chord while the user is still holding modifiers ("⌥…").
+    private(set) var preview: String?
+    /// Transient guidance shown in the armed field when a press cannot be saved alone.
     private(set) var flash: String?
+    private var capture = TriggerChordCapture()
     private var flashReset: Task<Void, Never>?
     private var monitor: Any?
     private var keyMonitor: Any?
@@ -38,32 +118,31 @@ final class KeyRecorderHub {
     private func begin(_ role: KeyRecorderRole) {
         stop()
         armedRole = role
+        capture.reset()
         yapdiag("keyRecorder: armed \(role)")
         // The live triggers stand down so the pressed key reaches the recorder instead
         // of starting a dictation or quick edit.
         NotificationCenter.default.post(name: Self.recordingBegan, object: nil)
+        // Do not commit a modifier on the press. Wait for a key (a chord) or for the
+        // modifier to come back up alone (a bare trigger, same as before).
         monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            guard let self, let role = self.armedRole else { return event }
+            guard let self, self.armedRole != nil else { return event }
             yapdiag("keyRecorder: flagsChanged code=\(event.keyCode)")
-            // Commit on the PRESS of a recognized key. Caps Lock is a toggle: either
-            // transition of its bit is a press.
-            if let picked = PrimaryTriggerKey.allCases.first(where: { $0.keyCode == event.keyCode }),
-               picked.keyCode == 57 || event.modifierFlags.contains(picked.flag) {
-                self.commit(picked, for: role)
-                return nil
-            }
-            // A recognizable key that ISN'T watchable (left cmd - the system owns too
-            // much of it) still deserves a reaction, not silence.
-            self.showFlash(String(localized: "Try the right-side keys, Fn, or Caps Lock"))
-            return event
+            let code = event.keyCode
+            let carbon = HotkeyRecorderField.carbonModifiers(from: event.modifierFlags, keyCode: UInt32(code))
+            let down: Bool = {
+                guard let picked = PrimaryTriggerKey.allCases.first(where: { $0.keyCode == code }) else { return false }
+                return event.modifierFlags.contains(picked.flag)
+            }()
+            self.apply(self.capture.handleFlags(keyCode: code, modifierDown: down, carbonModifiers: carbon))
+            return nil
         }
-        // ANY other key commits as a CUSTOM trigger - zero restrictions. The key gets
-        // swallowed app-wide by the trigger tap from then on, which is exactly the deal
-        // the user is making ("this key IS my dictation key now").
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let role = self.armedRole else { return event }
-            yapdiag("keyRecorder: custom keyDown code=\(event.keyCode)")
-            self.commit(.custom(event.keyCode), for: role)
+            guard let self, self.armedRole != nil else { return event }
+            yapdiag("keyRecorder: keyDown code=\(event.keyCode) mods=\(event.modifierFlags.rawValue)")
+            let code = event.keyCode
+            let carbon = HotkeyRecorderField.carbonModifiers(from: event.modifierFlags, keyCode: UInt32(code))
+            self.apply(self.capture.handleKeyDown(keyCode: code, carbonModifiers: carbon))
             return nil
         }
         // An armed session must never outlive the user's attention: disarm when the app
@@ -98,6 +177,26 @@ final class KeyRecorderHub {
         stop()
     }
 
+    private func apply(_ effect: TriggerChordCapture.Effect) {
+        guard let role = armedRole else { return }
+        switch effect {
+        case .none:
+            break
+        case .preview(let text):
+            flashReset?.cancel()
+            flash = nil
+            preview = text
+            NotificationCenter.default.post(name: Self.changed, object: nil)
+        case .flash(let text):
+            preview = nil
+            showFlash(text)
+        case .commit(let key):
+            commit(key, for: role)
+        case .cancel:
+            stop()
+        }
+    }
+
     private func showFlash(_ message: String) {
         flash = message
         NotificationCenter.default.post(name: Self.changed, object: nil)
@@ -113,6 +212,8 @@ final class KeyRecorderHub {
     func stop() {
         guard armedRole != nil || monitor != nil else { return }
         armedRole = nil
+        preview = nil
+        capture.reset()
         flash = nil
         flashReset?.cancel(); flashReset = nil
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
@@ -204,7 +305,7 @@ final class ModifierRecorderNSView: NSView {
             off.target = self
             menu.addItem(off)
         }
-        let record = NSMenuItem(title: String(localized: "Record New Key"), action: #selector(beginRecordingFromMenu), keyEquivalent: "")
+        let record = NSMenuItem(title: String(localized: "Record New Shortcut"), action: #selector(beginRecordingFromMenu), keyEquivalent: "")
         record.target = self
         menu.addItem(record)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
@@ -223,12 +324,32 @@ final class ModifierRecorderNSView: NSView {
             && st.rightCommandTrigger != .off && st.quickEditTrigger != .off
     }
 
+    /// Carbon rejected the chord, usually because another app already owns it.
+    private var unavailable: Bool {
+        guard let state = AppDelegate.shared?.state else { return false }
+        switch role {
+        case .primaryDictation:
+            return state.settings.rightCommandTrigger != .off && !state.primaryTriggerActive
+        case .quickEdit:
+            return state.settings.quickEditTrigger != .off && !state.quickEditTriggerActive
+        }
+    }
+
     func updateAppearance() {
         if KeyRecorderHub.shared.armedRole == role {
-            label.stringValue = KeyRecorderHub.shared.flash ?? String(localized: "Tap a key\u{2026}")
+            label.stringValue = KeyRecorderHub.shared.flash
+                ?? KeyRecorderHub.shared.preview
+                ?? String(localized: "Press a shortcut\u{2026}")
             label.textColor = .secondaryLabelColor
             layer?.borderColor = NSColor.controlAccentColor.cgColor
             layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.12).cgColor
+            toolTip = nil
+        } else if unavailable {
+            label.stringValue = current.label
+            label.textColor = .systemRed
+            layer?.borderColor = NSColor.systemRed.cgColor
+            layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.10).cgColor
+            toolTip = String(localized: "That shortcut is already in use by another app. Pick a different one.")
         } else if conflicted {
             label.stringValue = current.label
             label.textColor = .systemRed

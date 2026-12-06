@@ -985,17 +985,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// pressed key stops typing anywhere and becomes the trigger, full stop.
     private let primaryCustomTap = BareKeyTap()
     private let quickEditCustomTap = BareKeyTap()
+    /// Chords (Option-Space and longer). Carbon, so they do not need Accessibility.
+    private let primaryChordHotkey = HotkeyManager()
+    private let quickEditChordHotkey = HotkeyManager()
 
     func reloadRightCommandTrigger() {
         // Rebuild the monitor around whichever key the user picked as the trigger.
         rightCommand.stop()
         primaryCustomTap.stop()
+        primaryChordHotkey.unregister()
         let key = state.settings.primaryTriggerKey
         let trigger = state.settings.rightCommandTrigger
-        if key.isCustom {
+        if key.hotkeyCombo != nil {
             if trigger != .off {
                 let ptt = trigger == .pushToTalk
-                primaryCustomTap.onKeyDown = { [weak self] in
+                let down: () -> Void = { [weak self] in
                     guard let self else { return }
                     if ptt {
                         if !self.state.controller.isRecording { self.state.controller.start() }
@@ -1003,18 +1007,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.state.controller.toggle()
                     }
                 }
-                primaryCustomTap.onKeyUp = { [weak self] in
+                let up: () -> Void = { [weak self] in
                     guard let self, ptt else { return }
                     // Unconditional: a release during the arm window (phase not yet
                     // .recording) must still end the session - stop() defers itself via
                     // stopRequested, and no-ops when idle.
                     self.state.controller.stop()
                 }
-                primaryCustomTap.start(keyCode: UInt32(key.keyCode))
+                if case .custom = key {
+                    primaryCustomTap.onKeyDown = down
+                    primaryCustomTap.onKeyUp = up
+                    primaryCustomTap.start(keyCode: UInt32(key.keyCode))
+                    state.primaryTriggerActive = true
+                } else if let combo = key.hotkeyCombo {
+                    primaryChordHotkey.onKeyDown = down
+                    primaryChordHotkey.onKeyUp = ptt ? up : nil
+                    state.primaryTriggerActive = primaryChordHotkey.register(combo)
+                }
+            } else {
+                state.primaryTriggerActive = true
             }
+            NotificationCenter.default.post(name: KeyRecorderHub.changed, object: nil)
             reloadFnKeyTrigger()
             return
         }
+        state.primaryTriggerActive = true
         rightCommand = ModifierKeyMonitor(keyCode: key.keyCode, flag: key.flag)
         // Caps Lock is a toggle at the hardware level (no held state exists), so
         // push-to-talk degrades gracefully to tap-to-start/stop on it.
@@ -1059,9 +1076,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func reloadQuickEditKey() {
         quickEditKey.stop()
         quickEditCustomTap.stop()
+        quickEditChordHotkey.unregister()
         let trigger = state.settings.quickEditTrigger
         state.settings.quickEditKeyEnabled = trigger != .off   // legacy flag stays in sync
-        guard trigger != .off else { return }
+        guard trigger != .off else {
+            state.quickEditTriggerActive = true
+            return
+        }
         // Rebuild around whichever key the user bound (Right Option by default).
         let key = state.settings.quickEditTriggerKey
         // Caps Lock is a hardware toggle (no held state), so hold-to-talk degrades to
@@ -1138,16 +1159,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        if key.isCustom {
+        if case .custom = key {
             quickEditCustomTap.onKeyDown = down
             quickEditCustomTap.onKeyUp = up
             quickEditCustomTap.start(keyCode: UInt32(key.keyCode))
+            state.quickEditTriggerActive = true
+        } else if let combo = key.hotkeyCombo {
+            quickEditChordHotkey.onKeyDown = down
+            quickEditChordHotkey.onKeyUp = ptt ? up : nil
+            state.quickEditTriggerActive = quickEditChordHotkey.register(combo)
         } else {
+            state.quickEditTriggerActive = true
             quickEditKey = ModifierKeyMonitor(keyCode: key.keyCode, flag: key.flag)
             quickEditKey.onDown = down
             quickEditKey.onUp = { _ in up() }
             quickEditKey.start()
         }
+        NotificationCenter.default.post(name: KeyRecorderHub.changed, object: nil)
     }
 
     /// When the current Quick Edit session began listening (toggle mode's too-soon guard).

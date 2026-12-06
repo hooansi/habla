@@ -157,7 +157,7 @@ struct ModeDetailView: View {
             LabeledContent("Activation shortcut") {
                 HotkeyRecorderField(combo: $draft.activationHotkey, allowsEmpty: true,
                                     placeholder: String(localized: "Not set"))
-                    .frame(width: 110, height: 24)
+                    .frame(width: 156, height: 24)
             }
             Caption("Press this shortcut anywhere and dictation starts in this mode; press it again to stop. Delete clears it.")
                 .onChange(of: draft.activationHotkey) {

@@ -11,6 +11,16 @@ final class HotkeyManager {
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
     private var handlerInstalled = false
+    /// Each manager needs its own Carbon id. They used to share id 1, so a second
+    /// shortcut could not be told apart from the first.
+    private let hotKeyNumber: UInt32
+    private static var nextHotKeyNumber: UInt32 = 1
+    private static let signature = OSType(0x59543254)  // 'YT2T'
+
+    init() {
+        hotKeyNumber = Self.nextHotKeyNumber
+        Self.nextHotKeyNumber += 1
+    }
 
     /// Returns false if the shortcut could not be registered (usually because it is already
     /// claimed by the system or another app), so the UI can warn instead of silently failing.
@@ -44,7 +54,7 @@ final class HotkeyManager {
             return true
         }
         installHandlerIfNeeded()
-        let hotKeyID = EventHotKeyID(signature: OSType(0x59543254), id: 1)  // 'YT2T'
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: hotKeyNumber)
         let status = RegisterEventHotKey(combo.keyCode, combo.carbonModifiers, hotKeyID,
                                          GetEventDispatcherTarget(), 0, &hotKeyRef)
         return status == noErr && hotKeyRef != nil
@@ -77,6 +87,15 @@ final class HotkeyManager {
         InstallEventHandler(GetEventDispatcherTarget(), { _, eventRef, userData -> OSStatus in
             guard let eventRef, let userData else { return noErr }
             let manager = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+            var pressedID = EventHotKeyID()
+            let idStatus = GetEventParameter(eventRef, EventParamName(kEventParamDirectObject),
+                                             EventParamType(typeEventHotKeyID), nil,
+                                             MemoryLayout<EventHotKeyID>.size, nil, &pressedID)
+            // Another manager's shortcut. Pass it on. If the id cannot be read, keep the
+            // old behavior and deliver the event.
+            if idStatus == noErr, pressedID.id != manager.hotKeyNumber {
+                return OSStatus(eventNotHandledErr)
+            }
             let kind = GetEventKind(eventRef)
             DispatchQueue.main.async {
                 if kind == UInt32(kEventHotKeyPressed) {

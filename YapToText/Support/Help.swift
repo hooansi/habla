@@ -128,7 +128,7 @@ enum HelpContent {
                     ("Esc", "Cancel. Nothing is typed; the words stay in History"),
                     ("1 to 9", "Switch the mode for this dictation"),
                 ]),
-                .paragraph("Right Command is tap to start and stop by default, or hold to talk if you prefer. Both keys can be remapped on the Home page."),
+                .paragraph("Right Command is tap to start and stop by default, or hold to talk if you prefer. Remap either key on the Home page. A shortcut can hold any modifiers plus one key, such as Option-Space."),
                 .tip("On the Dictation page you can pick a key per app (Return or Command Return) that is pressed for you the moment your words land."),
             ]),
 
