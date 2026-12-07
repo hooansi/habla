@@ -36,7 +36,8 @@ enum SpeechEnhancer {
     /// The rescue pass may push further (+21.5 dB) when the transcript missed real speech.
     static let maxRescueGain: Float = 12
 
-    static func analyze(_ audio: [Float], sampleRate: Double) -> Analysis {
+    /// RMS of each 100 ms window. The one copy of this loop in the app.
+    static func windowRMS(_ audio: [Float], sampleRate: Double) -> [Float] {
         let window = max(1, Int(sampleRate / 10))
         var rms: [Float] = []
         rms.reserveCapacity(audio.count / window + 1)
@@ -48,6 +49,12 @@ enum SpeechEnhancer {
             rms.append(sqrt(sum / Float(end - start)))
             start = end
         }
+        return rms
+    }
+
+    static func analyze(_ audio: [Float], sampleRate: Double) -> Analysis {
+        let window = max(1, Int(sampleRate / 10))
+        let rms = windowRMS(audio, sampleRate: sampleRate)
         guard !rms.isEmpty else {
             return Analysis(windowRMS: [], noiseFloor: 0, speechLevel: 0, activeSeconds: 0)
         }

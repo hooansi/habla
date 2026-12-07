@@ -198,7 +198,7 @@ final class DictationController {
     private let aiTransformer = FoundationModelsTransformer()
     /// Live FFT spectrum + level for the panel visualizer, read every display frame.
     let visualData = AudioVisualData(bands: 26)
-    private var engine: TranscriptionEngine?
+    private var engine: WhisperEngine?
 
     private var sessionStart = Date()
     private var sessionMode: Mode
@@ -868,27 +868,11 @@ final class DictationController {
             // If the speech model still has to load (cold Whisper context), say so - a slow first
             // transcribe used to look frozen. An engine with nothing to load reports nil.
             statusDetail = engine.modelLoadingDetail
-            // OVERLAP: Auto's AI tiebreak reads only the first 400 characters, and the
-            // mid-recording commits have usually transcribed well past that by the stop
-            // press. When the deterministic stages (screen, destination bias) don't
-            // settle the committed prefix either, start the classification NOW so it runs
-            // concurrently with the tail decode below, on a prefix character-identical to
-            // the head of the final transcript (committedTextSnapshot's contract). 500
-            // committed characters, not 400: a trailing directive stripped at the verdict
-            // point must not be able to pull different words into those first 400. The
-            // verdict point re-runs the deterministic stages on the FULL text and only
-            // consumes this task when they still don't settle it - a trailing directive
-            // or a sign-off in the tail therefore still wins over the early read.
-            var earlyVerdict: Task<AutoContext.Verdict, Never>?
-            if settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended,
-               let whisperEngine = engine as? WhisperEngine {
-                let prefix = whisperEngine.committedTextSnapshot
-                if prefix.count >= 500, AutoContext.screen(prefix) == nil,
-                   AutoContext.destinationBias(bundleID: sessionBundleID) == nil {
-                    earlyVerdict = Task { await classifyForAutoMode(prefix) }
-                    yapdiag("auto: early classify started on \(prefix.count) committed chars")
-                }
-            }
+            // OVERLAP: classify the committed prefix beside the tail decode (see
+            // startEarlyVerdict). The verdict point below re-runs the deterministic
+            // stages on the FULL text and only consumes this task when they still
+            // don't settle it - a trailing directive or sign-off still wins.
+            let earlyVerdict = startEarlyVerdict(engine: engine)
             do {
                 // STAGE STOPWATCH: one line per stage so "where did the time go" is
                 // answerable from the diagnostics alone.
@@ -1720,7 +1704,7 @@ final class DictationController {
         resolvedWhisperModel(for: activeMode).map { "whisper:\($0.model.id)" } ?? "none"
     }
 
-    private func makeEngine(for mode: Mode) -> TranscriptionEngine {
+    private func makeEngine(for mode: Mode) -> WhisperEngine {
         let modelID = resolvedSpeechModelID(for: mode)
         do {
             // Only hand off to whisper when the selected file is actually on disk; otherwise
@@ -1788,7 +1772,7 @@ final class DictationController {
             return engine
         }
         yapdiag("makeEngine: no Whisper model on disk at all")
-        return UnavailableEngine(message: String(localized: "No speech model is installed. Download one on the AI Models page."))
+        return WhisperEngine(modelURL: nil, modelName: "No speech engine")
     }
 
     /// Hard ceiling on a single dictation, independent of the user's own limits. Nobody
@@ -2060,6 +2044,20 @@ final class DictationController {
         out = commands.apply(to: out)
         if mode.trimTrailingNewlines ?? settings.trimTrailingNewlines { out = out.trimmingCharacters(in: .whitespacesAndNewlines) }
         return out
+    }
+
+    /// Start Auto classification on the committed prefix, to run beside the tail
+    /// decode. Returns nil when Auto is off/suspended, the prefix is under 500
+    /// characters (the classifier reads 400; the margin keeps a trailing
+    /// directive, stripped later, from pulling different words into them), or
+    /// a deterministic stage already settles the prefix.
+    private func startEarlyVerdict(engine: WhisperEngine) -> Task<AutoContext.Verdict, Never>? {
+        guard settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended else { return nil }
+        let prefix = engine.committedTextSnapshot
+        guard prefix.count >= 500, AutoContext.screen(prefix) == nil,
+              AutoContext.destinationBias(bundleID: sessionBundleID) == nil else { return nil }
+        yapdiag("auto: early classify started on \(prefix.count) committed chars")
+        return Task { await classifyForAutoMode(prefix) }
     }
 
     /// One-word AI classification for Auto mode's ambiguous cases. Any failure or absence of an
@@ -2466,7 +2464,7 @@ final class DictationController {
     func debugTranscribeQuiet(_ url: URL) async throws -> String {
         let mode = activeMode
         let engine = makeEngine(for: mode)
-        (engine as? WhisperEngine)?.livePreview = false
+        engine.livePreview = false
         try await engine.beginSession(localeIdentifier: mode.localeIdentifier ?? settings.localeIdentifier) { _ in }
         try await MediaAudioDecoder.decode(url: url) { buffer in engine.append(buffer) }
         return try await engine.endSession()
@@ -2486,7 +2484,7 @@ final class DictationController {
         Task {
             do {
                 let engine = makeEngine(for: mode)
-                (engine as? WhisperEngine)?.livePreview = false   // no UI wants partials here
+                engine.livePreview = false   // no UI wants partials here
                 try await engine.beginSession(localeIdentifier: locale) { _ in }
                 // Decode the audio track of ANY media file - audio or video, any extension - so
                 // an .mp4, a .mov, or a renamed clip all work, not just AVAudioFile's formats.

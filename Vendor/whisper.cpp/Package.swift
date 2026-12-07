@@ -9,14 +9,10 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.library(name: "whisper", targets: ["whisper"])],
     targets: [
-        // Core ML encoder (Neural Engine) in its own target: upstream's encoder
-        // files require ARC (-fobjc-arc, hard #error otherwise) while ggml-metal.m
-        // in the whisper target is manual-retain (-fno-objc-arc), and SPM flags
-        // are per-target. src/whisper.cpp finds coreml/whisper-encoder.h by
-        // quoted-include relative to src/, so no search path is needed.
-        // WHISPER_COREML_ALLOW_FALLBACK (below) is load-bearing: without it a
-        // model with no sibling -encoder.mlmodelc fails whisper_init entirely
-        // instead of using the ggml encoder.
+        // Core ML encoder in its own target: its files require ARC, ggml-metal.m
+        // forbids it, and SPM flags are per-target. WHISPER_COREML_ALLOW_FALLBACK
+        // (below) is load-bearing: without it a model with no sibling
+        // -encoder.mlmodelc fails whisper_init instead of using the ggml encoder.
         .target(
             name: "whisperCoreML",
             path: "src/coreml",
