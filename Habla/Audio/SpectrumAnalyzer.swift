@@ -5,8 +5,16 @@ import Accelerate
 /// without waiting on SwiftUI's re-render cycle - which is what kept the old wave lagging.
 final class AudioVisualData: @unchecked Sendable {
     var spectrum: [Float]
+    /// Pre-whitener SNR bands. The whitened `spectrum` normalizes each band
+    /// to parity, so steady speech reads near 1 in every band. Fine for the
+    /// panel wave (broad shape), useless where per-band contrast matters
+    /// (the menu bar dot matrix). Same count and scale as `spectrum`.
+    var rawSpectrum: [Float]
     var level: Float = 0
-    init(bands: Int) { spectrum = Array(repeating: 0, count: bands) }
+    init(bands: Int) {
+        spectrum = Array(repeating: 0, count: bands)
+        rawSpectrum = Array(repeating: 0, count: bands)
+    }
 }
 
 /// Turns a block of mono audio into a set of frequency-band magnitudes via an FFT, so the
@@ -34,6 +42,9 @@ final class SpectrumAnalyzer {
     let bandCount: Int
     private let bandEdges: [Int]   // FFT bin index at each band boundary (log-spaced)
     private let whitener = SpectralWhitener()   // per-band gain -> full-spectrum parity
+    /// The latest SNR bands before whitening (see `AudioVisualData.rawSpectrum`).
+    /// A fresh copy per call, safe to hand to the UI like the returned bands.
+    private(set) var lastUnwhitened: [Float] = []
 
     init(bandCount: Int = 26) {
         self.bandCount = bandCount
@@ -182,7 +193,11 @@ final class SpectrumAnalyzer {
         // already being heard, reading to the user as lag before they could speak. Two frames
         // keeps the anti-flash guard while letting the wave respond almost immediately.
         warmupFrames += 1
-        if warmupFrames < 2 { return [Float](repeating: 0, count: bandCount) }
+        if warmupFrames < 2 {
+            lastUnwhitened = [Float](repeating: 0, count: bandCount)
+            return lastUnwhitened
+        }
+        lastUnwhitened = scratchOut.map { $0.isFinite ? min(max($0, 0), 1) : 0 }
         // Final NaN/Inf boundary before the spectrum leaves for the UI: every band finite in [0,1].
         return whitener.process(scratchOut).map { $0.isFinite ? min(max($0, 0), 1) : 0 }
     }

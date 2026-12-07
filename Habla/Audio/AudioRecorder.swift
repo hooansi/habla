@@ -397,7 +397,8 @@ final class AudioRecorder: @unchecked Sendable {
             // signal the pipeline actually uses, not the whisper-quiet raw capture.
             if let spectrumCB, let ch = copy.floatChannelData {
                 let bands = analyzer.analyze(ch[0], count: Int(copy.frameLength))
-                DispatchQueue.main.async { spectrumCB(bands) }
+                let rawBands = analyzer.lastUnwhitened
+                DispatchQueue.main.async { spectrumCB(bands, rawBands) }
             }
             bufferCB(copy)
             if let file { try? file.write(from: copy) }
@@ -475,8 +476,9 @@ final class AudioRecorder: @unchecked Sendable {
         return sawLiveAudio
     }
 
-    /// FFT frequency bands of the live audio, for the visualizer. Set before start().
-    var onSpectrum: (([Float]) -> Void)?
+    /// FFT frequency bands of the live audio, for the visualizers: the whitened
+    /// bands, plus the pre-whitener SNR bands. Set before start().
+    var onSpectrum: ((_ bands: [Float], _ rawBands: [Float]) -> Void)?
     /// UID of the input device to capture from (the user's Input source pick). nil = system
     /// default. Set before start(); applied to the engine's input unit each session.
     var preferredDeviceUID: String?

@@ -473,14 +473,16 @@ final class DictationController {
         recorder.reduceNoise = settings.reduceBackgroundNoise
         recorder.keepWarm = settings.keepMicWarm
         recorder.warmSeconds = settings.micWarmMinutes * 60
-        // The FFT/spectrum pipeline only feeds the waveform visualizers. When neither the floating
-        // panel nor the Utility scratchpad wave can be on screen this session, skip the per-buffer
-        // analysis entirely. Start-time gate on purpose: the tap captures the callback by value,
-        // so a mid-session change couldn't take effect anyway. (The menu bar mini-waveform uses
-        // levelHistory from onLevel, not the spectrum, so it keeps animating either way.)
-        if scratchpadSink != nil || settings.showRecordingPanel {
-            recorder.onSpectrum = { [weak self] bands in
-                self?.visualData.spectrum = bands
+        // The FFT/spectrum pipeline only feeds the waveform visualizers. When no visualizer can
+        // be on screen this session, skip the per-buffer analysis entirely. Start-time gate on
+        // purpose: the tap captures the callback by value, so a mid-session change couldn't take
+        // effect anyway. The menu bar dot waveform reads the spectrum too, so the waveform icon
+        // style keeps the analysis on even with the panel hidden.
+        if scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle == .waveform {
+            recorder.onSpectrum = { [weak self] bands, rawBands in
+                guard let self else { return }
+                self.visualData.spectrum = bands
+                self.visualData.rawSpectrum = rawBands
             }
         } else {
             recorder.onSpectrum = nil

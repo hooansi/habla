@@ -1930,21 +1930,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
     }
 
-    /// Smoothed per-bar levels for the waveform icon: raw levelHistory arrives in ~43ms steps,
-    /// which reads as a choppy low-frame-rate wave. Each 30fps refresh eases the displayed bars
-    /// toward their targets, so the motion is continuous even between level samples.
-    private var waveDisplay: [Float] = []
+    /// Eased per-column amplitudes for the dot waveform icon. Spectrum and
+    /// level samples arrive in ~43ms steps. Each 30fps refresh eases the
+    /// displayed columns toward the live targets. Attack stays fast.
+    /// Release stays slow. A small fixed per-column offset varies the rates,
+    /// so columns do not move in lockstep.
+    private var dotWaveAmps: [Float] = []
 
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
         var levels = state.controller.levelHistory
-        if state.settings.menuBarIconStyle == .waveform, !levels.isEmpty {
-            let target = Array(levels.suffix(9))
-            if waveDisplay.count != target.count { waveDisplay = target }
-            for i in 0..<target.count {
-                waveDisplay[i] += (target[i] - waveDisplay[i]) * 0.45   // ease at 30fps
+        if state.settings.menuBarIconStyle == .waveform {
+            let controller = state.controller
+            // Per-band contrast lives in the pre-whitener bands. Fall back to
+            // the whitened set only if no raw bands ever arrived.
+            let raw = controller.visualData.rawSpectrum
+            let shape = raw.contains { $0 > 0.01 } ? raw : controller.visualData.spectrum
+            let target = MenuBarIcon.dotWaveTargets(
+                spectrum: shape,
+                level: controller.visualData.level,
+                recording: controller.isRecording && !controller.isPaused)
+            if dotWaveAmps.count != target.count {
+                dotWaveAmps = [Float](repeating: 0, count: target.count)
             }
-            levels = waveDisplay
+            for i in 0..<target.count {
+                let jitter = Float((i * 37) % 10) / 10
+                let rate: Float = target[i] > dotWaveAmps[i] ? 0.45 + 0.25 * jitter
+                                                             : 0.14 + 0.12 * jitter
+                dotWaveAmps[i] += (target[i] - dotWaveAmps[i]) * rate
+                if target[i] == 0, dotWaveAmps[i] < 0.004 { dotWaveAmps[i] = 0 }
+            }
+            levels = dotWaveAmps
+        } else if !dotWaveAmps.allSatisfy({ $0 == 0 }) {
+            dotWaveAmps = dotWaveAmps.map { _ in 0 }   // a later switch back starts flat
         }
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
@@ -1964,6 +1982,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard state.controller.isRecording || state.controller.isBusy else { return nil }
         if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return NSColor(c) }
         if let accent = state.settings.customAccent { return NSColor(accent) }
+        // No custom color: no tint at all. The dots stay a monochrome template
+        // in every state. Motion alone signals the recording.
         return nil
     }
 
