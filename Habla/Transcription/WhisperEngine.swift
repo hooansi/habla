@@ -787,7 +787,7 @@ final class WhisperEngine: @unchecked Sendable {
               let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)),
               let span = Range(m.range(at: 1), in: text), let whole = Range(m.range, in: text) else { return text }
         let inner = String(text[span]).dropFirst().dropLast()
-        let words = inner.split { !$0.isLetter && $0 != "'" }
+        let words = wordList(String(inner))
         guard !words.isEmpty, words.count <= 6, !inner.contains(where: { $0.isNumber }) else { return text }
         yapdiag("whisper: dropped leading stage direction \(String(text[span]).debugDescription)")
         return String(text[whole.upperBound...])
@@ -832,15 +832,18 @@ final class WhisperEngine: @unchecked Sendable {
         return inner.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Lowercased words, apostrophes kept ("don't" stays one word). The one splitter
+    /// the text guards share.
+    static func wordList(_ s: String) -> [String] {
+        s.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init)
+    }
+
     /// True when a short output is made ENTIRELY of words from the priming glossary: the
     /// decoder reading its initial_prompt back at noise rather than hearing speech.
     static func isGlossaryEcho(_ text: String, prompt: String) -> Bool {
-        func words(_ s: String) -> [String] {
-            s.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init)
-        }
         let body = prompt.hasPrefix("Glossary:") ? String(prompt.dropFirst("Glossary:".count)) : prompt
-        let glossary = Set(words(body))
-        let spoken = words(text)
+        let glossary = Set(wordList(body))
+        let spoken = wordList(text)
         guard !spoken.isEmpty, spoken.count <= 8, !glossary.isEmpty else { return false }
         return spoken.allSatisfy { glossary.contains($0) }
     }
@@ -848,7 +851,7 @@ final class WhisperEngine: @unchecked Sendable {
     /// The priming vocabulary as lowercased words, so an echoed name can be recognised.
     static func primeNames(_ prompt: String?) -> Set<String> {
         guard let prompt else { return [] }
-        return Set(prompt.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init).filter { $0.count > 1 })
+        return Set(wordList(prompt).filter { $0.count > 1 })
     }
 
     static func isSilenceHallucination(_ text: String) -> Bool {

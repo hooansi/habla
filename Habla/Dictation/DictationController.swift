@@ -1623,14 +1623,14 @@ final class DictationController {
     var suppressModelWarmUntil = Date.distantPast
 
 
-    /// The single place the active speech model is decided, now power-aware.
-    /// Order: the mode's battery override (on battery) -> the mode's model -> the
-    /// energy-adaptive global pair -> the plain global selection.
     private func deliveryTargetIsFrontmost() -> Bool {
         guard let target = sessionTargetApp else { return false }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
     }
 
+    /// The single place the active speech model is decided, now power-aware.
+    /// Order: the mode's battery override (on battery) -> the mode's model -> the
+    /// energy-adaptive global pair -> the plain global selection.
     func resolvedSpeechModelID(for mode: Mode) -> String {
         let onAC = PowerMonitor.shared.onACPower
         // "apple" was the removed Apple Speech engine. A pick of it saved by an older version
@@ -1659,9 +1659,7 @@ final class DictationController {
 
     func warmSpeechModel() {
         guard Date() >= suppressModelWarmUntil else { return }
-        let modelID = resolvedSpeechModelID(for: activeMode)
-        guard let model = models.model(id: modelID), model.runtime != .apple,
-              let url = models.downloads.localURL(for: model) else { return }
+        guard let (_, url) = resolvedWhisperModel(for: activeMode) else { return }
         WhisperEngine.warmContext(at: url.path)
         // The re-warmed model must not become PERMANENTLY resident: the eviction clock
         // restarts, exactly as it does after a dictation. Without this, one keystroke
@@ -1679,7 +1677,7 @@ final class DictationController {
     func warmLanguageModel() {
         guard settings.aiCleanupEnabled else { return }   // nothing to warm when analysis is off
         guard Date() >= suppressModelWarmUntil else { return }
-        let modelID = activeMode.languageModelID ?? settings.selectedLanguageModelID
+        let modelID = resolvedLanguageModelID(for: activeMode)
         guard modelID != "apple", let model = models.model(id: modelID), model.runtime == .llamaCpp,
               let url = models.downloads.localURL(for: model) else { return }
         LlamaEngine.fullWarm(modelPath: url.path)
