@@ -2,44 +2,74 @@ import Foundation
 import AVFoundation
 import whisper
 
-/// Downloaded-model backend using whisper.cpp (via its Swift package). Audio is converted to
-/// 16 kHz mono float as it arrives and buffered; the model runs once at endSession, which is
-/// how whisper.cpp works best. Live partials aren't produced, so the panel shows "Listening…"
-/// until you stop. Everything runs on device.
-final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
-    let displayName: String
+/// Abort handle for whisper_full, read from the C abort callback (ggml polls it
+/// during graph compute). Without it a superseded decode runs to completion
+/// behind the inference lock. Must outlive the decode; the engine holds it.
+final class WhisperAbortFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _aborted = false
+    var aborted: Bool { lock.lock(); defer { lock.unlock() }; return _aborted }
+    func abort() { lock.lock(); _aborted = true; lock.unlock() }
+}
+
+/// The speech engine: whisper.cpp via its Swift package. Audio is converted to
+/// 16 kHz mono float as it arrives and buffered. From ~15 s on, finished pieces
+/// are cut at real pauses and transcribed during the recording (see
+/// INCREMENTAL COMMIT), so endSession only pays for the tail. With no model on
+/// disk every session throws `unavailableError` - that is the no-model path.
+final class WhisperEngine: @unchecked Sendable {
+    /// How a decode searches. Preview and rescue passes stay greedy; the main
+    /// pass adapts (beam-5 only when the clip measures noisy).
+    enum BeamPolicy { case greedyOnly, adaptive }
+    private let modelName: String
     private let modelURL: URL?
 
     private let lock = NSLock()
     private var samples: [Float] = []
-    // INCREMENTAL COMMIT: long dictations are transcribed WHILE the user talks. Once the
-    // uncommitted audio passes ~24s, a background task cuts it at a silence near 18s and
-    // transcribes that piece through the identical per-segment pipeline; endSession then
-    // only pays for the tail. Guarded by `lock`; whisper inference itself is serialized
-    // by `inferenceLock` (the preview, the commits, and the final pass share one context).
+    // INCREMENTAL COMMIT: past ~15s uncommitted, cut a ~12s piece at a genuine
+    // pause (commitCutIndex refuses any other cut) and transcribe it now, primed
+    // with the committed text tail; endSession pays only for the tail. Needed
+    // because the encoder costs the same for 2s as for 30s (padded 30s window:
+    // 550ms Metal, 200ms Core ML, measured). Seam discipline from the earlier
+    // 14%-divergence measurement on SMALL pieces: 9-15s pieces, silence-only
+    // cuts, primed pieces, single pass under the trigger. Guarded by `lock`;
+    // inference serialized by `inferenceLock` (one shared context).
     private var committedPieces: [String] = []
     private var committedCount: Int = 0
     private var commitTask: Task<Void, Never>?
-    // Commit ONLY in segmentation territory: measured on real dictations, cutting
-    // normal-length clips into small pieces cost 14% text divergence (whisper loses
-    // cross-piece context), so short and mid clips keep their single pass untouched.
-    // Past the 240s threshold the clip gets cut at 120s boundaries REGARDLESS - doing
-    // those pieces during the recording adds no new seams, it only prepays the wait.
-    private static let commitTriggerSeconds: Double = 140
-    private static let commitCutTarget: Double = 120
-    private var converter: AVAudioConverter?
-    private var converterInputFormat: AVAudioFormat?
+    /// Backoff after a deferred/failed commit: samples count below which
+    /// maybeStartCommit stays quiet. append() fires ~23x/s, so without this a
+    /// pause-free stretch would re-copy and re-scan the whole region per buffer.
+    private var commitRetryAtCount = 0
+    private static let commitTriggerSeconds: Double = 15
+    private static let commitCutTarget: Double = 12
+    /// The one abort flag for every in-flight decode (preview, commit, final).
+    /// Stop trips it, awaits the decoders, then swaps in a fresh flag for the
+    /// tail decode. Recreated per session: a tripped flag never leaks forward.
+    private var decodeAbort = WhisperAbortFlag()
+
+    /// The text committed so far this session, joined exactly as endSession will
+    /// join it - a verbatim prefix of the final raw transcript. The controller
+    /// reads it at stop to start Auto classification on the prefix while the tail
+    /// still decodes.
+    var committedTextSnapshot: String {
+        lock.lock(); defer { lock.unlock() }
+        return committedPieces.joined(separator: " ")
+    }
+    /// The format converter and the input format it was built for, as one optional:
+    /// the pair is only ever set and cleared together.
+    private var conversion: (converter: AVAudioConverter, from: AVAudioFormat)?
     private var language = "auto"
     private var cancelled = false
 
     /// Live transcription preview: whisper.cpp has no native streaming, so when enabled we
     /// periodically run inference over the (recent) accumulated audio and publish the partial
-    /// text. Costs extra compute while recording; toggleable in Settings.
-    var livePreview = false
+    /// text. Costs extra compute while recording; toggleable in Settings. Fixed at init.
+    let livePreview: Bool
     /// A Whisper initial-prompt biasing the decoder toward the user's own vocabulary (names,
-    /// jargon, brand casings), built by the controller from the active dictionaries. Set before
-    /// a session; passed into every decode pass so the model hears these words in the FIRST place.
-    var promptBias: String?
+    /// jargon, brand casings), built by the controller from the active dictionaries. Fixed at
+    /// init; passed into every decode pass so the model hears these words in the FIRST place.
+    let promptBias: String?
     private var previewTask: Task<Void, Never>?
     /// Retained from beginSession so a long, segmented transcription can publish each
     /// finished segment as it lands instead of going silent for minutes.
@@ -55,9 +85,11 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
                                                     sampleRate: sampleRate,
                                                     channels: 1, interleaved: false)!
 
-    init(modelURL: URL?, modelName: String) {
+    init(modelURL: URL?, modelName: String, livePreview: Bool = false, promptBias: String? = nil) {
         self.modelURL = modelURL
-        self.displayName = modelName
+        self.modelName = modelName
+        self.livePreview = livePreview
+        self.promptBias = promptBias
     }
 
     /// Shown while the whisper context for this model isn't resident yet - loading the .bin into RAM
@@ -73,15 +105,10 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         return FileManager.default.fileExists(atPath: modelURL.path)
     }
 
-    func isAvailable() async -> Bool { modelIsOnDisk }
-
     private func unavailableError() -> TranscriptionError {
-        .unavailable(String(localized: "'\(displayName)' isn't downloaded yet. Download it on the AI Models page."))
-    }
-
-    func prepare(localeIdentifier: String, progress: (@Sendable (Double) -> Void)?) async throws {
-        guard modelIsOnDisk else { throw unavailableError() }
-        progress?(1.0)
+        .unavailable(modelURL == nil
+            ? String(localized: "No speech model is installed. Download one on the AI Models page.")
+            : String(localized: "'\(modelName)' isn't downloaded yet. Download it on the AI Models page."))
     }
 
     func beginSession(localeIdentifier: String,
@@ -89,7 +116,11 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         guard modelIsOnDisk else { throw unavailableError() }
         lock.lock()
         samples.removeAll(keepingCapacity: true)
+        committedPieces.removeAll()
+        committedCount = 0
+        commitRetryAtCount = 0
         cancelled = false
+        decodeAbort = WhisperAbortFlag()
         sessionUpdate = onUpdate
         // whisper wants an ISO 639-1 code; anything unparseable falls back to auto-detect.
         let code = Locale(identifier: localeIdentifier).language.languageCode?.identifier ?? "auto"
@@ -110,7 +141,9 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         }
 
         guard livePreview, let path = modelURL?.path else { return }
-        // Preview loop: every ~1.5s transcribe the last <=12s of audio and publish the partial.
+        // Preview loop: every ~1.5s transcribe the last <=12s of UNCOMMITTED audio and
+        // publish it as volatile text behind the committed (finalized) prefix. Audio a
+        // commit already transcribed is never encoded again here.
         previewTask = Task.detached(priority: .utility) { [weak self] in
             var lastCount = 0
             while !Task.isCancelled {
@@ -119,10 +152,13 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
                 self.lock.lock()
                 let stop = self.cancelled
                 let count = self.samples.count
-                let windowStart = max(0, count - Int(WhisperEngine.sampleRate * 12))
+                let committedBase = self.committedCount
+                let committedText = self.committedPieces.joined(separator: " ")
+                let windowStart = max(committedBase, count - Int(WhisperEngine.sampleRate * 12))
                 let window = stop ? [] : Array(self.samples[windowStart...])
                 let lang = self.language
                 let bias = self.promptBias
+                let abort = self.decodeAbort
                 self.lock.unlock()
                 guard !stop else { return }
                 // Only re-run once at least ~0.6s of new audio arrived and there's enough to say.
@@ -131,17 +167,19 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
                 // Skip silent windows entirely: no hallucinated pleasantries in the preview,
                 // and no wasted inference while the user is just holding the key.
                 let previewAnalysis = SpeechEnhancer.analyze(window, sampleRate: WhisperEngine.sampleRate)
-                let previewQuietReal = previewAnalysis.speechLevel >= max(0.003, previewAnalysis.noiseFloor * 3)
-                    && previewAnalysis.activeSeconds >= 0.4
-                guard WhisperEngine.peakWindowRMS(window) >= WhisperEngine.silenceRMS || previewQuietReal else { continue }
+                guard WhisperEngine.peakWindowRMS(window) >= WhisperEngine.silenceRMS
+                        || WhisperEngine.quietButReal(previewAnalysis) else { continue }
                 let conditionedWindow = SpeechEnhancer.enhance(window, analysis: previewAnalysis).audio
+                let prompt = WhisperEngine.decodePrompt(
+                    glossary: bias,
+                    context: committedText.isEmpty ? nil : WhisperEngine.commitContextTail(committedText))
                 guard let partial = try? WhisperEngine.transcribe(modelPath: path, audio: conditionedWindow,
-                                                                  language: lang, allowBeam: false, initialPrompt: bias,
-                                                                  isCancelled: { Task.isCancelled }),
+                                                                  language: lang, beam: .greedyOnly, initialPrompt: prompt,
+                                                                  abortFlag: abort),
                       !partial.isEmpty, !Task.isCancelled, !WhisperEngine.isSilenceHallucination(partial),
                       !WhisperEngine.isNonSpeechAnnotation(partial) else { continue }
-                let prefix = windowStart > 0 ? "\u{2026}" : ""
-                onUpdate(TranscriptionUpdate(volatile: prefix + partial, finalized: ""))
+                let prefix = windowStart > committedBase ? "\u{2026}" : ""
+                onUpdate(TranscriptionUpdate(volatile: prefix + partial, finalized: committedText))
             }
         }
     }
@@ -153,11 +191,11 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         // Never hand it multi-channel input: take channel 0 into a mono buffer ourselves first.
         let buffer = WhisperEngine.monoChannel0(rawBuffer) ?? rawBuffer
         lock.lock()
-        if converter == nil || converterInputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: WhisperEngine.targetFormat)
-            converterInputFormat = buffer.format
+        if conversion?.from != buffer.format {
+            conversion = AVAudioConverter(from: buffer.format, to: WhisperEngine.targetFormat)
+                .map { (converter: $0, from: buffer.format) }
         }
-        guard let converter else { lock.unlock(); return }
+        guard let converter = conversion?.converter else { lock.unlock(); return }
         lock.unlock()
 
         let ratio = WhisperEngine.sampleRate / buffer.format.sampleRate
@@ -212,7 +250,8 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     /// when enough uncommitted audio has piled up. The commit itself copies its slice
     /// under the lock and releases it before inference.
     private func maybeStartCommit() {
-        guard commitTask == nil, modelIsOnDisk, let modelURL else { return }
+        guard commitTask == nil, samples.count >= commitRetryAtCount,
+              modelIsOnDisk, let modelURL else { return }
         let uncommitted = samples.count - committedCount
         guard Double(uncommitted) > WhisperEngine.sampleRate * Self.commitTriggerSeconds else { return }
         let lang = language
@@ -225,53 +264,90 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         lock.lock()
         let base = committedCount
         let region = Array(samples[base...])
+        let prior = committedPieces.joined(separator: " ")
+        let abort = decodeAbort
         let stop = cancelled
         lock.unlock()
         defer { lock.lock(); commitTask = nil; lock.unlock() }
         guard !stop else { return }
-        // Cut at a silence near the target; if the region has no usable cut (one
-        // unbroken stretch of speech), skip - the next append re-arms the trigger.
-        let bounds = Self.segmentBounds(region, sampleRate: WhisperEngine.sampleRate,
-                                        target: Self.commitCutTarget)
-        guard bounds.count >= 2, let first = bounds.first else {
+        // Cut ONLY at a genuine pause near the target. One unbroken stretch of
+        // speech has no usable cut: skip - the next append re-arms the trigger,
+        // and endSession's segmented path remains the backstop for audio that
+        // never pauses.
+        guard let cut = Self.commitCutIndex(in: region, sampleRate: WhisperEngine.sampleRate,
+                                            targetSeconds: Self.commitCutTarget) else {
+            noteCommitDeferred()
             yapdiag("commit: no silence cut in region; deferring")
             return
         }
-        let piece = Array(region[first])
+        let piece = Array(region[..<cut])
         do {
-            let text = try await transcribeOneShot(piece, modelURL: modelURL, lang: lang)
+            let text = try await transcribeOneShot(
+                piece, modelURL: modelURL, lang: lang,
+                contextPrompt: prior.isEmpty ? nil : Self.commitContextTail(prior))
             lock.lock()
-            if !cancelled {
+            // A piece aborted by the stop press does not count as committed:
+            // its audio stays uncommitted and the tail pass covers it.
+            let live = !cancelled && !abort.aborted
+            if live {
                 if !text.isEmpty { committedPieces.append(text) }
-                committedCount = base + first.upperBound
+                committedCount = base + cut
             }
+            let joined = committedPieces.joined(separator: " ")
             lock.unlock()
             yapdiag(String(format: "commit: %.1fs piece -> %d chars (%.1fs committed total)",
                            Double(piece.count) / WhisperEngine.sampleRate, text.count,
-                           Double(base + first.upperBound) / WhisperEngine.sampleRate))
+                           Double(base + cut) / WhisperEngine.sampleRate))
+            // With the preview off nothing else publishes during recording, so a
+            // landed commit is the live-typing stream's only chance to type the
+            // stable prefix before stop. With the preview on, its next pass (<=1.5s)
+            // carries the same text - publishing here too would blank the volatile
+            // tail from the panel until that pass.
+            if live, !livePreview, !joined.isEmpty, let publish = sessionUpdate {
+                publish(TranscriptionUpdate(volatile: "", finalized: joined))
+            }
         } catch {
+            noteCommitDeferred(seconds: 5)
             yapdiag("commit: piece failed (\(error)); tail pass will cover it")
         }
     }
 
-    func endSession() async throws -> String {
-        previewTask?.cancel()
-        _ = await previewTask?.value   // wait out any in-flight preview inference
-        previewTask = nil
-        // A commit mid-flight finishes first: its piece then counts as committed and the
-        // tail below shrinks accordingly. Serialization with the tail pass is by design -
-        // they never overlap.
-        lock.lock(); let pending = commitTask; lock.unlock()
-        _ = await pending?.value
+    private func noteCommitDeferred(seconds: Double = 2) {
         lock.lock()
-        var audio = Array(samples[committedCount...])
-        let committed = committedPieces
-        let lang = language
+        commitRetryAtCount = samples.count + Int(WhisperEngine.sampleRate * seconds)
+        lock.unlock()
+    }
+
+    /// Trip the abort flag, then wait out the preview task. Shared by stop and
+    /// cancel: every in-flight decode (preview, commit) unwinds in milliseconds
+    /// instead of running to completion on the inference lock.
+    private func stopPreview() async {
+        lock.lock(); let flag = decodeAbort; lock.unlock()
+        flag.abort()
+        previewTask?.cancel()
+        _ = await previewTask?.value
+        previewTask = nil
+    }
+
+    /// Reset per-session buffers. Call with `lock` held.
+    private func clearBuffersLocked() {
         samples.removeAll()
         committedPieces.removeAll()
         committedCount = 0
-        converter = nil
-        converterInputFormat = nil
+        conversion = nil
+    }
+
+    func endSession() async throws -> String {
+        // An aborted commit piece stays uncommitted; the tail below covers its audio.
+        await stopPreview()
+        lock.lock(); let pending = commitTask; lock.unlock()
+        _ = await pending?.value
+        lock.lock()
+        decodeAbort = WhisperAbortFlag()   // fresh flag for the tail decode
+        var audio = Array(samples[committedCount...])
+        let committed = committedPieces
+        let lang = language
+        clearBuffersLocked()
         lock.unlock()
 
         guard let modelURL, modelIsOnDisk else { throw unavailableError() }
@@ -291,11 +367,14 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         // piece runs through the identical pipeline, one at a time, so peak memory is
         // bounded by the segment length no matter how long the recording ran.
         // Below the threshold nothing changes: same single pass, same tuning.
+        let committedJoined = committed.joined(separator: " ")
         let tail: String
         if audio.count > Int(WhisperEngine.sampleRate * Self.segmentThreshold) {
-            tail = try await transcribeSegmented(audio, modelURL: modelURL, lang: lang)
+            tail = try await transcribeSegmented(audio, modelURL: modelURL, lang: lang,
+                                                 priorText: committedJoined)
         } else {
-            tail = try await transcribeOneShot(audio, modelURL: modelURL, lang: lang)
+            tail = try await transcribeOneShot(audio, modelURL: modelURL, lang: lang,
+                                               contextPrompt: committedJoined.isEmpty ? nil : Self.commitContextTail(committedJoined))
         }
         return (committed + (tail.isEmpty ? [] : [tail])).joined(separator: " ")
     }
@@ -308,7 +387,13 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
 
     /// The full single-pass pipeline: conditioning, inference, the rescue passes, and the
     /// hallucination guards. Unchanged from when it was inline in endSession.
-    private func transcribeOneShot(_ input: [Float], modelURL: URL, lang: String) async throws -> String {
+    /// `contextPrompt` is the tail of the text already committed before this piece
+    /// (mid-recording commits, segmented pieces): it rides the initial_prompt BEHIND
+    /// the glossary so the decoder keeps cross-piece continuity (names, style). The
+    /// hallucination guards below keep judging against the glossary alone - prior
+    /// real speech in the prompt must never count as prime to echo back.
+    private func transcribeOneShot(_ input: [Float], modelURL: URL, lang: String,
+                                   contextPrompt: String? = nil) async throws -> String {
         var audio = input
         let peakDiag = Self.peakWindowRMS(audio)
         Self.lastMeasuredPeak = Double(peakDiag)   // paired with the SNR below, for InputHealth
@@ -320,15 +405,12 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         // WHISPER-AWARE: genuinely quiet speech (whispering) can sit below the absolute gate
         // while still rising clearly above the mic's measured floor - that passes too.
         let peak = peakDiag
-        let quietButReal = analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3)
-            && analysis.activeSeconds >= 0.4
+        let quietButReal = Self.quietButReal(analysis)
         guard peak >= Self.silenceRMS || quietButReal else { return "" }
         // STATIONARY-NOISE REMOVAL, gated on measured SNR: below 15dB (a machine running
         // near the mic) the hum's spectral fingerprint is subtracted before anything
         // else. Clean audio never enters this path, so the healthy case is untouched.
-        let sIn = Double(max(analysis.speechLevel, 1e-6))
-        let fIn = Double(max(analysis.noiseFloor, 1e-6))
-        let snrIn: Double = 20 * log10(sIn / fIn)
+        let snrIn = Self.quickSNR(audio)
         // 14dB, not 15: at the boundary the subtraction costs whisper its punctuation
         // cues for no accuracy gain (borderline clips already transcribe correctly).
         if snrIn < 14 {
@@ -337,10 +419,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
             let strength: Float = snrIn < 9 ? Self.lowSNRDenoiseStrength : 1
             audio = SpeechEnhancer.denoiseStationary(audio, strength: strength)
             analysis = SpeechEnhancer.analyze(audio, sampleRate: WhisperEngine.sampleRate)
-            let sOut = Double(max(analysis.speechLevel, 1e-6))
-            let fOut = Double(max(analysis.noiseFloor, 1e-6))
-            let snrOut: Double = 20 * log10(sOut / fOut)
-            yapdiag(String(format: "denoise: stationary subtraction %.1fdB -> %.1fdB", snrIn, snrOut))
+            yapdiag(String(format: "denoise: stationary subtraction %.1fdB -> %.1fdB", snrIn, Self.quickSNR(audio)))
         }
         // Lift quiet speech to the level the model expects (no-op on healthy audio).
         var (conditioned, gain) = SpeechEnhancer.enhance(audio, analysis: analysis)
@@ -370,27 +449,26 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
 
         let path = modelURL.path
         let bias = promptBias   // vocabulary priming, captured for the detached decode closures
-        let isCancelled: () -> Bool = { [weak self] in
-            guard let self else { return true }
-            self.lock.lock(); defer { self.lock.unlock() }
-            return self.cancelled
-        }
+        let prompt = Self.decodePrompt(glossary: bias, context: contextPrompt)
+        lock.lock(); let abort = decodeAbort; lock.unlock()
 
-        // Inference is CPU/GPU-heavy; keep it off the cooperative pool's main lanes.
-        // NOTE: dual-pass arbitration (decode raw AND denoised, pick by whisper's mean
-        // token probability) was built and MEASURED here on 13 real noisy clips: the
-        // confidence signal chose confidently-wrong raw decodes over correct denoised
-        // ones ("Fasting their" beat the correct reading at p 0.605 vs 0.506), a net
-        // quality LOSS plus a doubled decode. Confidence is not truth in noise. Removed;
-        // transcribeScored remains for future work with a better arbitration signal.
-        var text = try await Task.detached(priority: .userInitiated) { [audio] in
-            try WhisperEngine.transcribe(modelPath: path, audio: audio, language: lang, initialPrompt: bias, isCancelled: isCancelled)
-        }.value
+        // One detached decode site for the main pass and both rescues. Inference is
+        // CPU/GPU-heavy; keep it off the cooperative pool's main lanes.
+        // NOTE: dual-pass arbitration by mean token probability was MEASURED on 13 real
+        // noisy clips: confident-wrong raw decodes beat correct denoised ones, a net
+        // quality LOSS at double cost. Confidence is not truth in noise. Removed.
+        func decode(_ samples: [Float], _ beam: BeamPolicy) async throws -> String {
+            try await Task.detached(priority: .userInitiated) {
+                try WhisperEngine.transcribe(modelPath: path, audio: samples, language: lang,
+                                             beam: beam, initialPrompt: prompt, abortFlag: abort)
+            }.value
+        }
+        var text = try await decode(audio, .adaptive)
         // NOT-FULLY-HEARD detection: the mic recorded clearly active speech for N seconds but
         // the transcript's word count doesn't plausibly cover it (or came back empty). One
         // rescue pass with a stronger lift - whichever result covers more speech wins.
         let words = text.split { $0.isWhitespace || $0.isNewline }.count
-        if !isCancelled(), SpeechEnhancer.coverageLooksShort(words: words, activeSeconds: analysis.activeSeconds)
+        if !abort.aborted, SpeechEnhancer.coverageLooksShort(words: words, activeSeconds: analysis.activeSeconds)
             || (text.isEmpty && analysis.activeSeconds >= 0.6) {
             let (rescued, rescueGain) = SpeechEnhancer.enhance(conditioned, analysis:
                 SpeechEnhancer.analyze(conditioned, sampleRate: WhisperEngine.sampleRate), boost: 1.6)
@@ -401,9 +479,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
                 // ADOPTED if it recovers more words. Beam-5 here would double its cost for
                 // a pass that usually loses - the accuracy comes from the main pass; this
                 // one's value is the extra gain lift, not the decoder.
-                let second = (try? await Task.detached(priority: .userInitiated) { [rescued] in
-                    try WhisperEngine.transcribe(modelPath: path, audio: rescued, language: lang, allowBeam: false, initialPrompt: bias, isCancelled: isCancelled)
-                }.value) ?? ""
+                let second = (try? await decode(rescued, .greedyOnly)) ?? ""
                 let secondWords = second.split { $0.isWhitespace || $0.isNewline }.count
                 if secondWords > words, !Self.isSilenceHallucination(second) {
                     yapdiag("speech rescue: adopted second pass (\(secondWords) vs \(words) words)")
@@ -430,14 +506,12 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         // adoption gate still means a wrong nomination only costs time, never a worse result.
         let fastAndShort = envRate > 6.3 && analysis.activeSeconds >= 1.5
             && SpeechEnhancer.coverageLooksShort(words: wordsNow, activeSeconds: analysis.activeSeconds)
-        if !isCancelled(), fastAndShort {
+        if !abort.aborted, fastAndShort {
             let slowed = SpeechEnhancer.stretch(conditioned, factor: 1.22)
             yapdiag(String(format: "rate: fast envelope (%.1f peaks/s) - trying a 1.22x-stretched pass", envRate))
             // GREEDY: a speculative candidate (adopted only if it recovers more words). The
             // time-stretch is what helps fast speech, not the beam - keep it cheap.
-            let second = (try? await Task.detached(priority: .userInitiated) { [slowed] in
-                try WhisperEngine.transcribe(modelPath: path, audio: slowed, language: lang, allowBeam: false, initialPrompt: bias, isCancelled: isCancelled)
-            }.value) ?? ""
+            let second = (try? await decode(slowed, .greedyOnly)) ?? ""
             let secondWords = second.split { $0.isWhitespace || $0.isNewline }.count
             if secondWords > wordsNow, !Self.isSilenceHallucination(second), !Self.isNonSpeechAnnotation(second) {
                 yapdiag("rate: adopted stretched pass (\(secondWords) vs \(wordsNow) words)")
@@ -520,7 +594,8 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     /// piece gets conditioning measured against ITS OWN room (which is more correct over
     /// half an hour than one global measurement), and the user sees text arrive as it goes
     /// instead of staring at a spinner.
-    private func transcribeSegmented(_ audio: [Float], modelURL: URL, lang: String) async throws -> String {
+    private func transcribeSegmented(_ audio: [Float], modelURL: URL, lang: String,
+                                     priorText: String = "") async throws -> String {
         let bounds = Self.segmentBounds(audio, sampleRate: WhisperEngine.sampleRate,
                                         target: Self.segmentTarget)
         yapdiag(String(format: "segmented: %.1fs split into %d pieces at silence",
@@ -531,19 +606,28 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
             if stop { break }
             // One segment alive at a time: the slice is copied here and released at the end
             // of the iteration, so peak memory never scales with the recording's length.
+            let soFar = ([priorText] + pieces).filter { !$0.isEmpty }.joined(separator: " ")
             let piece = Array(audio[range])
-            let text = try await transcribeOneShot(piece, modelURL: modelURL, lang: lang)
+            let text = try await transcribeOneShot(piece, modelURL: modelURL, lang: lang,
+                                                   contextPrompt: soFar.isEmpty ? nil : Self.commitContextTail(soFar))
             if !text.isEmpty { pieces.append(text) }
             yapdiag(String(format: "segmented: piece %d/%d -> %d chars",
                            index + 1, bounds.count, text.count))
-            // Publish progress: the finished text so far, so a long transcription visibly
-            // advances rather than looking hung.
+            // Publish progress: the finished text so far, so a long transcription
+            // visibly advances rather than looking hung.
             if !pieces.isEmpty, let publish = sessionUpdate {
-                let soFar = pieces.joined(separator: " ")
-                publish(TranscriptionUpdate(volatile: "", finalized: soFar))
+                let done = ([priorText] + pieces).filter { !$0.isEmpty }.joined(separator: " ")
+                publish(TranscriptionUpdate(volatile: "", finalized: done))
             }
         }
         return pieces.joined(separator: " ")
+    }
+
+    /// Index of the quietest window in `lo...hi` (first on a tie).
+    static func quietestWindow(_ rms: [Float], _ lo: Int, _ hi: Int) -> Int {
+        var best = lo
+        for i in lo...hi where rms[i] < rms[best] { best = i }
+        return best
     }
 
     /// Choose segment boundaries that land in silence. Walks 100 ms RMS windows, and for
@@ -553,16 +637,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     static func segmentBounds(_ audio: [Float], sampleRate: Double,
                               target: Double) -> [Range<Int>] {
         let window = max(1, Int(sampleRate / 10))            // 100 ms
-        var rms: [Float] = []
-        rms.reserveCapacity(audio.count / window + 1)
-        var start = 0
-        while start < audio.count {
-            let end = min(start + window, audio.count)
-            var sum: Float = 0
-            for i in start..<end { sum += audio[i] * audio[i] }
-            rms.append(sqrt(sum / Float(end - start)))
-            start = end
-        }
+        let rms = SpeechEnhancer.windowRMS(audio, sampleRate: sampleRate)
         guard !rms.isEmpty else { return [0..<audio.count] }
 
         let targetWindows = max(1, Int(target * 10))          // target in 100 ms units
@@ -579,18 +654,69 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
             let lo = max(cursor / window + 1, targetIndex - searchRadius)
             let hi = min(rms.count - 1, targetIndex + searchRadius)
             var cutIndex = targetIndex
-            if lo < hi {
-                var quietest = Float.greatestFiniteMagnitude
-                for i in lo...hi where rms[i] < quietest {
-                    quietest = rms[i]
-                    cutIndex = i
-                }
-            }
+            if lo < hi { cutIndex = quietestWindow(rms, lo, hi) }
             let cut = min(audio.count, max(cursor + window, cutIndex * window))
             bounds.append(cursor..<cut)
             cursor = cut
         }
         return bounds.filter { !$0.isEmpty }
+    }
+
+    /// Where to cut a mid-recording commit piece out of `region`, as a sample
+    /// index - or nil when no honest cut exists yet. Unlike segmentBounds,
+    /// which always cuts somewhere, this REFUSES unless the quietest window
+    /// near `targetSeconds` sits at the speech-activity gate (capped relative
+    /// to the speech level so a pause-free region cannot pass), a neighbour
+    /// is quiet too (>=200 ms of pause), and >=1.5 s remains after the cut.
+    static func commitCutIndex(in region: [Float], sampleRate: Double,
+                               targetSeconds: Double) -> Int? {
+        let window = max(1, Int(sampleRate / 10))            // 100 ms
+        guard region.count > window * 4 else { return nil }
+        let analysis = SpeechEnhancer.analyze(region, sampleRate: sampleRate)
+        let rms = analysis.windowRMS
+        let gate = max(0.0012, min(max(analysis.noiseFloor * 2.5, 0.0025), analysis.speechLevel * 0.35))
+        let targetWindow = Int(targetSeconds * 10)
+        let radius = max(1, targetWindow / 4)
+        let lo = max(1, targetWindow - radius)
+        let hi = min(rms.count - 1, targetWindow + radius)
+        guard lo <= hi else { return nil }
+        let best = quietestWindow(rms, lo, hi)
+        guard rms[best] <= gate else { return nil }
+        let neighbourQuiet = (best > 0 && rms[best - 1] <= gate * 1.5)
+            || (best + 1 < rms.count && rms[best + 1] <= gate * 1.5)
+        guard neighbourQuiet else { return nil }
+        let cut = min(region.count, max(window, best * window + window / 2))
+        guard cut >= Int(sampleRate * 3),
+              region.count - cut >= Int(sampleRate * 1.5) else { return nil }
+        return cut
+    }
+
+    /// The prompt context a follow-on piece is primed with: the last ~160
+    /// characters of the text before it, snapped forward to a whole word.
+    /// Whisper reads the initial_prompt as the transcript so far; 160 chars is
+    /// one or two sentences - enough for name/style continuity, far inside the
+    /// prompt-token budget beside the 200-char glossary.
+    static func commitContextTail(_ text: String) -> String {
+        let maxChars = 160
+        guard text.count > maxChars else { return text }
+        var tail = String(text.suffix(maxChars))
+        if let space = tail.firstIndex(of: " ") {
+            tail = String(tail[tail.index(after: space)...])
+        }
+        return tail
+    }
+
+    /// The decoder prompt: glossary first, prior-text context behind it.
+    static func decodePrompt(glossary: String?, context: String?) -> String? {
+        let parts = [glossary, context].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
+    /// Genuinely quiet speech: under the absolute silence gate yet clearly above the
+    /// mic's own floor long enough to be words, not a breath. One definition, used by
+    /// the preview gate and the final energy gate.
+    static func quietButReal(_ analysis: SpeechEnhancer.Analysis) -> Bool {
+        analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3) && analysis.activeSeconds >= 0.4
     }
 
     /// Below this the clip is treated as silence outright; below `confidentSpeechRMS` it can
@@ -601,18 +727,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     /// The loudest 100 ms window in the clip - a cheap "did anyone actually speak?" measure
     /// that ignores how LONG the silence lasted (a 3-second silent hold has a quiet peak too).
     static func peakWindowRMS(_ audio: [Float]) -> Float {
-        let window = Int(sampleRate / 10)   // 100 ms
-        guard !audio.isEmpty else { return 0 }
-        var peak: Float = 0
-        var start = 0
-        while start < audio.count {
-            let end = min(start + window, audio.count)
-            var sum: Float = 0
-            for i in start..<end { sum += audio[i] * audio[i] }
-            peak = max(peak, sqrt(sum / Float(end - start)))
-            start = end
-        }
-        return peak
+        SpeechEnhancer.windowRMS(audio, sampleRate: sampleRate).max() ?? 0
     }
 
     /// Stock phrases whisper invents from silence/noise (well documented upstream).
@@ -683,7 +798,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
               let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)),
               let span = Range(m.range(at: 1), in: text), let whole = Range(m.range, in: text) else { return text }
         let inner = String(text[span]).dropFirst().dropLast()
-        let words = inner.split { !$0.isLetter && $0 != "'" }
+        let words = wordList(String(inner))
         guard !words.isEmpty, words.count <= 6, !inner.contains(where: { $0.isNumber }) else { return text }
         yapdiag("whisper: dropped leading stage direction \(String(text[span]).debugDescription)")
         return String(text[whole.upperBound...])
@@ -728,15 +843,18 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         return inner.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Lowercased words, apostrophes kept ("don't" stays one word). The one splitter
+    /// the text guards share.
+    static func wordList(_ s: String) -> [String] {
+        s.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init)
+    }
+
     /// True when a short output is made ENTIRELY of words from the priming glossary: the
     /// decoder reading its initial_prompt back at noise rather than hearing speech.
     static func isGlossaryEcho(_ text: String, prompt: String) -> Bool {
-        func words(_ s: String) -> [String] {
-            s.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init)
-        }
         let body = prompt.hasPrefix("Glossary:") ? String(prompt.dropFirst("Glossary:".count)) : prompt
-        let glossary = Set(words(body))
-        let spoken = words(text)
+        let glossary = Set(wordList(body))
+        let spoken = wordList(text)
         guard !spoken.isEmpty, spoken.count <= 8, !glossary.isEmpty else { return false }
         return spoken.allSatisfy { glossary.contains($0) }
     }
@@ -744,7 +862,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     /// The priming vocabulary as lowercased words, so an echoed name can be recognised.
     static func primeNames(_ prompt: String?) -> Set<String> {
         guard let prompt else { return [] }
-        return Set(prompt.lowercased().split { !$0.isLetter && $0 != "'" }.map(String.init).filter { $0.count > 1 })
+        return Set(wordList(prompt).filter { $0.count > 1 })
     }
 
     static func isSilenceHallucination(_ text: String) -> Bool {
@@ -796,16 +914,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     /// A run of two is left alone: "No. No." is real speech.
     static func collapseRepetitions(_ text: String) -> String {
         guard text.count >= 40 else { return text }
-        // Split keeping the terminator with its sentence, so the join is lossless.
-        var sentences: [String] = []
-        var current = ""
-        for ch in text {
-            current.append(ch)
-            if ".!?".contains(ch) || ch == "\n" {
-                sentences.append(current); current = ""
-            }
-        }
-        if !current.isEmpty { sentences.append(current) }
+        let sentences = RepetitionGuard.sentences(text)
         guard sentences.count >= 3 else { return text }
         func words(_ s: String) -> [String] {
             s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
@@ -818,7 +927,6 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
             return true
         }
         var out: [String] = []
-        var runStart = 0
         var removed = 0
         var i = 0
         while i < sentences.count {
@@ -830,9 +938,8 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
             } else {
                 out.append(contentsOf: sentences[i..<j])
             }
-            runStart = j; i = j
+            i = j
         }
-        _ = runStart
         if removed > 0 {
             yapdiag("whisper: collapsed a repetition loop (\(removed) repeated sentences removed)")
             return RepetitionGuard.collapseBlocks(out.joined().trimmingCharacters(in: .whitespaces)).text
@@ -892,16 +999,10 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     }
 
     func cancel() async {
-        previewTask?.cancel()
-        _ = await previewTask?.value
-        previewTask = nil
+        await stopPreview()
         lock.lock()
         cancelled = true
-        samples.removeAll()
-        committedPieces.removeAll()
-        committedCount = 0
-        converter = nil
-        converterInputFormat = nil
+        clearBuffersLocked()
         lock.unlock()
     }
 
@@ -917,14 +1018,16 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     /// Load the model into RAM ahead of need (launch, user activity after a cooldown
     /// eviction) so no dictation ever pays the multi-second cold-load at stop time. Also runs
     /// ONE throwaway inference on a short silent buffer: the first whisper_full JIT-compiles
-    /// the Metal kernels (a large slice of the cold cost), so warming only the context still
-    /// left the first REAL dictation paying the shader compile. This makes the first dictation
+    /// the Metal kernels AND pays the Core ML encoder's one-time Neural Engine
+    /// specialization (measured 7.6 s cold on the bundled Turbo), so warming only the context
+    /// still left the first REAL dictation paying both. This makes the first dictation
     /// fully warm - model loaded AND kernels built.
-    /// Paths whose Metal kernels have already been compiled by a throwaway decode. Guarded
-    /// by contextLock; cleared on eviction. Without this memo the activity monitor's
-    /// warmSpeechModel() ran a full silent decode every few seconds of typing, holding
-    /// the inference lock and burning GPU for nothing.
-    nonisolated(unsafe) private static var kernelsWarmedFor: Set<String> = []
+    /// Whether the cached context already paid its one-time kernel/ANE warm decode.
+    /// One context is cached at a time, so one flag is the whole state. Guarded by
+    /// contextLock; reset whenever the context is freed (path change, eviction).
+    /// Without this memo the activity monitor's warmSpeechModel() ran a full silent
+    /// decode every few seconds of typing, burning GPU for nothing.
+    nonisolated(unsafe) private static var kernelsWarmed = false
 
     static func warmContext(at path: String) {
         Task.detached(priority: .utility) {
@@ -935,13 +1038,13 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
             guard loaded else { return }
             let alreadyWarm: Bool = {
                 contextLock.lock(); defer { contextLock.unlock() }
-                return kernelsWarmedFor.contains(path)
+                return kernelsWarmed
             }()
             if alreadyWarm { return }
             let silence = [Float](repeating: 0, count: Int(sampleRate * 1.2))
             _ = try? WhisperEngine.transcribe(modelPath: path, audio: silence, language: "en",
-                                              allowBeam: false, isCancelled: { false })
-            contextLock.lock(); kernelsWarmedFor.insert(path); contextLock.unlock()
+                                              beam: .greedyOnly)
+            contextLock.lock(); kernelsWarmed = true; contextLock.unlock()
         }
     }
 
@@ -953,7 +1056,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         if let context = cachedContext { whisper_free(context) }
         cachedContext = nil
         cachedPath = nil
-        kernelsWarmedFor.removeAll()   // a fresh context recompiles its kernels
+        kernelsWarmed = false   // a fresh context recompiles its kernels
     }
 
     private static func sharedContext(for modelPath: String) throws -> OpaquePointer {
@@ -963,6 +1066,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         if let old = cachedContext { whisper_free(old) }
         cachedContext = nil
         cachedPath = nil
+        kernelsWarmed = false
         var contextParams = whisper_context_default_params()
         contextParams.use_gpu = true
         // Flash attention: same math, fused kernels - a large Metal speedup for free.
@@ -975,33 +1079,17 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         return context
     }
 
-    /// Cheap clip-level SNR estimate: speech level (92nd percentile of 100ms RMS windows)
-    /// over noise floor (15th percentile), in dB. Same percentile scheme SpeechEnhancer
-    /// uses, kept self-contained so the decode choice needs no plumbing.
     /// Over-subtraction multiplier used below 9 dB (1.0 = the everyday 1.2 alpha).
     /// Measured on four 7-8 dB quiet-talker clips: 1.0, 1.25 and 1.5 produced the same
     /// transcripts word for word. Subtraction is not the lever at that ratio, so it
     /// stays at 1.0; the knob remains for the harness.
     nonisolated(unsafe) static var lowSNRDenoiseStrength: Float = 1.0
 
+    /// Clip-level SNR in dB from the enhancer percentiles (speech p92 / floor p15).
     private static func quickSNR(_ audio: [Float]) -> Double {
-        let window = 1600   // 100ms at 16kHz
-        guard audio.count >= window * 4 else { return 100 }
-        var rms: [Float] = []
-        rms.reserveCapacity(audio.count / window + 1)
-        var start = 0
-        while start < audio.count {
-            let end = min(start + window, audio.count)
-            var sum: Float = 0
-            for i in start..<end { sum += audio[i] * audio[i] }
-            rms.append(sqrt(sum / Float(end - start)))
-            start = end
-        }
-        let sorted = rms.sorted()
-        func pct(_ p: Double) -> Float { sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))] }
-        let floorLevel = max(pct(0.15), 1e-6)
-        let speech = max(pct(0.92), 1e-6)
-        return 20 * log10(Double(speech / floorLevel))
+        guard audio.count >= 6400 else { return 100 }   // 4x 100ms windows at 16kHz
+        let analysis = SpeechEnhancer.analyze(audio, sampleRate: sampleRate)
+        return 20 * log10(Double(max(analysis.speechLevel, 1e-6) / max(analysis.noiseFloor, 1e-6)))
     }
 
     /// whisper.cpp decodes in fixed 30 s windows. Without timestamp tokens (never wanted in
@@ -1029,35 +1117,31 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
     }
 
     private static func transcribe(modelPath: String, audio: [Float], language: String,
-                                   allowBeam: Bool = true, initialPrompt: String? = nil,
-                                   isCancelled: @escaping () -> Bool) throws -> String {
+                                   beam: BeamPolicy = .adaptive, initialPrompt: String? = nil,
+                                   abortFlag: WhisperAbortFlag? = nil) throws -> String {
         let pieces = windowPieces(audio)
         guard pieces.count > 1 else {
-            return try transcribeScored(modelPath: modelPath, audio: audio, language: language,
-                                        allowBeam: allowBeam, initialPrompt: initialPrompt,
-                                        isCancelled: isCancelled).text
+            return try decodeWindow(modelPath: modelPath, audio: audio, language: language,
+                                    beam: beam, initialPrompt: initialPrompt, abortFlag: abortFlag)
         }
         yapdiag(String(format: "whisper: %.1fs cut at pauses into %d windows", Double(audio.count) / sampleRate, pieces.count))
         let minSamples = Int(sampleRate * 1.2)
         var parts: [String] = []
         for range in pieces {
-            if isCancelled() { break }
+            if abortFlag?.aborted == true { break }
             var piece = Array(audio[range])
             if piece.count < minSamples { piece.append(contentsOf: repeatElement(0, count: minSamples - piece.count)) }
-            let text = try transcribeScored(modelPath: modelPath, audio: piece, language: language,
-                                            allowBeam: allowBeam, initialPrompt: initialPrompt,
-                                            isCancelled: isCancelled).text
+            let text = try decodeWindow(modelPath: modelPath, audio: piece, language: language,
+                                        beam: beam, initialPrompt: initialPrompt, abortFlag: abortFlag)
             if !text.isEmpty { parts.append(text) }
         }
         return parts.joined(separator: " ")
     }
 
-    /// Like transcribe, but also reports whisper's OWN mean per-token probability - the
-    /// model's confidence in what it wrote. Used to arbitrate between the raw and the
-    /// denoised decode of a noisy clip: whichever reading the model believed more, wins.
-    private static func transcribeScored(modelPath: String, audio: [Float], language: String,
-                                         allowBeam: Bool = true, initialPrompt: String? = nil,
-                                         isCancelled: @escaping () -> Bool) throws -> (text: String, confidence: Double) {
+    /// One whisper_full over a single <=30 s window.
+    private static func decodeWindow(modelPath: String, audio: [Float], language: String,
+                                     beam: BeamPolicy = .adaptive, initialPrompt: String? = nil,
+                                     abortFlag: WhisperAbortFlag? = nil) throws -> String {
         inferenceLock.lock()
         defer { inferenceLock.unlock() }
         let context = try sharedContext(for: modelPath)
@@ -1067,15 +1151,16 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         // lost the "isn't" in "the app isn't able to understand me" (6dB SNR room noise;
         // beam search recovered it). Beam-5 costs a few times more compute, so it only
         // engages when the clip actually measures noisy - turbo transcribes 17s in ~0.4s,
-        // leaving plenty of headroom. Live PREVIEW passes never beam (allowBeam false):
+        // leaving plenty of headroom. Live PREVIEW passes never beam (.greedyOnly):
         // provisional text repainted every 1.5s doesn't justify 5x compute while the CPU
         // is already recording, and in a noisy room every preview pass was beaming.
-        let snrDB = allowBeam ? Self.quickSNR(audio) : 100
+        let adaptive = beam == .adaptive
+        let snrDB = adaptive ? Self.quickSNR(audio) : 100
         // Clipping counts as degradation too - and it RAISES the measured SNR, so a
         // clipped shout in a loud room sails past the SNR gate looking pristine while
         // whisper reads square waves ("Detailed." from a full sentence).
         var clipped = 0
-        if allowBeam { for s in audio where abs(s) > 0.985 { clipped += 1 } }
+        if adaptive { for s in audio where abs(s) > 0.985 { clipped += 1 } }
         let clippedFrac = Double(clipped) / Double(max(1, audio.count))
         // Gate at 18 dB, not 12. Real-world microphone dictation (built-in mics, ordinary
         // rooms, fans) measures 12-16 dB SNR here - captured logs from a live user showed
@@ -1084,7 +1169,7 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         // 25-40 dB, so an 18 dB gate still leaves genuinely-clean audio on fast greedy and
         // moves the common noisy case onto beam-5. Beam is a superset search of greedy, so
         // this only ever helps accuracy; the cost is compute, and turbo has headroom to spare.
-        let noisy = allowBeam && (snrDB < 18 || clippedFrac > 0.001)
+        let noisy = adaptive && (snrDB < 18 || clippedFrac > 0.001)
         // NOTE: beam-3-always for quantized models was tried here and measured on 60 real
         // dictations: no accuracy gain over adaptive greedy/beam-5 (7.0% vs 6.5% divergence
         // from the fp16 reference), so it was removed. Adaptive decoding stands.
@@ -1125,27 +1210,36 @@ final class WhisperEngine: TranscriptionEngine, @unchecked Sendable {
         defer { if let promptCString { free(promptCString) } }
         if let promptCString { params.initial_prompt = UnsafePointer(promptCString) }
 
+        // ggml polls this during graph compute; returning true unwinds the decode
+        // within milliseconds. The closure must not capture (C function pointer):
+        // the flag rides in as user data, unretained - every caller holds its flag
+        // for the whole session, far past this call.
+        if let abortFlag {
+            params.abort_callback = { data in
+                guard let data else { return false }
+                return Unmanaged<WhisperAbortFlag>.fromOpaque(data).takeUnretainedValue().aborted
+            }
+            params.abort_callback_user_data = Unmanaged.passUnretained(abortFlag).toOpaque()
+        }
+
         let status = audio.withUnsafeBufferPointer { pointer in
             whisper_full(context, params, pointer.baseAddress, Int32(pointer.count))
         }
         guard status == 0 else {
+            // An aborted decode is not a failure - the caller asked for this stop
+            // (preview superseded at the stop press, session cancelled). Empty
+            // text is the answer; an error would surface as a bogus failure.
+            if abortFlag?.aborted == true { return "" }
             throw TranscriptionError.unavailable(String(localized: "Transcription failed (whisper error \(status)). Try again or switch models."))
         }
-        if isCancelled() { return ("", 0) }
+        if abortFlag?.aborted == true { return "" }
 
         var text = ""
-        var pSum = 0.0
-        var pCount = 0
         for i in 0..<whisper_full_n_segments(context) {
             if let segment = whisper_full_get_segment_text(context, i) {
                 text += String(cString: segment)
             }
-            for t in 0..<whisper_full_n_tokens(context, i) {
-                pSum += Double(whisper_full_get_token_p(context, i, t))
-                pCount += 1
-            }
         }
-        let confidence = pCount > 0 ? pSum / Double(pCount) : 0
-        return (text.trimmingCharacters(in: .whitespacesAndNewlines), confidence)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

@@ -198,7 +198,7 @@ final class DictationController {
     private let aiTransformer = FoundationModelsTransformer()
     /// Live FFT spectrum + level for the panel visualizer, read every display frame.
     let visualData = AudioVisualData(bands: 26)
-    private var engine: TranscriptionEngine?
+    private var engine: WhisperEngine?
 
     private var sessionStart = Date()
     private var sessionMode: Mode
@@ -868,6 +868,11 @@ final class DictationController {
             // If the speech model still has to load (cold Whisper context), say so - a slow first
             // transcribe used to look frozen. An engine with nothing to load reports nil.
             statusDetail = engine.modelLoadingDetail
+            // OVERLAP: classify the committed prefix beside the tail decode (see
+            // startEarlyVerdict). The verdict point below re-runs the deterministic
+            // stages on the FULL text and only consumes this task when they still
+            // don't settle it - a trailing directive or sign-off still wins.
+            let earlyVerdict = startEarlyVerdict(engine: engine)
             do {
                 // STAGE STOPWATCH: one line per stage so "where did the time go" is
                 // answerable from the diagnostics alone.
@@ -885,6 +890,7 @@ final class DictationController {
                 // them, so a verification code lands in its field cleanly.
                 if let code = SpokenDigits.collapse(raw) {
                     yapdiag("digits: \(code.count) spoken digits -> \(code)")
+                    earlyVerdict?.cancel()
                     sessionAutoVerdict = nil
                     await finish(sid: sid, raw: raw, final: code)
                     return
@@ -916,7 +922,14 @@ final class DictationController {
                     } else {
                         setPhase(.transforming)
                         statusDetail = String(localized: "Reading the room…")
-                        verdict = await classifyForAutoMode(source)
+                        // The early task (started before the tail decode) classified the
+                        // same first 400 characters this call would read; take its answer.
+                        if let earlyVerdict {
+                            verdict = await earlyVerdict.value
+                            yapdiag("auto: verdict from early classify")
+                        } else {
+                            verdict = await classifyForAutoMode(source)
+                        }
                         statusDetail = nil
                     }
                     guard sid == sessionID else { return }
@@ -1007,6 +1020,7 @@ final class DictationController {
         yapdiag("stop: final.len=\(text.count) -> finish")
                 await finish(sid: sid, raw: raw, final: text)
             } catch {
+                earlyVerdict?.cancel()
                 yapdiag("stop: THREW \(error)")
                 guard sid == sessionID else { return }
                 self.engine = nil
@@ -1609,14 +1623,14 @@ final class DictationController {
     var suppressModelWarmUntil = Date.distantPast
 
 
-    /// The single place the active speech model is decided, now power-aware.
-    /// Order: the mode's battery override (on battery) -> the mode's model -> the
-    /// energy-adaptive global pair -> the plain global selection.
     private func deliveryTargetIsFrontmost() -> Bool {
         guard let target = sessionTargetApp else { return false }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
     }
 
+    /// The single place the active speech model is decided, now power-aware.
+    /// Order: the mode's battery override (on battery) -> the mode's model -> the
+    /// energy-adaptive global pair -> the plain global selection.
     func resolvedSpeechModelID(for mode: Mode) -> String {
         let onAC = PowerMonitor.shared.onACPower
         // "apple" was the removed Apple Speech engine. A pick of it saved by an older version
@@ -1645,9 +1659,7 @@ final class DictationController {
 
     func warmSpeechModel() {
         guard Date() >= suppressModelWarmUntil else { return }
-        let modelID = resolvedSpeechModelID(for: activeMode)
-        guard let model = models.model(id: modelID), model.runtime != .apple,
-              let url = models.downloads.localURL(for: model) else { return }
+        guard let (_, url) = resolvedWhisperModel(for: activeMode) else { return }
         WhisperEngine.warmContext(at: url.path)
         // The re-warmed model must not become PERMANENTLY resident: the eviction clock
         // restarts, exactly as it does after a dictation. Without this, one keystroke
@@ -1665,7 +1677,7 @@ final class DictationController {
     func warmLanguageModel() {
         guard settings.aiCleanupEnabled else { return }   // nothing to warm when analysis is off
         guard Date() >= suppressModelWarmUntil else { return }
-        let modelID = activeMode.languageModelID ?? settings.selectedLanguageModelID
+        let modelID = resolvedLanguageModelID(for: activeMode)
         guard modelID != "apple", let model = models.model(id: modelID), model.runtime == .llamaCpp,
               let url = models.downloads.localURL(for: model) else { return }
         LlamaEngine.fullWarm(modelPath: url.path)
@@ -1690,7 +1702,13 @@ final class DictationController {
         resolvedWhisperModel(for: activeMode).map { "whisper:\($0.model.id)" } ?? "none"
     }
 
-    private func makeEngine(for mode: Mode) -> TranscriptionEngine {
+    private func makeEngine(for mode: Mode, livePreview: Bool? = nil) -> WhisperEngine {
+        // The one engine construction site (selected, fallback, and no-model cases).
+        // The engine is fully configured at init; nothing mutates it afterwards.
+        func make(_ url: URL?, _ name: String, bias: String? = nil) -> WhisperEngine {
+            WhisperEngine(modelURL: url, modelName: name,
+                          livePreview: livePreview ?? settings.livePreviewEnabled, promptBias: bias)
+        }
         let modelID = resolvedSpeechModelID(for: mode)
         do {
             // Only hand off to whisper when the selected file is actually on disk; otherwise
@@ -1698,8 +1716,6 @@ final class DictationController {
             // the chosen one downloads.
             if let (model, url) = resolvedWhisperModel(for: mode) {
                 yapdiag("makeEngine: WHISPER \(model.displayName) at \(url.path)")
-                let engine = WhisperEngine(modelURL: url, modelName: model.displayName)
-                engine.livePreview = settings.livePreviewEnabled
                 // VOCABULARY PRIMING: bias Whisper toward the user's own words up front, so it
                 // hears names/jargon right instead of the dictionary only fixing them afterward.
                 // Dictionary terms plus the LIVE working vocabulary: distinctive words and
@@ -1743,9 +1759,8 @@ final class DictationController {
                 // "Ryannick:", "Reinhardt:" (Sep 12 to 16, 2026). A plain comma list reads as a
                 // prior sentence, which is all the prime is meant to be.
                 let bias: String? = kept.isEmpty ? nil : kept.joined(separator: ", ") + "."
-                engine.promptBias = bias
                 if let bias { yapdiag("makeEngine: primed \(bias.count) chars (recent: \(recent.joined(separator: "|")))") }
-                return engine
+                return make(url, model.displayName, bias: bias)
             }
             yapdiag("makeEngine: model \(modelID) selected but NOT on disk")
         }
@@ -1753,12 +1768,10 @@ final class DictationController {
         // than dead-ending, and log which one took over so a mishearing is traceable.
         if let fallback = models.catalogFallbackWhisperURL() {
             yapdiag("makeEngine: WHISPER fallback \(fallback.name) at \(fallback.url.path)")
-            let engine = WhisperEngine(modelURL: fallback.url, modelName: fallback.name)
-            engine.livePreview = settings.livePreviewEnabled
-            return engine
+            return make(fallback.url, fallback.name)
         }
         yapdiag("makeEngine: no Whisper model on disk at all")
-        return UnavailableEngine(message: String(localized: "No speech model is installed. Download one on the AI Models page."))
+        return make(nil, "No speech engine")
     }
 
     /// Hard ceiling on a single dictation, independent of the user's own limits. Nobody
@@ -2030,6 +2043,20 @@ final class DictationController {
         out = commands.apply(to: out)
         if mode.trimTrailingNewlines ?? settings.trimTrailingNewlines { out = out.trimmingCharacters(in: .whitespacesAndNewlines) }
         return out
+    }
+
+    /// Start Auto classification on the committed prefix, to run beside the tail
+    /// decode. Returns nil when Auto is off/suspended, the prefix is under 500
+    /// characters (the classifier reads 400; the margin keeps a trailing
+    /// directive, stripped later, from pulling different words into them), or
+    /// a deterministic stage already settles the prefix.
+    private func startEarlyVerdict(engine: WhisperEngine) -> Task<AutoContext.Verdict, Never>? {
+        guard settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended else { return nil }
+        let prefix = engine.committedTextSnapshot
+        guard prefix.count >= 500, AutoContext.screen(prefix) == nil,
+              AutoContext.destinationBias(bundleID: sessionBundleID) == nil else { return nil }
+        yapdiag("auto: early classify started on \(prefix.count) committed chars")
+        return Task { await classifyForAutoMode(prefix) }
     }
 
     /// One-word AI classification for Auto mode's ambiguous cases. Any failure or absence of an
@@ -2435,8 +2462,7 @@ final class DictationController {
     /// effects - no clipboard, no insertion, no history, no UI phases.
     func debugTranscribeQuiet(_ url: URL) async throws -> String {
         let mode = activeMode
-        let engine = makeEngine(for: mode)
-        (engine as? WhisperEngine)?.livePreview = false
+        let engine = makeEngine(for: mode, livePreview: false)
         try await engine.beginSession(localeIdentifier: mode.localeIdentifier ?? settings.localeIdentifier) { _ in }
         try await MediaAudioDecoder.decode(url: url) { buffer in engine.append(buffer) }
         return try await engine.endSession()
@@ -2455,8 +2481,7 @@ final class DictationController {
         setPhase(.transcribing)
         Task {
             do {
-                let engine = makeEngine(for: mode)
-                (engine as? WhisperEngine)?.livePreview = false   // no UI wants partials here
+                let engine = makeEngine(for: mode, livePreview: false)   // no UI wants partials here
                 try await engine.beginSession(localeIdentifier: locale) { _ in }
                 // Decode the audio track of ANY media file - audio or video, any extension - so
                 // an .mp4, a .mov, or a renamed clip all work, not just AVAudioFile's formats.
@@ -2569,7 +2594,7 @@ final class DictationController {
     /// engine so it doesn't disturb the live-dictation state.
     func transcribe(fileURL url: URL, mode: Mode) async throws -> String {
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
-        let engine = makeEngine(for: mode)
+        let engine = makeEngine(for: mode, livePreview: false)
         try await engine.beginSession(localeIdentifier: locale) { _ in }
         try await MediaAudioDecoder.decode(url: url) { engine.append($0) }
         let raw = try await engine.endSession()
