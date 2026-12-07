@@ -133,7 +133,7 @@ struct CommandsView: View {
                 })
             }
             .padding(Metrics.cardPad)
-            .innerWell(radius: Metrics.sectionRadius)
+            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
         }
     }
 

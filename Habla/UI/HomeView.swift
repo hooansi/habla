@@ -113,7 +113,7 @@ struct HomeView: View {
         }
         .padding(12)
         .padding(.trailing, 14)   // room so text never runs under the close button
-        .innerWell(radius: Metrics.panelRadius)
+        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
         .overlay(alignment: .topTrailing) {
             Button { state.settings.hasDismissedHomeNote = true } label: {
                 Image(systemName: "xmark.circle.fill")
@@ -150,7 +150,7 @@ struct HomeView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .innerWell(radius: Metrics.panelRadius)
+        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
     }
 
     /// Compact, closable pointer to Dictionaries - same pattern as the one-key note.
@@ -166,7 +166,7 @@ struct HomeView: View {
         }
         .padding(10)
         .padding(.trailing, 14)
-        .innerWell(radius: Metrics.panelRadius)
+        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
         .overlay(alignment: .topTrailing) {
             Button { state.settings.hasDismissedDictionaryTip = true } label: {
                 Image(systemName: "xmark.circle.fill")

@@ -61,7 +61,7 @@ struct ActionsView: View {
             .font(.caption)
         }
         .padding(Metrics.cardPad)
-        .innerWell(radius: Metrics.sectionRadius)
+        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
     }
 
     // MARK: Bindings

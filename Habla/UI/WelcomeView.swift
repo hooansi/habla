@@ -357,10 +357,7 @@ struct WelcomeView: View {
                         .stroke(Color.secondary.opacity(0.1), lineWidth: 0.5))
             }
             .padding(12)
-            .background(Color.secondary.opacity(0.05),
-                        in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                .stroke(Color.secondary.opacity(0.1), lineWidth: 0.5))
+            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .frame(maxWidth: 480)
 
             VStack(spacing: 10) {
