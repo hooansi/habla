@@ -1114,8 +1114,12 @@ final class DictationController {
                     app.activate(options: [.activateIgnoringOtherApps])
                     try? await Task.sleep(nanoseconds: 300_000_000)
                 }
-                await TextInserter.deliver(trimmed, target: target, method: method, restoreClipboard: restore)
-                self?.announce(String(localized: "Inserted"))
+                let outcome = await TextInserter.deliver(trimmed, target: target, method: method, restoreClipboard: restore)
+                if outcome == .copiedNoPasteTarget {
+                    self?.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+                } else {
+                    self?.announce(String(localized: "Inserted"))
+                }
             }
         }, discard: { [weak self] in
             self?.announce(String(localized: "Discarded"))
@@ -1213,6 +1217,10 @@ final class DictationController {
                 if quickEditHandled { sessionOutcome = "voice quick edit" }
             }
             var reviewHandled = false
+            // Delivery found no editable focus (desktop, page with no input): the text
+            // went to the clipboard instead. The closing announcement must not claim
+            // "Inserted" for it.
+            var copiedForNoTarget = false
             if !text.isEmpty, !quickEditHandled, settings.reviewBeforeInsert,
                target != .clipboardOnly, liveTypedText.isEmpty,
                // Long-only scope: short phrases auto-insert; the long ones - where a silent
@@ -1363,15 +1371,27 @@ final class DictationController {
                         }
                     }
                 }
-                await TextInserter.deliver(delivered, target: deliveryTarget,
+                let outcome = await TextInserter.deliver(delivered, target: deliveryTarget,
                                      method: method,
                                      restoreClipboard: settings.restoreClipboard,
                                      presurround: presurround)
+                // Nowhere to paste: the transcript is on the clipboard and stays
+                // there (deliver restores nothing on this path). Treat the delivery
+                // as clipboard-only from here on - no lastInsert, no after-insert
+                // Return into a window that received no text - and show it. The old
+                // behavior pasted into the void, restored the user's clipboard over
+                // the transcript, and still said "Inserted".
+                if outcome == .copiedNoPasteTarget {
+                    deliveryTarget = .clipboardOnly
+                    copiedForNoTarget = true
+                    flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+                }
                 sessionDelivered = delivered
                 sessionOutcome = deliveryTarget == .clipboardOnly
-                    ? (announcedAXFallback ? "failed: needs Accessibility, copied instead" : "copied to clipboard")
+                    ? (announcedAXFallback ? "failed: needs Accessibility, copied instead"
+                       : copiedForNoTarget ? "failed: no paste target, copied instead" : "copied to clipboard")
                     : (method == .type ? "typed" : "pasted")
-                if deliveryTarget == .clipboardOnly, target != .clipboardOnly, !announcedAXFallback {
+                if deliveryTarget == .clipboardOnly, target != .clipboardOnly, !announcedAXFallback, !copiedForNoTarget {
                     announce(String(localized: "Copied to clipboard"))
                 }
                 if deliveryTarget != .clipboardOnly {
@@ -1407,7 +1427,8 @@ final class DictationController {
                 announce(String(localized: "Nothing heard"))
             } else if reviewHandled {
                 announce(String(localized: "Ready to review"))
-            } else if !quickEditHandled {
+            } else if !quickEditHandled, !copiedForNoTarget {
+                // copiedForNoTarget already flashed (and announced) its own message.
                 announce(target == .clipboardOnly ? String(localized: "Copied to clipboard") : String(localized: "Inserted"))
             }
             // Say it the moment it happens, not on a settings page later: under the measured
@@ -2493,21 +2514,27 @@ final class DictationController {
                 }
                 setPhase(.transforming)
                 let text = await polish(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
-                // Always keep it on the clipboard as a reliable fallback, then - if we know which
-                // app was active when the file was picked - type it in at the cursor, just like a
-                // live dictation, instead of making the user paste it themselves.
-                TextInserter.setClipboard(text)
+                // If we know which app was active when the file was picked, type it in
+                // at the cursor, just like a live dictation. Otherwise keep it on the
+                // clipboard as a reliable fallback. The clipboard write must NOT come
+                // first: the paste path snapshots the clipboard to restore it later,
+                // and a transcript already sitting there made the "restore" put the
+                // transcript back - the user's copied content was lost on a good paste.
                 var inserted = false
+                var delivered: TextInserter.DeliveryOutcome?
                 if settings.autoInsert, let target, !text.isEmpty,
                    target.bundleIdentifier != Bundle.main.bundleIdentifier, !target.isTerminated {
                     setPhase(.inserting)
                     if await activate(target) {
-                        await TextInserter.deliver(text, target: .insertAtCursor,
+                        delivered = await TextInserter.deliver(text, target: .insertAtCursor,
                                              method: mode.insertionMethod ?? settings.insertionMethod,
                                              restoreClipboard: settings.restoreClipboard)
-                        inserted = true
+                        inserted = delivered == .inserted
                     }
                 }
+                // deliver() already put the text on the clipboard when there was
+                // nowhere to paste; only a delivery that never ran still needs it.
+                if delivered == nil { TextInserter.setClipboard(text) }
                 if settings.saveHistory {
                     history.add(DictationRecord(date: Date(), rawText: raw, finalText: text,
                         modeName: mode.name, modeID: mode.id, durationSeconds: 0,

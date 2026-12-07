@@ -947,10 +947,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.controller.flashStatus(String(localized: "Couldn't return to the app to paste"))
             return
         }
-        await TextInserter.deliver(text, target: .insertAtCursor,
+        let outcome = await TextInserter.deliver(text, target: .insertAtCursor,
                              method: state.settings.insertionMethod,
                              restoreClipboard: state.settings.restoreClipboard)
-        state.controller.announceStatus(String(localized: "Inserted"))
+        if outcome == .copiedNoPasteTarget {
+            state.controller.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+        } else {
+            state.controller.announceStatus(String(localized: "Inserted"))
+        }
     }
 
     /// Type `text` into the app the user was last in (the Utility hub's Insert buttons). Falls back

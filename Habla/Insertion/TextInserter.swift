@@ -9,19 +9,34 @@ import Carbon.HIToolbox
 enum TextInserter {
     static var isSecureInputActive: Bool { IsSecureEventInputEnabled() }
 
+    /// What a delivery actually did, so callers can report it honestly.
+    enum DeliveryOutcome: Equatable {
+        /// The text went out as keystrokes (paste or typing) to the focused app.
+        case inserted
+        /// The text is on the clipboard, as asked (clipboard-only target or method).
+        case copied
+        /// Insertion was asked for, but focus sits on a non-text surface (the
+        /// desktop, a web page with no input focused), where a paste inserts
+        /// nothing. The text is on the clipboard instead, and it STAYS there:
+        /// no clipboard restore may follow, or the text exists nowhere.
+        case copiedNoPasteTarget
+    }
+
+    @discardableResult
     static func deliver(_ text: String,
                         target: OutputTarget,
                         method: InsertionMethod,
                         restoreClipboard: Bool,
-                        presurround: InsertionContext.Surround? = nil) async {
-        guard !text.isEmpty else { return }
+                        presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
+        guard !text.isEmpty else { return .copied }
         switch target {
         case .clipboardOnly:
             setClipboard(text)
+            return .copied
         case .insertAtCursor:
-            await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround)
+            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround)
         case .sendAndSubmit:
-            await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround)
+            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround)
         }
     }
 
@@ -38,7 +53,22 @@ enum TextInserter {
     /// The exact text the last insert put on screen (post-adaptation). Main-actor only.
     static private(set) var lastDelivered: String?
 
-    private static func insert(_ text: String, method: InsertionMethod, restoreClipboard: Bool, submit: Bool, presurround: InsertionContext.Surround? = nil) async {
+    private static func insert(_ text: String, method: InsertionMethod, restoreClipboard: Bool, submit: Bool, presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
+        // NOWHERE-TO-PASTE GATE, before any key is posted: when focus positively sits
+        // on a non-text surface (desktop, a page with no input clicked, a file list),
+        // Cmd+V inserts nothing and typing is worse (it drives type-selection in a
+        // list). Worse still, the clipboard restore after a "paste" then removes the
+        // transcript from the clipboard, so the words exist only in History. Keep the
+        // text on the clipboard and let the caller say so. `.unknown` destinations
+        // (no focused element, odd Electron surfaces) paste exactly as before, and a
+        // Secure Input field, whose AX surface may be unreadable, is never gated.
+        if method != .clipboardOnly, !isSecureInputActive,
+           InsertionContext.pasteDestination() == .notEditable {
+            yapdiag("insert: no editable focus in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") - copied to clipboard instead")
+            setClipboard(text)
+            lastDelivered = text
+            return .copiedNoPasteTarget
+        }
         // CONTEXT-AWARE INSERTION: fit the transcript into the sentence it lands in
         // (lowercase mid-sentence starts, spacing, trailing period) - deterministic AX
         // read of the focused field, no-op when the app exposes no text. Async: the
@@ -50,9 +80,11 @@ enum TextInserter {
         switch method {
         case .clipboardOnly:
             setClipboard(text)
+            return .copied
         case .type:
             typeString(text)
             if submit { pressReturn() }
+            return .inserted
         case .paste:
             if isSecureInputActive {
                 yapdiag("insert: paste->typeString (SecureInput ON)")
@@ -62,6 +94,7 @@ enum TextInserter {
                 paste(text, restoreClipboard: restoreClipboard)
             }
             if submit { pressReturn() }
+            return .inserted
         }
     }
 

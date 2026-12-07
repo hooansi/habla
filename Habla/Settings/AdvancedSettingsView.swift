@@ -52,7 +52,7 @@ struct AdvancedSettingsView: View {
                                 Text("The dictated text").tag(false)
                             }
                             Caption(settings.restoreClipboard
-                                    ? "Your original clipboard, even images and files, is put back after the paste."
+                                    ? "Your original clipboard, even images and files, is put back after the paste. If there is nowhere to paste, the dictated text stays on the clipboard instead."
                                     : "The dictated text stays on the clipboard so you can paste it again.")
                         }
                     } else {
