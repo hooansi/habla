@@ -56,19 +56,20 @@ final class WhisperEngine: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return committedPieces.joined(separator: " ")
     }
-    private var converter: AVAudioConverter?
-    private var converterInputFormat: AVAudioFormat?
+    /// The format converter and the input format it was built for, as one optional:
+    /// the pair is only ever set and cleared together.
+    private var conversion: (converter: AVAudioConverter, from: AVAudioFormat)?
     private var language = "auto"
     private var cancelled = false
 
     /// Live transcription preview: whisper.cpp has no native streaming, so when enabled we
     /// periodically run inference over the (recent) accumulated audio and publish the partial
-    /// text. Costs extra compute while recording; toggleable in Settings.
-    var livePreview = false
+    /// text. Costs extra compute while recording; toggleable in Settings. Fixed at init.
+    let livePreview: Bool
     /// A Whisper initial-prompt biasing the decoder toward the user's own vocabulary (names,
-    /// jargon, brand casings), built by the controller from the active dictionaries. Set before
-    /// a session; passed into every decode pass so the model hears these words in the FIRST place.
-    var promptBias: String?
+    /// jargon, brand casings), built by the controller from the active dictionaries. Fixed at
+    /// init; passed into every decode pass so the model hears these words in the FIRST place.
+    let promptBias: String?
     private var previewTask: Task<Void, Never>?
     /// Retained from beginSession so a long, segmented transcription can publish each
     /// finished segment as it lands instead of going silent for minutes.
@@ -84,9 +85,11 @@ final class WhisperEngine: @unchecked Sendable {
                                                     sampleRate: sampleRate,
                                                     channels: 1, interleaved: false)!
 
-    init(modelURL: URL?, modelName: String) {
+    init(modelURL: URL?, modelName: String, livePreview: Bool = false, promptBias: String? = nil) {
         self.modelURL = modelURL
         self.modelName = modelName
+        self.livePreview = livePreview
+        self.promptBias = promptBias
     }
 
     /// Shown while the whisper context for this model isn't resident yet - loading the .bin into RAM
@@ -164,9 +167,8 @@ final class WhisperEngine: @unchecked Sendable {
                 // Skip silent windows entirely: no hallucinated pleasantries in the preview,
                 // and no wasted inference while the user is just holding the key.
                 let previewAnalysis = SpeechEnhancer.analyze(window, sampleRate: WhisperEngine.sampleRate)
-                let previewQuietReal = previewAnalysis.speechLevel >= max(0.003, previewAnalysis.noiseFloor * 3)
-                    && previewAnalysis.activeSeconds >= 0.4
-                guard WhisperEngine.peakWindowRMS(window) >= WhisperEngine.silenceRMS || previewQuietReal else { continue }
+                guard WhisperEngine.peakWindowRMS(window) >= WhisperEngine.silenceRMS
+                        || WhisperEngine.quietButReal(previewAnalysis) else { continue }
                 let conditionedWindow = SpeechEnhancer.enhance(window, analysis: previewAnalysis).audio
                 let prompt = WhisperEngine.decodePrompt(
                     glossary: bias,
@@ -189,11 +191,11 @@ final class WhisperEngine: @unchecked Sendable {
         // Never hand it multi-channel input: take channel 0 into a mono buffer ourselves first.
         let buffer = WhisperEngine.monoChannel0(rawBuffer) ?? rawBuffer
         lock.lock()
-        if converter == nil || converterInputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: WhisperEngine.targetFormat)
-            converterInputFormat = buffer.format
+        if conversion?.from != buffer.format {
+            conversion = AVAudioConverter(from: buffer.format, to: WhisperEngine.targetFormat)
+                .map { (converter: $0, from: buffer.format) }
         }
-        guard let converter else { lock.unlock(); return }
+        guard let converter = conversion?.converter else { lock.unlock(); return }
         lock.unlock()
 
         let ratio = WhisperEngine.sampleRate / buffer.format.sampleRate
@@ -316,16 +318,28 @@ final class WhisperEngine: @unchecked Sendable {
         lock.unlock()
     }
 
-    func endSession() async throws -> String {
-        // Trip the abort flag BEFORE cancelling tasks: every in-flight decode
-        // (preview, commit) unwinds in milliseconds instead of running to
-        // completion ahead of the tail decode on the inference lock. An aborted
-        // commit piece stays uncommitted; the tail below covers its audio.
-        lock.lock(); let stop = decodeAbort; lock.unlock()
-        stop.abort()
+    /// Trip the abort flag, then wait out the preview task. Shared by stop and
+    /// cancel: every in-flight decode (preview, commit) unwinds in milliseconds
+    /// instead of running to completion on the inference lock.
+    private func stopPreview() async {
+        lock.lock(); let flag = decodeAbort; lock.unlock()
+        flag.abort()
         previewTask?.cancel()
-        _ = await previewTask?.value   // returns at once now that inference aborts
+        _ = await previewTask?.value
         previewTask = nil
+    }
+
+    /// Reset per-session buffers. Call with `lock` held.
+    private func clearBuffersLocked() {
+        samples.removeAll()
+        committedPieces.removeAll()
+        committedCount = 0
+        conversion = nil
+    }
+
+    func endSession() async throws -> String {
+        // An aborted commit piece stays uncommitted; the tail below covers its audio.
+        await stopPreview()
         lock.lock(); let pending = commitTask; lock.unlock()
         _ = await pending?.value
         lock.lock()
@@ -333,11 +347,7 @@ final class WhisperEngine: @unchecked Sendable {
         var audio = Array(samples[committedCount...])
         let committed = committedPieces
         let lang = language
-        samples.removeAll()
-        committedPieces.removeAll()
-        committedCount = 0
-        converter = nil
-        converterInputFormat = nil
+        clearBuffersLocked()
         lock.unlock()
 
         guard let modelURL, modelIsOnDisk else { throw unavailableError() }
@@ -395,15 +405,12 @@ final class WhisperEngine: @unchecked Sendable {
         // WHISPER-AWARE: genuinely quiet speech (whispering) can sit below the absolute gate
         // while still rising clearly above the mic's measured floor - that passes too.
         let peak = peakDiag
-        let quietButReal = analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3)
-            && analysis.activeSeconds >= 0.4
+        let quietButReal = Self.quietButReal(analysis)
         guard peak >= Self.silenceRMS || quietButReal else { return "" }
         // STATIONARY-NOISE REMOVAL, gated on measured SNR: below 15dB (a machine running
         // near the mic) the hum's spectral fingerprint is subtracted before anything
         // else. Clean audio never enters this path, so the healthy case is untouched.
-        let sIn = Double(max(analysis.speechLevel, 1e-6))
-        let fIn = Double(max(analysis.noiseFloor, 1e-6))
-        let snrIn: Double = 20 * log10(sIn / fIn)
+        let snrIn = Self.quickSNR(audio)
         // 14dB, not 15: at the boundary the subtraction costs whisper its punctuation
         // cues for no accuracy gain (borderline clips already transcribe correctly).
         if snrIn < 14 {
@@ -412,10 +419,7 @@ final class WhisperEngine: @unchecked Sendable {
             let strength: Float = snrIn < 9 ? Self.lowSNRDenoiseStrength : 1
             audio = SpeechEnhancer.denoiseStationary(audio, strength: strength)
             analysis = SpeechEnhancer.analyze(audio, sampleRate: WhisperEngine.sampleRate)
-            let sOut = Double(max(analysis.speechLevel, 1e-6))
-            let fOut = Double(max(analysis.noiseFloor, 1e-6))
-            let snrOut: Double = 20 * log10(sOut / fOut)
-            yapdiag(String(format: "denoise: stationary subtraction %.1fdB -> %.1fdB", snrIn, snrOut))
+            yapdiag(String(format: "denoise: stationary subtraction %.1fdB -> %.1fdB", snrIn, Self.quickSNR(audio)))
         }
         // Lift quiet speech to the level the model expects (no-op on healthy audio).
         var (conditioned, gain) = SpeechEnhancer.enhance(audio, analysis: analysis)
@@ -708,6 +712,13 @@ final class WhisperEngine: @unchecked Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
+    /// Genuinely quiet speech: under the absolute silence gate yet clearly above the
+    /// mic's own floor long enough to be words, not a breath. One definition, used by
+    /// the preview gate and the final energy gate.
+    static func quietButReal(_ analysis: SpeechEnhancer.Analysis) -> Bool {
+        analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3) && analysis.activeSeconds >= 0.4
+    }
+
     /// Below this the clip is treated as silence outright; below `confidentSpeechRMS` it can
     /// still transcribe, but hallucination phrases are filtered regardless of duration.
     static let silenceRMS: Float = 0.006
@@ -988,20 +999,10 @@ final class WhisperEngine: @unchecked Sendable {
     }
 
     func cancel() async {
-        // Trip the abort flag first: any whisper_full in flight unwinds at once
-        // instead of decoding to completion on a result nobody will read.
-        lock.lock(); let flag = decodeAbort; lock.unlock()
-        flag.abort()
-        previewTask?.cancel()
-        _ = await previewTask?.value
-        previewTask = nil
+        await stopPreview()
         lock.lock()
         cancelled = true
-        samples.removeAll()
-        committedPieces.removeAll()
-        committedCount = 0
-        converter = nil
-        converterInputFormat = nil
+        clearBuffersLocked()
         lock.unlock()
     }
 

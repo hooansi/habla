@@ -1702,12 +1702,12 @@ final class DictationController {
         resolvedWhisperModel(for: activeMode).map { "whisper:\($0.model.id)" } ?? "none"
     }
 
-    private func makeEngine(for mode: Mode) -> WhisperEngine {
+    private func makeEngine(for mode: Mode, livePreview: Bool? = nil) -> WhisperEngine {
         // The one engine construction site (selected, fallback, and no-model cases).
-        func make(_ url: URL?, _ name: String) -> WhisperEngine {
-            let engine = WhisperEngine(modelURL: url, modelName: name)
-            engine.livePreview = settings.livePreviewEnabled
-            return engine
+        // The engine is fully configured at init; nothing mutates it afterwards.
+        func make(_ url: URL?, _ name: String, bias: String? = nil) -> WhisperEngine {
+            WhisperEngine(modelURL: url, modelName: name,
+                          livePreview: livePreview ?? settings.livePreviewEnabled, promptBias: bias)
         }
         let modelID = resolvedSpeechModelID(for: mode)
         do {
@@ -1716,7 +1716,6 @@ final class DictationController {
             // the chosen one downloads.
             if let (model, url) = resolvedWhisperModel(for: mode) {
                 yapdiag("makeEngine: WHISPER \(model.displayName) at \(url.path)")
-                let engine = make(url, model.displayName)
                 // VOCABULARY PRIMING: bias Whisper toward the user's own words up front, so it
                 // hears names/jargon right instead of the dictionary only fixing them afterward.
                 // Dictionary terms plus the LIVE working vocabulary: distinctive words and
@@ -1760,9 +1759,8 @@ final class DictationController {
                 // "Ryannick:", "Reinhardt:" (Sep 12 to 16, 2026). A plain comma list reads as a
                 // prior sentence, which is all the prime is meant to be.
                 let bias: String? = kept.isEmpty ? nil : kept.joined(separator: ", ") + "."
-                engine.promptBias = bias
                 if let bias { yapdiag("makeEngine: primed \(bias.count) chars (recent: \(recent.joined(separator: "|")))") }
-                return engine
+                return make(url, model.displayName, bias: bias)
             }
             yapdiag("makeEngine: model \(modelID) selected but NOT on disk")
         }
@@ -2464,8 +2462,7 @@ final class DictationController {
     /// effects - no clipboard, no insertion, no history, no UI phases.
     func debugTranscribeQuiet(_ url: URL) async throws -> String {
         let mode = activeMode
-        let engine = makeEngine(for: mode)
-        engine.livePreview = false
+        let engine = makeEngine(for: mode, livePreview: false)
         try await engine.beginSession(localeIdentifier: mode.localeIdentifier ?? settings.localeIdentifier) { _ in }
         try await MediaAudioDecoder.decode(url: url) { buffer in engine.append(buffer) }
         return try await engine.endSession()
@@ -2484,8 +2481,7 @@ final class DictationController {
         setPhase(.transcribing)
         Task {
             do {
-                let engine = makeEngine(for: mode)
-                engine.livePreview = false   // no UI wants partials here
+                let engine = makeEngine(for: mode, livePreview: false)   // no UI wants partials here
                 try await engine.beginSession(localeIdentifier: locale) { _ in }
                 // Decode the audio track of ANY media file - audio or video, any extension - so
                 // an .mp4, a .mov, or a renamed clip all work, not just AVAudioFile's formats.
@@ -2598,7 +2594,7 @@ final class DictationController {
     /// engine so it doesn't disturb the live-dictation state.
     func transcribe(fileURL url: URL, mode: Mode) async throws -> String {
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
-        let engine = makeEngine(for: mode)
+        let engine = makeEngine(for: mode, livePreview: false)
         try await engine.beginSession(localeIdentifier: locale) { _ in }
         try await MediaAudioDecoder.decode(url: url) { engine.append($0) }
         let raw = try await engine.endSession()
