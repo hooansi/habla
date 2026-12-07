@@ -1,6 +1,44 @@
 import SwiftUI
 import AppKit
 
+/// Root of the dedicated welcome window (the `welcome` scene in HablaApp). Owns the
+/// presented binding WelcomeView flips when setup finishes: finishing brings the main
+/// window forward (creating it on first run, where ContentView dismissed it) and closes
+/// this window. A debug close (yap.debug.welcome close, used by marketing captures) does
+/// the same window swap without running finish(), so staged settings stay untouched.
+struct WelcomeWindowRoot: View {
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+    @State private var presented = true
+    private let debugSignal = NotificationCenter.default.publisher(for: .init("yapDebugShowWelcome"))
+
+    var body: some View {
+        WelcomeView(isPresented: $presented)
+            .frame(minWidth: 560, minHeight: 440)
+            .toolbar(.hidden, for: .windowToolbar)
+            .onChange(of: presented) { _, isPresented in
+                if !isPresented { swapToMainWindow() }
+            }
+            .onReceive(debugSignal) { note in
+                if (note.object as? String) == "close" { swapToMainWindow() }
+            }
+    }
+
+    private func swapToMainWindow() {
+        // Reuse an existing main window when one is open (a replay from About): asking
+        // SwiftUI to open the WindowGroup scene again would create a second main window.
+        let existing = NSApp.windows.first {
+            !($0 is NSPanel) && $0.canBecomeMain && $0.identifier?.rawValue != HablaWindow.welcome
+        }
+        if let existing {
+            existing.makeKeyAndOrderFront(nil)
+        } else {
+            openWindow(id: HablaWindow.main)
+        }
+        dismissWindow(id: HablaWindow.welcome)
+    }
+}
+
 /// First-run welcome: an animated, interactive setup shown once (gated by
 /// `settings.hasCompletedOnboarding`, replayable from About). Real Liquid Glass throughout. The
 /// centerpiece is a LIVE demo - a working replica of the dictation panel that plays the whole
