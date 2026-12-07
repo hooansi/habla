@@ -137,7 +137,7 @@ struct DictationPage: View {
                 .padding(.horizontal, 4)
             }
             .padding(Space.l)
-            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .navigationTitle("Dictation")

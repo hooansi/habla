@@ -169,14 +169,15 @@ struct SettingsPage<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        // Scroll indicators stay automatic (the system default): in a short window a page
+        // that hides them gives no sign that more content sits below the fold.
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.gap) { content() }
                 .padding(20)
                 .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.never)
-        .overlay(alignment: .top) {
+                .overlay(alignment: .top) {
             if headerFade {
                 // Starts at the true window top (under the back button + title) and dissolves
                 // on a smooth ease-out - many stops, no visible band edge.
