@@ -199,12 +199,12 @@ struct SettingsPage<Content: View>: View {
 }
 
 extension View {
-    /// THE single flat inner-surface style, for anything that must NOT be its own glass slab: inset
-    /// elements (icon badges, text wells, fields, tiles) and also the sub-card rows that sit inside a
-    /// page of glass cards. A subtle recess, NOT glass: glass-inside-a-glass-card double-frosts and
-    /// reads darker, making cards with wells look inconsistent with cards without. The card is the
-    /// glass; everything nested into it is a quiet recess, so every box reads the same. Pass the card
-    /// radius (Metrics.sectionRadius) for a full-size row, or an inner radius for a small well.
+    /// THE single flat inner-surface style, for anything nested INSIDE a card: inset elements
+    /// (icon badges, text wells, fields, tiles). A subtle recess, NOT glass: glass-inside-a-glass-card
+    /// double-frosts and reads darker. The card is the glass; everything nested into it is a quiet
+    /// recess. Do not use this for a standalone card or row on a page. In light mode the flat gray
+    /// sits far below the near-white glass, so a flat standalone card next to glass ones reads as a
+    /// random dark patch and the glass one reads as highlighted. Standalone cards use `yapGlass`.
     func innerWell(radius: CGFloat = 8) -> some View {
         self
             .background(Color.secondary.opacity(0.06),

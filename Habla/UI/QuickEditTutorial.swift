@@ -227,7 +227,7 @@ struct WhatsNewView: View {
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
                 .padding(12)
-                .innerWell(radius: Metrics.sectionRadius)
+                .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
             }
         }
     }

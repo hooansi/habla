@@ -75,7 +75,7 @@ struct VocabularySettingsView: View {
             }
         }
         .padding(Metrics.cardPad)
-        .innerWell(radius: Metrics.sectionRadius)
+        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
     }
 
     private func refreshSuggestions() {
@@ -145,7 +145,7 @@ struct VocabularySettingsView: View {
             AddReplacementRow { r in state.vocabulary.addReplacement(r, to: dict.id) }
         }
         .padding(Metrics.cardPad)
-        .innerWell(radius: Metrics.sectionRadius)
+        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
     }
 
 
