@@ -72,6 +72,12 @@ Procedure:
    Swift helper via `DistributedNotificationCenter`,
    `deliverImmediately: true`. `notifyutil` does not reach it.
    Post `yap.debug.marketing on` first: it stops settings writes.
+   For a dictation with live-looking audio, post `yap.debug.fakemic`
+   with object `on` (or `on|0.5` for energy), then `yap.debug.toggle`.
+   The fake feed drives the spectrum and the level only. The recorded
+   audio stays real. Post `yap.debug.fakemic` with object `off` at the
+   end. Debug builds only. Never play speech aloud to feed a guest
+   microphone: guest audio output uses the host speakers.
 7. Capture with `screencapture -x -l <window-id>` in the guest.
    Pull the file to the host `/tmp` with `scp`. Attach it (next section).
    Quit the Debug app by its `.debug` ID. Leave the VM running.
