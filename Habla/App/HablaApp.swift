@@ -9,9 +9,14 @@ struct HablaApp: App {
         WindowGroup {
             ContentView()
                 .environment(appDelegate.state)
-                .frame(minWidth: 820, minHeight: 660)
+                // The floor a laptop can actually use: sidebar at its 190 pt minimum plus a
+                // detail pane whose rows stack (AdaptiveRow), and a height the welcome
+                // steps scroll within. The old 820x660 floor nearly filled a 13" screen
+                // and stopped diagonal drags long before the content needed it.
+                .frame(minWidth: 680, minHeight: 480)
         }
-        .defaultSize(width: 1080, height: 790)
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1020, height: 720)
         .commands { AppCommands(state: appDelegate.state) }
 
         // The menu bar item is a MANUAL NSStatusItem owned by AppDelegate, NOT a MenuBarExtra:

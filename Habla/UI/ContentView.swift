@@ -95,10 +95,13 @@ struct ContentView: View {
     @State private var sidebarQuery = ""
     @State private var showWelcome = false
     @State private var showWhatsNew = false
+    /// Bound so the split view offers its sidebar toggle and can hide the column
+    /// entirely in a narrow window instead of starving the detail pane.
+    @State private var sidebarVisibility: NavigationSplitViewVisibility = .doubleColumn
 
     var body: some View {
         ZStack {
-            NavigationSplitView {
+            NavigationSplitView(columnVisibility: $sidebarVisibility) {
                 sidebar
             } detail: {
                 detail
@@ -231,7 +234,9 @@ struct ContentView: View {
             sidebarFooter
         }
         .navigationTitle("Habla")
-        .frame(minWidth: 248)
+        // A width range the user can drag, not a fixed 248 pt claim: at the window
+        // minimum the sidebar gives back almost 60 pt to the detail pane.
+        .navigationSplitViewColumnWidth(min: 190, ideal: 232, max: 300)
         // A crisp hairline down the sidebar's trailing edge, so the vertical menu reads as its own
         // defined panel.
         .overlay(alignment: .trailing) {
