@@ -41,7 +41,9 @@ Procedure:
    tart run --dir=habla:/Users/whoansi/Development/habla --dir=models:"/Users/whoansi/Library/Application Support/Habla-bundled-models" habla-debug
    ```
 
-   Use the graphics form. The `--no-graphics` form gave no IP.
+   Use the graphics form for this durable VM. Lane VMs boot
+   headless and get an IP (next section). An early `--no-graphics`
+   boot gave no IP once. That fault did not repeat.
 2. Get the IP: `tart ip habla-debug`. Wait for a ping answer.
 3. Connect. Use password-only SSH. Key offers break the login:
 
@@ -79,6 +81,58 @@ Procedure:
 that is not on GitHub yet. The durable GitHub checkout is `~/AdLab`
 (next section). Models in the guest home folder are already on the
 disk. The `--dir` shares exist only while `tart run` has those flags.
+
+## Parallel hands-on runs: VM lanes
+
+Two or more agents on this host must not share `habla-debug`. One VM
+has one screen, one audio state, and one set of hotkeys. Parallel
+runs in it corrupt each other.
+
+Use a lane. `Scripts/vm-lane.py` clones a stopped golden VM
+(`habla-base`), boots the clone headless, and deletes it at
+`release`. Read the `vm-lane` skill before a lane run.
+
+Facts:
+
+- Apple permits two macOS VMs at a time on one Mac. The framework
+  rejects a third VM. Two lanes is the maximum. A running
+  `habla-debug` eats one lane.
+- `acquire` blocks in a FIFO queue on the host. It returns only
+  after a slot opens and the lane VM answers. Queue state lives in
+  `~/.local/state/habla-vm-lanes`. One `flock` guards it. Dead
+  queue entries and expired leases (default 120 minutes) are reaped
+  by the next caller.
+- `tart clone` is copy-on-write on APFS. A clone takes seconds and
+  near-zero disk. Only the blocks a lane writes cost space.
+- Headless boot keeps a full guest display. In-guest
+  `screencapture` returns real pixels with `--no-graphics`.
+- Lane clones get a random MAC for distinct DHCP leases. Never use
+  `--random-serial`. A new serial triggers the Setup Assistant in
+  the clone.
+- Lanes carry no Tailscale identity and no `gh` token. Host tools
+  do network and PR work.
+
+Rebuild the base after an Xcode or image change:
+
+1. Clone the image: `tart clone ghcr.io/cirruslabs/macos-tahoe-xcode:latest habla-base`.
+   Set the display: `tart set habla-base --display 1440x900pt`.
+2. Boot it headless with the repo and models shares (`--dir`).
+   In the guest: set the three host names to `habla-base`, turn
+   Remote Login on, set sleep to off, set the git proxy values.
+3. Copy the models to `~/Library/Application Support/Habla-bundled-models/`.
+   Copy the sources to `~/habla-src`. Run one Debug build to
+   `~/build`. This warms the cache for every clone.
+4. Copy the two `com.whoansi.habla.debug` rows (Microphone, user TCC
+   database; Accessibility, system TCC database) from a guest that
+   holds the grants. SIP is off in this image. Plain `sqlite3`
+   imports work.
+5. Stop the Setup Assistant for good. Set each `DidSee*` key in
+   `com.apple.SetupAssistant` to true. Set
+   `MiniBuddyShouldLaunchToResumeSetup` to false. Set
+   `LastSeenBuddyBuildVersion` to the current build. Reboot the
+   guest. Confirm that a screenshot shows a plain desktop.
+6. Stop the base: `tart stop habla-base`. Never test in the base.
+   Run it only to rebuild it.
 
 ## Remote agent: same VM
 

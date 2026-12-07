@@ -13,6 +13,8 @@ Marketing/*
 !Marketing/icon/
 Scripts/*
 !Scripts/release-homebrew.sh
+!Scripts/vm-lane.py
+!Scripts/tests/
 DESIGN.md
 Store/
 
