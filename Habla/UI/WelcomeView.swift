@@ -80,8 +80,8 @@ struct WelcomeView: View {
             // through, and over a bright wallpaper the whole welcome went pale and the
             // text lost its contrast. A solid shade first, then the aurora on top of it.
             // Keep the welcome ground near the cards in light mode. At 0.34 each glass row
-            // read as a highlighted item. Text keeps full contrast at 0.14.
-            Color.black.opacity(scheme == .dark ? 0.48 : 0.14).ignoresSafeArea()
+            // read as a highlighted item. Text keeps full contrast at 0.06.
+            Color.black.opacity(scheme == .dark ? 0.48 : 0.06).ignoresSafeArea()
             AuroraBackground(reduceMotion: reduceMotion)
 
             // The page content, vertically centered when it fits and scrollable when it does
