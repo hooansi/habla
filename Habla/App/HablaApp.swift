@@ -235,10 +235,11 @@ enum MenuBarIcon {
     /// Columns stay at fixed x positions. Amplitude lights more round dots
     /// above and below the centre dot in the same column. Silence and idle
     /// show one flat row of centre dots. `levels` holds one eased amplitude
-    /// (0...1) per column; see `dotWaveTargets`. Monochrome template by
-    /// default; a `tint` (the user visualizer color) colors the dots.
-    /// No state tint applies: the icon never turns red. Motion alone signals
-    /// the recording. Processing adds the corner spinner like other styles.
+    /// (0...1) per column; see `dotWaveTargets`. A monochrome template:
+    /// the production path passes no tint, so the dots take the menu bar
+    /// label color at full strength in every state, never red, never grey.
+    /// Motion alone signals the recording. Processing adds the corner
+    /// spinner like other styles.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float],
                                        tint: NSColor? = nil, spin: Double = 0) -> NSImage {
         let size = NSSize(width: 34, height: 18)

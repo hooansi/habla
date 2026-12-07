@@ -1973,17 +1973,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          waveformTint: waveformTint())
     }
 
-    /// The waveform visualizer color: the stored visualizer color, else the stored
-    /// accent. Nil keeps the template look. Load pins both values to grey.
+    /// The waveform tint. Always nil: the dots stay a template image in
+    /// every state and take the menu bar label color at full strength
+    /// (white on a dark bar, black on a light bar). Motion alone signals
+    /// the recording. The stored visualizer color is pinned to grey
+    /// (#9E9E9E) at load. Applying it here rendered grey dots while
+    /// dictating and template-white dots at idle, on the same icon.
     private func waveformTint() -> NSColor? {
-        guard state.settings.menuBarIconStyle == .waveform else { return nil }
-        // At standby the icon is a template and adapts to the bar. A tint marks a
-        // live session only.
-        guard state.controller.isRecording || state.controller.isBusy else { return nil }
-        if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return NSColor(c) }
-        if let accent = state.settings.customAccent { return NSColor(accent) }
-        // No custom color: no tint at all. The dots stay a monochrome template
-        // in every state. Motion alone signals the recording.
         return nil
     }
 
