@@ -21,7 +21,7 @@ final class WhisperEngine: @unchecked Sendable {
     /// How a decode searches. Preview and rescue passes stay greedy; the main
     /// pass adapts (beam-5 only when the clip measures noisy).
     enum BeamPolicy { case greedyOnly, adaptive }
-    let displayName: String
+    private let modelName: String
     private let modelURL: URL?
 
     private let lock = NSLock()
@@ -86,7 +86,7 @@ final class WhisperEngine: @unchecked Sendable {
 
     init(modelURL: URL?, modelName: String) {
         self.modelURL = modelURL
-        self.displayName = modelName
+        self.modelName = modelName
     }
 
     /// Shown while the whisper context for this model isn't resident yet - loading the .bin into RAM
@@ -102,12 +102,10 @@ final class WhisperEngine: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: modelURL.path)
     }
 
-    func isAvailable() async -> Bool { modelIsOnDisk }
-
     private func unavailableError() -> TranscriptionError {
         .unavailable(modelURL == nil
             ? String(localized: "No speech model is installed. Download one on the AI Models page.")
-            : String(localized: "'\(displayName)' isn't downloaded yet. Download it on the AI Models page."))
+            : String(localized: "'\(modelName)' isn't downloaded yet. Download it on the AI Models page."))
     }
 
     func beginSession(localeIdentifier: String,
@@ -902,16 +900,7 @@ final class WhisperEngine: @unchecked Sendable {
     /// A run of two is left alone: "No. No." is real speech.
     static func collapseRepetitions(_ text: String) -> String {
         guard text.count >= 40 else { return text }
-        // Split keeping the terminator with its sentence, so the join is lossless.
-        var sentences: [String] = []
-        var current = ""
-        for ch in text {
-            current.append(ch)
-            if ".!?".contains(ch) || ch == "\n" {
-                sentences.append(current); current = ""
-            }
-        }
-        if !current.isEmpty { sentences.append(current) }
+        let sentences = RepetitionGuard.sentences(text)
         guard sentences.count >= 3 else { return text }
         func words(_ s: String) -> [String] {
             s.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
@@ -924,7 +913,6 @@ final class WhisperEngine: @unchecked Sendable {
             return true
         }
         var out: [String] = []
-        var runStart = 0
         var removed = 0
         var i = 0
         while i < sentences.count {
@@ -936,9 +924,8 @@ final class WhisperEngine: @unchecked Sendable {
             } else {
                 out.append(contentsOf: sentences[i..<j])
             }
-            runStart = j; i = j
+            i = j
         }
-        _ = runStart
         if removed > 0 {
             yapdiag("whisper: collapsed a repetition loop (\(removed) repeated sentences removed)")
             return RepetitionGuard.collapseBlocks(out.joined().trimmingCharacters(in: .whitespaces)).text
@@ -1031,11 +1018,12 @@ final class WhisperEngine: @unchecked Sendable {
     /// specialization (measured 7.6 s cold on the bundled Turbo), so warming only the context
     /// still left the first REAL dictation paying both. This makes the first dictation
     /// fully warm - model loaded AND kernels built.
-    /// Paths whose Metal kernels have already been compiled by a throwaway decode. Guarded
-    /// by contextLock; cleared on eviction. Without this memo the activity monitor's
-    /// warmSpeechModel() ran a full silent decode every few seconds of typing, holding
-    /// the inference lock and burning GPU for nothing.
-    nonisolated(unsafe) private static var kernelsWarmedFor: Set<String> = []
+    /// Whether the cached context already paid its one-time kernel/ANE warm decode.
+    /// One context is cached at a time, so one flag is the whole state. Guarded by
+    /// contextLock; reset whenever the context is freed (path change, eviction).
+    /// Without this memo the activity monitor's warmSpeechModel() ran a full silent
+    /// decode every few seconds of typing, burning GPU for nothing.
+    nonisolated(unsafe) private static var kernelsWarmed = false
 
     static func warmContext(at path: String) {
         Task.detached(priority: .utility) {
@@ -1046,13 +1034,13 @@ final class WhisperEngine: @unchecked Sendable {
             guard loaded else { return }
             let alreadyWarm: Bool = {
                 contextLock.lock(); defer { contextLock.unlock() }
-                return kernelsWarmedFor.contains(path)
+                return kernelsWarmed
             }()
             if alreadyWarm { return }
             let silence = [Float](repeating: 0, count: Int(sampleRate * 1.2))
             _ = try? WhisperEngine.transcribe(modelPath: path, audio: silence, language: "en",
                                               beam: .greedyOnly)
-            contextLock.lock(); kernelsWarmedFor.insert(path); contextLock.unlock()
+            contextLock.lock(); kernelsWarmed = true; contextLock.unlock()
         }
     }
 
@@ -1064,7 +1052,7 @@ final class WhisperEngine: @unchecked Sendable {
         if let context = cachedContext { whisper_free(context) }
         cachedContext = nil
         cachedPath = nil
-        kernelsWarmedFor.removeAll()   // a fresh context recompiles its kernels
+        kernelsWarmed = false   // a fresh context recompiles its kernels
     }
 
     private static func sharedContext(for modelPath: String) throws -> OpaquePointer {
@@ -1074,6 +1062,7 @@ final class WhisperEngine: @unchecked Sendable {
         if let old = cachedContext { whisper_free(old) }
         cachedContext = nil
         cachedPath = nil
+        kernelsWarmed = false
         var contextParams = whisper_context_default_params()
         contextParams.use_gpu = true
         // Flash attention: same math, fused kernels - a large Metal speedup for free.

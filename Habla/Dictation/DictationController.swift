@@ -1705,6 +1705,12 @@ final class DictationController {
     }
 
     private func makeEngine(for mode: Mode) -> WhisperEngine {
+        // The one engine construction site (selected, fallback, and no-model cases).
+        func make(_ url: URL?, _ name: String) -> WhisperEngine {
+            let engine = WhisperEngine(modelURL: url, modelName: name)
+            engine.livePreview = settings.livePreviewEnabled
+            return engine
+        }
         let modelID = resolvedSpeechModelID(for: mode)
         do {
             // Only hand off to whisper when the selected file is actually on disk; otherwise
@@ -1712,8 +1718,7 @@ final class DictationController {
             // the chosen one downloads.
             if let (model, url) = resolvedWhisperModel(for: mode) {
                 yapdiag("makeEngine: WHISPER \(model.displayName) at \(url.path)")
-                let engine = WhisperEngine(modelURL: url, modelName: model.displayName)
-                engine.livePreview = settings.livePreviewEnabled
+                let engine = make(url, model.displayName)
                 // VOCABULARY PRIMING: bias Whisper toward the user's own words up front, so it
                 // hears names/jargon right instead of the dictionary only fixing them afterward.
                 // Dictionary terms plus the LIVE working vocabulary: distinctive words and
@@ -1767,12 +1772,10 @@ final class DictationController {
         // than dead-ending, and log which one took over so a mishearing is traceable.
         if let fallback = models.catalogFallbackWhisperURL() {
             yapdiag("makeEngine: WHISPER fallback \(fallback.name) at \(fallback.url.path)")
-            let engine = WhisperEngine(modelURL: fallback.url, modelName: fallback.name)
-            engine.livePreview = settings.livePreviewEnabled
-            return engine
+            return make(fallback.url, fallback.name)
         }
         yapdiag("makeEngine: no Whisper model on disk at all")
-        return WhisperEngine(modelURL: nil, modelName: "No speech engine")
+        return make(nil, "No speech engine")
     }
 
     /// Hard ceiling on a single dictation, independent of the user's own limits. Nobody

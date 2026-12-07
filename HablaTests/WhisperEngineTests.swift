@@ -29,9 +29,6 @@ final class WhisperEngineTests: XCTestCase {
                           "whisper fixtures not installed")
 
         let engine = WhisperEngine(modelURL: modelURL, modelName: "Tiny (test)")
-        let available = await engine.isAvailable()
-        XCTAssertTrue(available)
-
         try await engine.beginSession(localeIdentifier: "en_US") { _ in }
 
         let file = try AVAudioFile(forReading: audioURL)
