@@ -44,22 +44,29 @@ struct WelcomeView: View {
             Color.black.opacity(scheme == .dark ? 0.48 : 0.34).ignoresSafeArea()
             AuroraBackground(reduceMotion: reduceMotion)
 
-            // The page content, vertically centered, clear of the bottom chrome.
-            VStack {
-                Spacer(minLength: 0)
-                content
-                    .frame(maxWidth: 580)
-                    // A plain crossfade, NOT a slide: sliding content of differing heights animates
-                    // an AppKit view-tree relayout (_layoutSubtreeWithOldSize) while glass renders,
-                    // which is a confirmed trigger for the macOS 26.5 DesignLibrary glass crash.
-                    // Opacity-only changes no geometry, so the relayout animation never runs.
-                    .transition(.opacity)
-                    .id(step)
-                Spacer(minLength: 0)
+            // The page content, vertically centered when it fits and scrollable when it does
+            // not, clear of the bottom chrome. The fixed Spacer sandwich this replaces clipped
+            // the tall steps (controls, demo) against the Continue button in a short window.
+            GeometryReader { geo in
+                // Below this height the tall steps shrink their hero elements instead of
+                // relying on the scroll alone, so a laptop-height window still shows a
+                // whole step at a glance.
+                let compact = geo.size.height < 560
+                ScrollView(.vertical, showsIndicators: false) {
+                    stepContent(compact: compact)
+                        .frame(maxWidth: 580)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height - 148, alignment: .center)
+                        // A plain crossfade, NOT a slide: sliding content of differing heights animates
+                        // an AppKit view-tree relayout (_layoutSubtreeWithOldSize) while glass renders,
+                        // which is a confirmed trigger for the macOS 26.5 DesignLibrary glass crash.
+                        // Opacity-only changes no geometry, so the relayout animation never runs.
+                        .transition(.opacity)
+                        .id(step)
+                        .padding(.horizontal, 44)
+                        .padding(.top, 30)
+                        .padding(.bottom, 118)
+                }
             }
-            .padding(.horizontal, 44)
-            .padding(.top, 30)
-            .padding(.bottom, 118)
 
         }
         // Back and Skip sit in the true bottom corners, each an EQUAL inset (32) from both edges.
@@ -126,23 +133,23 @@ struct WelcomeView: View {
 
     // MARK: Steps
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func stepContent(compact: Bool) -> some View {
         switch step {
-        case .welcome: welcomeStep
+        case .welcome: welcomeStep(compact: compact)
         case .permissions: permissionsStep
         case .demo: demoStep
         case .quickEdit: quickEditStep
         case .appearance: appearanceStep
-        case .controls: controlsStep
+        case .controls: controlsStep(compact: compact)
         case .privacy: privacyStep
         case .ready: readyStep
         }
     }
 
     // Page 1 - just the alive mark (no disc), the name, and the pitch.
-    private var welcomeStep: some View {
-        VStack(spacing: 22) {
-            AnimatedMark(size: 132, tint: .accentColor)
+    private func welcomeStep(compact: Bool) -> some View {
+        VStack(spacing: compact ? 14 : 22) {
+            AnimatedMark(size: compact ? 88 : 132, tint: .accentColor)
                 .shadow(color: .accentColor.opacity(0.25), radius: 22, y: 4)
             VStack(spacing: 12) {
                 Text("Welcome to Habla").font(.largeTitle.weight(.bold))
@@ -265,8 +272,8 @@ struct WelcomeView: View {
     // Page 3 - controls. The two options sit at the top, joined into one unit with a live demo of
     // the SELECTED option letterboxed directly underneath, so picking one instantly shows how it
     // behaves. The editable rows (Esc, custom shortcut) follow below.
-    private var controlsStep: some View {
-        VStack(spacing: 14) {
+    private func controlsStep(compact: Bool) -> some View {
+        VStack(spacing: compact ? 10 : 14) {
             VStack(spacing: 6) {
                 Text("Your controls").font(.title.weight(.bold))
                 Text("Pick the key or shortcut that starts a dictation and how it responds. The demo below plays back your choice.")
@@ -303,7 +310,7 @@ struct WelcomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 ControlsPopupDemo(pushToTalk: pushToTalk)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 250)
+                    .frame(height: compact ? 190 : 250)
                     .background(Color.secondary.opacity(0.05),
                                 in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
