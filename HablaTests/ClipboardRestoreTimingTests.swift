@@ -9,42 +9,49 @@ import XCTest
 @MainActor
 final class ClipboardRestoreTimingTests: XCTestCase {
 
+    private typealias Loan = TextInserter.ClipboardLoan
+
+    // MARK: Routing
+
+    func testRouteResolution() {
+        XCTAssertEqual(TextInserter.route(method: .clipboardOnly, secureInput: false), .copyOnly)
+        XCTAssertEqual(TextInserter.route(method: .clipboardOnly, secureInput: true), .copyOnly)
+        XCTAssertEqual(TextInserter.route(method: .type, secureInput: false), .typeIn)
+        XCTAssertEqual(TextInserter.route(method: .type, secureInput: true), .typeIn)
+        XCTAssertEqual(TextInserter.route(method: .paste, secureInput: false), .pasteIn)
+        // Paste is unreliable while Secure Input is on: typing takes over.
+        XCTAssertEqual(TextInserter.route(method: .paste, secureInput: true), .typeIn)
+    }
+
     // MARK: Still borrowed?
 
     func testUntouchedPasteboardIsStillBorrowed() {
-        XCTAssertTrue(TextInserter.clipboardStillBorrowed(
-            changeCount: 42, borrowedToken: 42, currentString: "dictated", text: "dictated"))
+        XCTAssertTrue(Loan.stillBorrowed(changeCount: 42, token: 42, currentString: "dictated", text: "dictated"))
     }
 
     func testAppRewriteHoldingOurTextIsStillBorrowed() {
         // Many apps rewrite the pasteboard while handling the paste (rich-text
         // normalization bumps changeCount). The text is still ours: restore is safe.
-        XCTAssertTrue(TextInserter.clipboardStillBorrowed(
-            changeCount: 43, borrowedToken: 42, currentString: "dictated", text: "dictated"))
+        XCTAssertTrue(Loan.stillBorrowed(changeCount: 43, token: 42, currentString: "dictated", text: "dictated"))
     }
 
     func testUserCopyIsNotBorrowed() {
-        XCTAssertFalse(TextInserter.clipboardStillBorrowed(
-            changeCount: 43, borrowedToken: 42, currentString: "something new", text: "dictated"))
+        XCTAssertFalse(Loan.stillBorrowed(changeCount: 43, token: 42, currentString: "something new", text: "dictated"))
         // A copied image or file has no string at all - also the user's, hands off.
-        XCTAssertFalse(TextInserter.clipboardStillBorrowed(
-            changeCount: 43, borrowedToken: 42, currentString: nil, text: "dictated"))
+        XCTAssertFalse(Loan.stillBorrowed(changeCount: 43, token: 42, currentString: nil, text: "dictated"))
     }
 
     // MARK: Early restore?
 
     func testEarlyRestoreNeedsTheFloor() {
-        XCTAssertFalse(TextInserter.canRestoreEarly(elapsed: 0.1, stillBorrowed: true, hasPending: true))
-        XCTAssertFalse(TextInserter.canRestoreEarly(
-            elapsed: TextInserter.earlyRestoreFloor - 0.01, stillBorrowed: true, hasPending: true))
-        XCTAssertTrue(TextInserter.canRestoreEarly(
-            elapsed: TextInserter.earlyRestoreFloor, stillBorrowed: true, hasPending: true))
-        XCTAssertTrue(TextInserter.canRestoreEarly(elapsed: 1.2, stillBorrowed: true, hasPending: true))
+        XCTAssertFalse(Loan.canRestoreEarly(elapsed: 0.1, stillBorrowed: true))
+        XCTAssertFalse(Loan.canRestoreEarly(elapsed: Loan.earlyFloor - 0.01, stillBorrowed: true))
+        XCTAssertTrue(Loan.canRestoreEarly(elapsed: Loan.earlyFloor, stillBorrowed: true))
+        XCTAssertTrue(Loan.canRestoreEarly(elapsed: 1.2, stillBorrowed: true))
     }
 
-    func testEarlyRestoreNeedsBorrowedClipboardAndPendingEntry() {
-        XCTAssertFalse(TextInserter.canRestoreEarly(elapsed: 1.2, stillBorrowed: false, hasPending: true))
-        XCTAssertFalse(TextInserter.canRestoreEarly(elapsed: 1.2, stillBorrowed: true, hasPending: false))
+    func testEarlyRestoreNeedsBorrowedClipboard() {
+        XCTAssertFalse(Loan.canRestoreEarly(elapsed: 1.2, stillBorrowed: false))
     }
 
     // MARK: Paste shortcut matching

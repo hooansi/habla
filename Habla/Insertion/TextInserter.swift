@@ -22,6 +22,25 @@ enum TextInserter {
         case copiedNoPasteTarget
     }
 
+    /// How text physically goes out, after target, method, and Secure Input are
+    /// resolved. One decision, made once (see `route`), instead of a switch per layer.
+    enum Route: Equatable {
+        /// Clipboard only; no keys are posted.
+        case copyOnly
+        /// Character typing (also the paste fallback while Secure Input is on).
+        case typeIn
+        /// Clipboard borrow + synthetic Cmd+V.
+        case pasteIn
+    }
+
+    static func route(method: InsertionMethod, secureInput: Bool) -> Route {
+        switch method {
+        case .clipboardOnly: return .copyOnly
+        case .type: return .typeIn
+        case .paste: return secureInput ? .typeIn : .pasteIn
+        }
+    }
+
     @discardableResult
     static func deliver(_ text: String,
                         target: OutputTarget,
@@ -29,15 +48,9 @@ enum TextInserter {
                         restoreClipboard: Bool,
                         presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
         guard !text.isEmpty else { return .copied }
-        switch target {
-        case .clipboardOnly:
-            setClipboard(text)
-            return .copied
-        case .insertAtCursor:
-            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround)
-        case .sendAndSubmit:
-            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround)
-        }
+        guard target != .clipboardOnly else { setClipboard(text); return .copied }
+        return await insert(text, method: method, restoreClipboard: restoreClipboard,
+                            submit: target == .sendAndSubmit, presurround: presurround)
     }
 
     static func setClipboard(_ text: String) {
@@ -77,25 +90,19 @@ enum TextInserter {
         // What actually landed, AFTER adaptation - the only string a later "scratch that"
         // can delete by length (adapt can add or drop a space or a period).
         lastDelivered = text
-        switch method {
-        case .clipboardOnly:
+        switch route(method: method, secureInput: isSecureInputActive) {
+        case .copyOnly:
             setClipboard(text)
             return .copied
-        case .type:
+        case .typeIn:
+            if method == .paste { yapdiag("insert: paste->typeString (SecureInput ON)") }
             typeString(text)
-            if submit { pressReturn() }
-            return .inserted
-        case .paste:
-            if isSecureInputActive {
-                yapdiag("insert: paste->typeString (SecureInput ON)")
-                typeString(text)          // paste is unreliable while Secure Input is on
-            } else {
-                yapdiag("insert: paste (AXTrusted=\(AXIsProcessTrusted()))")
-                paste(text, restoreClipboard: restoreClipboard)
-            }
-            if submit { pressReturn() }
-            return .inserted
+        case .pasteIn:
+            yapdiag("insert: paste (AXTrusted=\(AXIsProcessTrusted()))")
+            paste(text, restoreClipboard: restoreClipboard)
         }
+        if submit { pressReturn() }
+        return .inserted
     }
 
     /// changeCount of the last pasteboard write THIS app made (a transcript going out, or
@@ -106,86 +113,101 @@ enum TextInserter {
 
     // MARK: - Clipboard restore
 
-    /// A clipboard restore waiting to happen: the snapshot taken just before a paste put
-    /// the transcript on the pasteboard, to be written back once the paste has surely
-    /// landed. At most one is pending; a new paste supersedes the old one.
-    private struct PendingRestore {
-        let id: Int
+    /// The transcript currently borrowed against the user's clipboard: their snapshot,
+    /// taken just before the paste, to write back once the paste has surely landed. One
+    /// loan at a time; object identity is the "still current" test, so a stale timer
+    /// from a superseded paste can never restore.
+    final class ClipboardLoan {
         let snapshot: PasteboardSnapshot
         let text: String
-        let borrowedToken: Int
-        let pastedAt: Date
-    }
-    private static var pendingRestore: PendingRestore?
-    private static var nextRestoreID = 0
+        let token: Int
+        let pastedAt = Date()
 
-    /// Watches for the user's own paste shortcut while a restore is pending. Set up on
-    /// first use; started and stopped around each pending restore.
-    private static let pasteShortcutTap = PasteShortcutTap()
-    private static var pasteShortcutTapWired = false
+        init(snapshot: PasteboardSnapshot, text: String, token: Int) {
+            self.snapshot = snapshot
+            self.text = text
+            self.token = token
+        }
+
+        /// True while the pasteboard still holds the borrowed transcript. A changed
+        /// changeCount alone does not mean a user copy - many apps rewrite the
+        /// pasteboard while handling the paste itself.
+        var stillBorrowed: Bool {
+            let pb = NSPasteboard.general
+            return Self.stillBorrowed(changeCount: pb.changeCount, token: token,
+                                      currentString: pb.string(forType: .string), text: text)
+        }
+
+        static func stillBorrowed(changeCount: Int, token: Int, currentString: String?, text: String) -> Bool {
+            changeCount == token || currentString == text
+        }
+
+        /// An early (user-shortcut) restore never fires sooner than this after the
+        /// paste: the target still needs a beat to read the board for OUR paste.
+        static let earlyFloor: TimeInterval = 0.35
+        var canRestoreEarly: Bool {
+            Self.canRestoreEarly(elapsed: Date().timeIntervalSince(pastedAt), stillBorrowed: stillBorrowed)
+        }
+        static func canRestoreEarly(elapsed: TimeInterval, stillBorrowed: Bool) -> Bool {
+            stillBorrowed && elapsed >= earlyFloor
+        }
+    }
 
     /// The timer restore waits this long after the paste (see `paste` for why).
     private static let restoreDelay: TimeInterval = 1.5
-    /// An early, shortcut-triggered restore never fires sooner than this after the paste:
-    /// the target app still needs a beat to read the pasteboard for OUR paste. A user who
-    /// presses Cmd+V has seen the text land, which is itself proof the read happened, so
-    /// past this floor restoring first is safe (tested: 0.3 s unconditional was not).
-    static let earlyRestoreFloor: TimeInterval = 0.35
+    private static var loan: ClipboardLoan?
 
-    /// True when the pasteboard still holds the borrowed transcript, so writing the
-    /// snapshot back cannot clobber anything the user copied in the meantime. SMART on
-    /// purpose: a changed changeCount alone does not mean a user copy - many apps rewrite
-    /// the pasteboard while handling the paste itself.
-    static func clipboardStillBorrowed(changeCount: Int, borrowedToken: Int, currentString: String?, text: String) -> Bool {
-        changeCount == borrowedToken || currentString == text
+    /// Watches for the user's own paste shortcut while a loan is open. Set up on first
+    /// use; started and stopped around each loan.
+    private static let pasteShortcutTap = PasteShortcutTap()
+    private static var pasteShortcutTapWired = false
+
+    private static func openLoan(_ new: ClipboardLoan) {
+        loan = new
+        if !pasteShortcutTapWired {
+            pasteShortcutTapWired = true
+            // The tap callback runs on the main thread (its source sits on the main
+            // runloop), so entering the main actor synchronously is sound - and must
+            // be synchronous, or the keystroke reaches the app before the restore.
+            pasteShortcutTap.onPasteShortcut = { MainActor.assumeIsolated { restoreEarlyForUserPaste() } }
+        }
+        pasteShortcutTap.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+            attemptTimedRestore(new, retry: true)
+        }
     }
 
-    /// An early restore needs a pending entry old enough to be past the floor, with the
-    /// clipboard still borrowed. Anything else leaves the timer restore in charge.
-    static func canRestoreEarly(elapsed: TimeInterval, stillBorrowed: Bool, hasPending: Bool) -> Bool {
-        hasPending && stillBorrowed && elapsed >= earlyRestoreFloor
-    }
-
-    /// The user pressed Cmd+V themselves while a restore was pending: restore NOW, inline
-    /// in the event-tap callback, so the paste that keystroke is about to cause reads
-    /// their own clipboard - not the transcript they dictated seconds ago. When the
-    /// clipboard is no longer borrowed (they copied something new), their paste already
-    /// does what they mean; the timer path stays in charge of the rest.
-    private static func restoreEarlyForUserPaste() {
-        guard let pending = pendingRestore else { return }
-        let pb = NSPasteboard.general
-        let stillBorrowed = clipboardStillBorrowed(
-            changeCount: pb.changeCount, borrowedToken: pending.borrowedToken,
-            currentString: pb.string(forType: .string), text: pending.text)
-        guard canRestoreEarly(elapsed: Date().timeIntervalSince(pending.pastedAt),
-                              stillBorrowed: stillBorrowed, hasPending: true) else { return }
-        pendingRestore = nil
+    /// Settle `l` if it is still the open loan: write the user's clipboard back when
+    /// `write` (the board still holds our text), close either way. false = superseded.
+    @discardableResult
+    private static func settle(_ l: ClipboardLoan, write: Bool) -> Bool {
+        guard loan === l else { return false }
+        loan = nil
         pasteShortcutTap.stop()
-        pending.snapshot.write(to: pb)
+        if write { l.snapshot.write(to: .general) }
+        return true
+    }
+
+    /// The user pressed Cmd+V while a loan was open: restore inline in the tap
+    /// callback, before that keystroke's paste reads the board. When the board is no
+    /// longer borrowed (they copied something new), their paste already does what they
+    /// mean and the timer stays in charge of the rest.
+    private static func restoreEarlyForUserPaste() {
+        guard let l = loan, l.canRestoreEarly, settle(l, write: true) else { return }
         yapdiag("insert: clipboard restored early on the user's paste shortcut")
     }
 
-    /// Timer attempt for one pending restore. `id` ties the closure to its entry: a newer
-    /// paste supersedes, and a superseded timer must never restore its stale snapshot.
-    private static func attemptTimedRestore(id: Int, retry: Bool) {
-        guard let pending = pendingRestore, pending.id == id else { return }
-        let pb = NSPasteboard.general
-        let stillBorrowed = clipboardStillBorrowed(
-            changeCount: pb.changeCount, borrowedToken: pending.borrowedToken,
-            currentString: pb.string(forType: .string), text: pending.text)
-        if stillBorrowed {
-            pendingRestore = nil
-            pasteShortcutTap.stop()
-            pending.snapshot.write(to: pb)
+    private static func attemptTimedRestore(_ l: ClipboardLoan, retry: Bool) {
+        guard loan === l else { return }
+        if l.stillBorrowed {
+            settle(l, write: true)
         } else if retry {
             // One second chance: the target may still be mid-paste-normalization.
             DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
-                attemptTimedRestore(id: id, retry: false)
+                attemptTimedRestore(l, retry: false)
             }
         } else {
-            // The user genuinely copied something new - leave it alone for good.
-            pendingRestore = nil
-            pasteShortcutTap.stop()
+            settle(l, write: false)   // the user copied something new - leave it
         }
     }
 
@@ -224,24 +246,8 @@ enum TextInserter {
             // user's OWN paste shortcut restores early, inline before that keystroke's paste
             // reads the board; the timer stays as the backstop for menu pastes and for
             // users who never paste at all.
-            nextRestoreID += 1
-            let restoreID = nextRestoreID
-            pendingRestore = PendingRestore(
-                id: restoreID, snapshot: snapshot, text: text,
-                borrowedToken: borrowedToken, pastedAt: Date())
-            if !pasteShortcutTapWired {
-                pasteShortcutTapWired = true
-                // The tap callback runs on the main thread (its source sits on the main
-                // runloop), so entering the main actor synchronously is sound - and must
-                // be synchronous, or the keystroke reaches the app before the restore.
-                pasteShortcutTap.onPasteShortcut = {
-                    MainActor.assumeIsolated { restoreEarlyForUserPaste() }
-                }
-            }
-            pasteShortcutTap.start()
-            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
-                attemptTimedRestore(id: restoreID, retry: true)
-            }
+            let thisLoan = ClipboardLoan(snapshot: snapshot, text: text, token: borrowedToken)
+            openLoan(thisLoan)
             // A browser can service a leftover Cmd+C from the surround read AFTER the
             // transcript was loaded: its empty copy wipes the clipboard, and the Cmd+V it
             // handles next pastes nothing (Gmail in Safari 2026-10-21; Chrome reports). An
@@ -250,10 +256,10 @@ enum TextInserter {
             if InsertionContext.isBrowser(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") {
                 var repasted = false
                 func watch(_ left: Int) {
-                    // Stop once this paste's restore has resolved (early, timed, or
+                    // Stop once this paste's loan has settled (early, timed, or
                     // superseded): an empty string from the RESTORED clipboard is the
                     // user's own content, not a wiped transcript to paste again.
-                    guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
+                    guard left > 0, !repasted, loan === thisLoan else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                         let pb = NSPasteboard.general
                         // Exactly an empty STRING: a copied image or file (no string at all)
@@ -295,17 +301,7 @@ enum TextInserter {
         let units = Array(text.utf16)
         var index = 0
         while index < units.count {
-            let chunk = Array(units[index..<min(index + 20, units.count)])
-            if let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) {
-                down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
-                down.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
-                down.post(tap: .cghidEventTap)
-            }
-            if let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
-                up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
-                up.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
-                up.post(tap: .cghidEventTap)
-            }
+            postPair(source: source, unicode: Array(units[index..<min(index + 20, units.count)]))
             index += 20
         }
     }
@@ -317,14 +313,7 @@ enum TextInserter {
         guard count > 0 else { return }
         let source = CGEventSource(stateID: .combinedSessionState)
         for _ in 0..<count {
-            if let down = CGEvent(keyboardEventSource: source, virtualKey: 0x33, keyDown: true) {
-                down.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
-                down.post(tap: .cghidEventTap)
-            }
-            if let up = CGEvent(keyboardEventSource: source, virtualKey: 0x33, keyDown: false) {
-                up.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
-                up.post(tap: .cghidEventTap)
-            }
+            postPair(source: source, key: 0x33)   // Delete
             usleep(3_000)
         }
     }
@@ -337,71 +326,27 @@ enum TextInserter {
     /// Internal (not private): InsertionContext's sandbox-safe context read drives the
     /// caret with these to select-and-copy the words around the cursor.
     static func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags) {
-        let source = CGEventSource(stateID: .combinedSessionState)
-        if let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true) {
-            down.flags = flags
-            down.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
-            down.post(tap: .cghidEventTap)
-        }
         // A real keypress has width. Zero-interval synthetic down/up pairs get coalesced or
-        // dropped by some apps' event loops; 8ms makes the pair unmissable.
-        usleep(8_000)
-        if let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) {
-            up.flags = flags
-            up.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
-            up.post(tap: .cghidEventTap)
+        // dropped by some apps' event loops; 8 ms between the pair makes it unmissable.
+        postPair(source: CGEventSource(stateID: .combinedSessionState),
+                 key: keyCode, flags: flags, betweenMicros: 8_000)
+    }
+
+    /// One stamped key down/up pair: every synthetic key this app posts goes through
+    /// here, so the hotkey taps' synthetic marker and posting location exist once.
+    private static func postPair(source: CGEventSource?, key: CGKeyCode = 0,
+                                 flags: CGEventFlags = [], unicode: [UniChar]? = nil,
+                                 betweenMicros: useconds_t = 0) {
+        for down in [true, false] {
+            if !down, betweenMicros > 0 { usleep(betweenMicros) }
+            guard let e = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { continue }
+            e.flags = flags
+            if let unicode {
+                e.keyboardSetUnicodeString(stringLength: unicode.count, unicodeString: unicode)
+            }
+            e.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
+            e.post(tap: .cghidEventTap)
         }
     }
 }
 
-/// A deep copy of everything on a pasteboard: every item and every type representation it
-/// carries. Capturing the concrete data (not the live `NSPasteboardItem`s, which the system
-/// invalidates on `clearContents()`) is what lets us restore images, files, and rich text -
-/// the content a plain-text save silently loses. Lazily-promised data (e.g. some file promises)
-/// can't be read ahead of time, so those types are skipped; everything with real bytes survives.
-///
-/// The snapshot holds plain data, never `NSPasteboardItem`s: an item can be written to a
-/// pasteboard only once, and a second `writeObjects` with it raises NSInvalidArgumentException
-/// ("already associated with another pasteboard"). Intelligent Insert restores the same
-/// snapshot twice when a slow app answers its copy late (the read's own restore, then
-/// settleUnansweredRead), and that exception, swallowed by AppKit mid-task, left the main
-/// thread's concurrency state broken until the next main-actor check crashed (1.5.3, Gmail
-/// in Safari). Every write therefore builds fresh items.
-struct PasteboardSnapshot {
-    /// One entry per pasteboard item, each holding every type that had real bytes, in order.
-    private let items: [[(type: NSPasteboard.PasteboardType, data: Data)]]
-
-    /// The plain text the clipboard held when the snapshot was taken, if any.
-    var string: String? {
-        for item in items {
-            if let data = item.first(where: { $0.type == .string })?.data,
-               let s = String(data: data, encoding: .utf8) { return s }
-        }
-        return nil
-    }
-
-    static func capture(_ pb: NSPasteboard) -> PasteboardSnapshot {
-        var copies: [[(type: NSPasteboard.PasteboardType, data: Data)]] = []
-        for item in pb.pasteboardItems ?? [] {
-            let entries = item.types.compactMap { type in item.data(forType: type).map { (type: type, data: $0) } }
-            if !entries.isEmpty { copies.append(entries) }
-        }
-        return PasteboardSnapshot(items: copies)
-    }
-
-    var isEmpty: Bool { items.isEmpty }
-
-    /// Restore the captured content, replacing whatever is currently on the pasteboard.
-    /// Safe to call any number of times.
-    func write(to pb: NSPasteboard) {
-        pb.clearContents()
-        if !items.isEmpty {
-            pb.writeObjects(items.map { entries in
-                let item = NSPasteboardItem()
-                for entry in entries { item.setData(entry.data, forType: entry.type) }
-                return item
-            })
-        }
-        TextInserter.noteOwnWrite(pb)
-    }
-}

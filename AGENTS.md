@@ -3,6 +3,22 @@
 Read this file before a hands-on run, a remote VM session, or a PR screenshot.
 Product facts are in `FORK.md`.
 
+## Code rules
+
+Keep code small. Question each abstraction before you add one.
+Use strict types. Model states as enums with associated values.
+Do not use flag bags, force casts, force tries, or force unwraps.
+Put each decision in one small, named function.
+Copy the local structure before you invent a new shape.
+
+Run the lint gate before you finish a change in its scope: `swiftlint`.
+The config is `.swiftlint.yml`. It covers `Habla/Insertion` today.
+Widen `included` area by area. Do not raise the limits.
+Install the tool with `brew install swiftlint` if it is missing.
+
+Before a refactor of untested logic, add characterization tests.
+The tests must pass on the old code first. Then change the structure.
+
 ## Hands-on runs: use the Tart VM
 
 Run the app by hand only in the VM. This covers dogfooding, QA,
