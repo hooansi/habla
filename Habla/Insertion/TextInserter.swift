@@ -9,19 +9,34 @@ import Carbon.HIToolbox
 enum TextInserter {
     static var isSecureInputActive: Bool { IsSecureEventInputEnabled() }
 
+    /// What a delivery actually did, so callers can report it honestly.
+    enum DeliveryOutcome: Equatable {
+        /// The text went out as keystrokes (paste or typing) to the focused app.
+        case inserted
+        /// The text is on the clipboard, as asked (clipboard-only target or method).
+        case copied
+        /// Insertion was asked for, but focus sits on a non-text surface (the
+        /// desktop, a web page with no input focused), where a paste inserts
+        /// nothing. The text is on the clipboard instead, and it STAYS there:
+        /// no clipboard restore may follow, or the text exists nowhere.
+        case copiedNoPasteTarget
+    }
+
+    @discardableResult
     static func deliver(_ text: String,
                         target: OutputTarget,
                         method: InsertionMethod,
                         restoreClipboard: Bool,
-                        presurround: InsertionContext.Surround? = nil) async {
-        guard !text.isEmpty else { return }
+                        presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
+        guard !text.isEmpty else { return .copied }
         switch target {
         case .clipboardOnly:
             setClipboard(text)
+            return .copied
         case .insertAtCursor:
-            await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround)
+            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround)
         case .sendAndSubmit:
-            await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround)
+            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround)
         }
     }
 
@@ -38,7 +53,22 @@ enum TextInserter {
     /// The exact text the last insert put on screen (post-adaptation). Main-actor only.
     static private(set) var lastDelivered: String?
 
-    private static func insert(_ text: String, method: InsertionMethod, restoreClipboard: Bool, submit: Bool, presurround: InsertionContext.Surround? = nil) async {
+    private static func insert(_ text: String, method: InsertionMethod, restoreClipboard: Bool, submit: Bool, presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
+        // NOWHERE-TO-PASTE GATE, before any key is posted: when focus positively sits
+        // on a non-text surface (desktop, a page with no input clicked, a file list),
+        // Cmd+V inserts nothing and typing is worse (it drives type-selection in a
+        // list). Worse still, the clipboard restore after a "paste" then removes the
+        // transcript from the clipboard, so the words exist only in History. Keep the
+        // text on the clipboard and let the caller say so. `.unknown` destinations
+        // (no focused element, odd Electron surfaces) paste exactly as before, and a
+        // Secure Input field, whose AX surface may be unreadable, is never gated.
+        if method != .clipboardOnly, !isSecureInputActive,
+           InsertionContext.pasteDestination() == .notEditable {
+            yapdiag("insert: no editable focus in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") - copied to clipboard instead")
+            setClipboard(text)
+            lastDelivered = text
+            return .copiedNoPasteTarget
+        }
         // CONTEXT-AWARE INSERTION: fit the transcript into the sentence it lands in
         // (lowercase mid-sentence starts, spacing, trailing period) - deterministic AX
         // read of the focused field, no-op when the app exposes no text. Async: the
@@ -50,9 +80,11 @@ enum TextInserter {
         switch method {
         case .clipboardOnly:
             setClipboard(text)
+            return .copied
         case .type:
             typeString(text)
             if submit { pressReturn() }
+            return .inserted
         case .paste:
             if isSecureInputActive {
                 yapdiag("insert: paste->typeString (SecureInput ON)")
@@ -62,14 +94,100 @@ enum TextInserter {
                 paste(text, restoreClipboard: restoreClipboard)
             }
             if submit { pressReturn() }
+            return .inserted
         }
     }
 
     /// changeCount of the last pasteboard write THIS app made (a transcript going out, or
-    /// the user's clipboard being restored 1.5 s later). Selection capture ignores a
+    /// the user's clipboard being restored moments later). Selection capture ignores a
     /// change that is merely one of ours, so a delayed restore can never pass for a copy.
     nonisolated(unsafe) static var ownWriteChangeCount: Int = -1
     nonisolated static func noteOwnWrite(_ pb: NSPasteboard) { ownWriteChangeCount = pb.changeCount }
+
+    // MARK: - Clipboard restore
+
+    /// A clipboard restore waiting to happen: the snapshot taken just before a paste put
+    /// the transcript on the pasteboard, to be written back once the paste has surely
+    /// landed. At most one is pending; a new paste supersedes the old one.
+    private struct PendingRestore {
+        let id: Int
+        let snapshot: PasteboardSnapshot
+        let text: String
+        let borrowedToken: Int
+        let pastedAt: Date
+    }
+    private static var pendingRestore: PendingRestore?
+    private static var nextRestoreID = 0
+
+    /// Watches for the user's own paste shortcut while a restore is pending. Set up on
+    /// first use; started and stopped around each pending restore.
+    private static let pasteShortcutTap = PasteShortcutTap()
+    private static var pasteShortcutTapWired = false
+
+    /// The timer restore waits this long after the paste (see `paste` for why).
+    private static let restoreDelay: TimeInterval = 1.5
+    /// An early, shortcut-triggered restore never fires sooner than this after the paste:
+    /// the target app still needs a beat to read the pasteboard for OUR paste. A user who
+    /// presses Cmd+V has seen the text land, which is itself proof the read happened, so
+    /// past this floor restoring first is safe (tested: 0.3 s unconditional was not).
+    static let earlyRestoreFloor: TimeInterval = 0.35
+
+    /// True when the pasteboard still holds the borrowed transcript, so writing the
+    /// snapshot back cannot clobber anything the user copied in the meantime. SMART on
+    /// purpose: a changed changeCount alone does not mean a user copy - many apps rewrite
+    /// the pasteboard while handling the paste itself.
+    static func clipboardStillBorrowed(changeCount: Int, borrowedToken: Int, currentString: String?, text: String) -> Bool {
+        changeCount == borrowedToken || currentString == text
+    }
+
+    /// An early restore needs a pending entry old enough to be past the floor, with the
+    /// clipboard still borrowed. Anything else leaves the timer restore in charge.
+    static func canRestoreEarly(elapsed: TimeInterval, stillBorrowed: Bool, hasPending: Bool) -> Bool {
+        hasPending && stillBorrowed && elapsed >= earlyRestoreFloor
+    }
+
+    /// The user pressed Cmd+V themselves while a restore was pending: restore NOW, inline
+    /// in the event-tap callback, so the paste that keystroke is about to cause reads
+    /// their own clipboard - not the transcript they dictated seconds ago. When the
+    /// clipboard is no longer borrowed (they copied something new), their paste already
+    /// does what they mean; the timer path stays in charge of the rest.
+    private static func restoreEarlyForUserPaste() {
+        guard let pending = pendingRestore else { return }
+        let pb = NSPasteboard.general
+        let stillBorrowed = clipboardStillBorrowed(
+            changeCount: pb.changeCount, borrowedToken: pending.borrowedToken,
+            currentString: pb.string(forType: .string), text: pending.text)
+        guard canRestoreEarly(elapsed: Date().timeIntervalSince(pending.pastedAt),
+                              stillBorrowed: stillBorrowed, hasPending: true) else { return }
+        pendingRestore = nil
+        pasteShortcutTap.stop()
+        pending.snapshot.write(to: pb)
+        yapdiag("insert: clipboard restored early on the user's paste shortcut")
+    }
+
+    /// Timer attempt for one pending restore. `id` ties the closure to its entry: a newer
+    /// paste supersedes, and a superseded timer must never restore its stale snapshot.
+    private static func attemptTimedRestore(id: Int, retry: Bool) {
+        guard let pending = pendingRestore, pending.id == id else { return }
+        let pb = NSPasteboard.general
+        let stillBorrowed = clipboardStillBorrowed(
+            changeCount: pb.changeCount, borrowedToken: pending.borrowedToken,
+            currentString: pb.string(forType: .string), text: pending.text)
+        if stillBorrowed {
+            pendingRestore = nil
+            pasteShortcutTap.stop()
+            pending.snapshot.write(to: pb)
+        } else if retry {
+            // One second chance: the target may still be mid-paste-normalization.
+            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+                attemptTimedRestore(id: id, retry: false)
+            }
+        } else {
+            // The user genuinely copied something new - leave it alone for good.
+            pendingRestore = nil
+            pasteShortcutTap.stop()
+        }
+    }
 
     private static func paste(_ text: String, restoreClipboard: Bool) {
         let pb = NSPasteboard.general
@@ -98,31 +216,31 @@ enum TextInserter {
             // over as real bytes keeps pasting instant, which matters far more than shaving a
             // second off returning the clipboard.
             //
-            // 1.5s, not 0.3s: a busy target app (Electron, or the CPU still hot from
-            // transcription) can read the pasteboard AFTER a 0.3s restore and paste the OLD
-            // clipboard - the classic "sometimes it just doesn't paste".
-            //
-            // The guard is SMART: a changed changeCount doesn't necessarily mean the user
-            // copied something - many apps rewrite the pasteboard while handling the paste,
-            // which used to permanently cancel the restore and leave the transcript squatting
-            // over a copied picture. If the clipboard still holds OUR text, restoring is safe.
-            func attemptRestore(retry: Bool) {
-                let pb = NSPasteboard.general
-                let stillOurs = pb.changeCount == borrowedToken
-                    || pb.string(forType: .string) == text
-                if stillOurs {
-                    snapshot.write(to: pb)
-                } else if retry {
-                    // One second chance: the target may still be mid-paste-normalization.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                        attemptRestore(retry: false)
-                    }
+            // The timer restore waits 1.5s, not 0.3s: a busy target app (Electron, or the CPU
+            // still hot from transcription) can read the pasteboard AFTER a 0.3s restore and
+            // paste the OLD clipboard - the classic "sometimes it just doesn't paste". But a
+            // flat 1.5s window has its own tell: paste within it and you get your dictation
+            // again instead of the thing you copied (2026-12-07 report, T3 Code). So the
+            // user's OWN paste shortcut restores early, inline before that keystroke's paste
+            // reads the board; the timer stays as the backstop for menu pastes and for
+            // users who never paste at all.
+            nextRestoreID += 1
+            let restoreID = nextRestoreID
+            pendingRestore = PendingRestore(
+                id: restoreID, snapshot: snapshot, text: text,
+                borrowedToken: borrowedToken, pastedAt: Date())
+            if !pasteShortcutTapWired {
+                pasteShortcutTapWired = true
+                // The tap callback runs on the main thread (its source sits on the main
+                // runloop), so entering the main actor synchronously is sound - and must
+                // be synchronous, or the keystroke reaches the app before the restore.
+                pasteShortcutTap.onPasteShortcut = {
+                    MainActor.assumeIsolated { restoreEarlyForUserPaste() }
                 }
-                // Neither ours nor retryable: the user genuinely copied something new -
-                // leave it alone.
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                attemptRestore(retry: true)
+            pasteShortcutTap.start()
+            DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+                attemptTimedRestore(id: restoreID, retry: true)
             }
             // A browser can service a leftover Cmd+C from the surround read AFTER the
             // transcript was loaded: its empty copy wipes the clipboard, and the Cmd+V it
@@ -132,7 +250,10 @@ enum TextInserter {
             if InsertionContext.isBrowser(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") {
                 var repasted = false
                 func watch(_ left: Int) {
-                    guard left > 0, !repasted else { return }
+                    // Stop once this paste's restore has resolved (early, timed, or
+                    // superseded): an empty string from the RESTORED clipboard is the
+                    // user's own content, not a wiped transcript to paste again.
+                    guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                         let pb = NSPasteboard.general
                         // Exactly an empty STRING: a copied image or file (no string at all)
