@@ -284,17 +284,19 @@ struct WelcomeView: View {
             // One unit: the real dictation-key row (the same control the Dictation page uses)
             // with the live demo letterboxed beneath it.
             VStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                    Text("Dictation key").font(.callout.weight(.medium))
-                    Picker("Dictation key", selection: Binding(
-                        get: { pushToTalk ? ModifierTrigger.pushToTalk : .toggle },
-                        set: { pushToTalk = $0 == .pushToTalk; useCustomDictation = false })) {
-                        ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
+                AdaptiveRow {
+                    HStack(spacing: 8) {
+                        Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                        Text("Dictation key").font(.callout.weight(.medium))
+                        Picker("Dictation key", selection: Binding(
+                            get: { pushToTalk ? ModifierTrigger.pushToTalk : .toggle },
+                            set: { pushToTalk = $0 == .pushToTalk; useCustomDictation = false })) {
+                            ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
+                        }
+                        .labelsHidden().fixedSize()
+                        .disabled(useCustomDictation)
                     }
-                    .labelsHidden().fixedSize()
-                    .disabled(useCustomDictation)
-                    Spacer(minLength: 8)
+                } trailing: {
                     ModifierKeyRecorderField(key: Binding(
                         get: { state.settings.primaryTriggerKey },
                         set: { state.settings.primaryTriggerKey = $0 }), onTurnOff: {})

@@ -150,7 +150,10 @@ struct CommandsView: View {
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
                 .multilineTextAlignment(command.category == .snippet ? .leading : .center)
-                .frame(width: command.category == .snippet ? 210 : 74)
+                // Flexible range, not a fixed width: a narrow page shrinks this field
+                // first instead of squeezing the trigger field to nothing.
+                .frame(minWidth: 60, idealWidth: command.category == .snippet ? 210 : 74,
+                       maxWidth: command.category == .snippet ? 210 : 90)
             if command.category == .emoji {
                 Button { emojiTarget = command.id } label: {
                     Text("\u{1F600}").font(.system(size: 13))

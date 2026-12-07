@@ -136,6 +136,29 @@ struct SubOptions<Content: View>: View {
     }
 }
 
+/// A label-and-control row that stays on one line while it fits and stacks into two lines
+/// when the page is too narrow. Key-binding rows use it: the label, trigger picker, and
+/// recorder field have a combined ideal width near 500 pt, and in a plain HStack the row
+/// truncated the label and squeezed the picker long before the window reached its minimum.
+struct AdaptiveRow<Leading: View, Trailing: View>: View {
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                leading()
+                Spacer(minLength: 8)
+                trailing()
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                leading()
+                trailing()
+            }
+        }
+    }
+}
+
 /// The settings-page scaffold: glass cards on the window's own glass, capped to a readable
 /// width and centered.
 struct SettingsPage<Content: View>: View {

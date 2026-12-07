@@ -25,18 +25,20 @@ struct QuickEditPage: View {
                         .toggleStyle(.switch).controlSize(.small)
                     if settings.quickEditTrigger != .off {
                         SubOptions {
-                            HStack(spacing: 8) {
-                                Image(systemName: "pencil.line").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                                Text("Responds to")
-                                Picker("Responds to", selection: $settings.quickEditTrigger) {
-                                    ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
+                            AdaptiveRow {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "pencil.line").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                                    Text("Responds to")
+                                    Picker("Responds to", selection: $settings.quickEditTrigger) {
+                                        ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
+                                    }
+                                    .labelsHidden().fixedSize()
+                                    .onChange(of: settings.quickEditTrigger) {
+                                        if settings.quickEditTrigger != .off { settings.quickEditPreferredTrigger = settings.quickEditTrigger }
+                                        AppDelegate.shared?.reloadQuickEditKey()
+                                    }
                                 }
-                                .labelsHidden().fixedSize()
-                                .onChange(of: settings.quickEditTrigger) {
-                                    if settings.quickEditTrigger != .off { settings.quickEditPreferredTrigger = settings.quickEditTrigger }
-                                    AppDelegate.shared?.reloadQuickEditKey()
-                                }
-                                Spacer(minLength: 8)
+                            } trailing: {
                                 ModifierKeyRecorderField(key: $settings.quickEditTriggerKey, role: .quickEdit, onTurnOff: {
                                     settings.quickEditTrigger = .off
                                     AppDelegate.shared?.reloadQuickEditKey()
@@ -69,19 +71,21 @@ struct QuickEditPage: View {
                 }
 
                 CardSection("Position") {
-                    HStack(spacing: 8) {
-                        Image(systemName: "rectangle.bottomthird.inset.filled").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                        Text("Pop-up opens at")
-                        Picker("Pop-up opens at", selection: $settings.quickEditPosition) {
-                            ForEach(PanelPosition.allCases) { Text($0.label).tag($0) }
+                    AdaptiveRow {
+                        HStack(spacing: 8) {
+                            Image(systemName: "rectangle.bottomthird.inset.filled").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                            Text("Pop-up opens at")
+                            Picker("Pop-up opens at", selection: $settings.quickEditPosition) {
+                                ForEach(PanelPosition.allCases) { Text($0.label).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                            .onChange(of: settings.quickEditPosition) {
+                                settings.quickEditDraggedX = nil
+                                settings.quickEditDraggedY = nil
+                                if QuickEditWindow.shared.isPreviewing { QuickEditWindow.shared.preview() }
+                            }
                         }
-                        .labelsHidden().fixedSize()
-                        .onChange(of: settings.quickEditPosition) {
-                            settings.quickEditDraggedX = nil
-                            settings.quickEditDraggedY = nil
-                            if QuickEditWindow.shared.isPreviewing { QuickEditWindow.shared.preview() }
-                        }
-                        Spacer(minLength: 8)
+                    } trailing: {
                         Button("Show pop-up") { QuickEditWindow.shared.preview() }
                             .buttonStyle(.solidSecondary).controlSize(.small)
                     }

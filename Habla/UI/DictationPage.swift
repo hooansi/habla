@@ -11,15 +11,17 @@ struct DictationPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 CardSection("Keys") {
-                    HStack(spacing: 8) {
-                        Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                        Text("Dictation key")
-                        Picker("Dictation key", selection: $settings.rightCommandTrigger) {
-                            ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
+                    AdaptiveRow {
+                        HStack(spacing: 8) {
+                            Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                            Text("Dictation key")
+                            Picker("Dictation key", selection: $settings.rightCommandTrigger) {
+                                ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                            .onChange(of: settings.rightCommandTrigger) { AppDelegate.shared?.reloadRightCommandTrigger() }
                         }
-                        .labelsHidden().fixedSize()
-                        .onChange(of: settings.rightCommandTrigger) { AppDelegate.shared?.reloadRightCommandTrigger() }
-                        Spacer(minLength: 8)
+                    } trailing: {
                         ModifierKeyRecorderField(key: $settings.primaryTriggerKey, onTurnOff: {
                             settings.rightCommandTrigger = .off
                             AppDelegate.shared?.reloadRightCommandTrigger()
