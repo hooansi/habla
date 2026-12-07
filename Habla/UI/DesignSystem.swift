@@ -42,11 +42,12 @@ extension LinearGradient {
 struct AppWindowBackground: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        // Light mode needs a firmer ground: over a bright desktop the material went nearly
-        // white and the white glass cards dissolved into it. A stronger shade keeps the
-        // window a clear step darker than its cards; dark mode keeps its lighter veil.
+        // Keep the ground one soft step below the cards. Keep the light shade small. At
+        // 0.26 the ground read as mid gray. The near-white glass cards then read as
+        // highlighted or focused items. At 0.10 the ground stays near the cards. The card
+        // edge and shadow still show the boundary.
         VisualEffectBackground()
-            .overlay(Color.black.opacity(scheme == .light ? 0.26 : 0.22))
+            .overlay(Color.black.opacity(scheme == .light ? 0.10 : 0.22))
             .ignoresSafeArea()
     }
 }
