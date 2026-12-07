@@ -1,15 +1,3 @@
-# Strict lint gate for agent-written code, scoped to the Insertion subsystem.
-#
-# Why these rules: the failure pattern of generated code is more code than the
-# problem needs - long functions, deep nesting, one more abstraction layer, and
-# force-unwraps where a type could say it. The limits below push directly against
-# that. They are set at what the Insertion code meets today; new code there must
-# stay under them. Widen the gate deliberately (bump `included`), never the limits.
-#
-# Run: swiftlint  (install: brew install swiftlint)
-# This config is invoked by hand and by agents; it is not an Xcode build phase, so
-# machines without SwiftLint still build.
-
 included:
   - Habla/Insertion
   - HablaTests/InsertionAdaptTests.swift
@@ -30,18 +18,15 @@ only_rules:
   - implicitly_unwrapped_optional
   - unused_import
 
-# Worst function today scores 11 (adapt); the historical worst was 33.
 cyclomatic_complexity:
   warning: 10
   error: 14
   ignores_case_statements: false
 
-# Excludes comments and blank lines. Longest body today: 50 (keyRead orchestration).
 function_body_length:
   warning: 50
   error: 70
 
-# Longest file today: InsertionContext.swift at ~530 lines including comments.
 file_length:
   warning: 550
   error: 700
@@ -65,7 +50,7 @@ force_unwrapping:
   severity: error
 implicitly_unwrapped_optional:
   severity: error
-  mode: all            # no IBOutlets in this subsystem, so no exceptions
+  mode: all
 
 nesting:
   type_level:

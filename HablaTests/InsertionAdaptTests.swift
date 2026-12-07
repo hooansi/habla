@@ -1,17 +1,11 @@
 import XCTest
 @testable import Habla
 
-/// Characterization tests for the deterministic surroundings adaptation. They pin what
-/// `InsertionContext.adapt` does TODAY on the cases its rules describe, so a structural
-/// refactor can prove it changed nothing. Expectations were confirmed against the live
-/// implementation on 2026-12-07, before the simplification pass.
 final class InsertionAdaptTests: XCTestCase {
 
     private func adapt(_ t: String, _ b: String, _ a: String = "") -> String {
         InsertionContext.adapt(t, before: b, after: a)
     }
-
-    // MARK: Sentence starts keep the capital and the period
 
     func testEmptyField() {
         XCTAssertEqual(adapt("Hello there.", ""), "Hello there.")
@@ -26,8 +20,6 @@ final class InsertionAdaptTests: XCTestCase {
         XCTAssertEqual(adapt("New line.", "some text\n"), "New line.")
     }
 
-    // MARK: Mid-sentence lowercases, with the sparing rules
-
     func testMidSentenceLowercasesAndSpaces() {
         XCTAssertEqual(adapt("World peace.", "hello "), "world peace.")
         XCTAssertEqual(adapt("World peace.", "hello"), " world peace.")
@@ -38,8 +30,6 @@ final class InsertionAdaptTests: XCTestCase {
         XCTAssertEqual(adapt("I'll go.", "and "), "I'll go.")
         XCTAssertEqual(adapt("NASA rules.", "and "), "NASA rules.")
     }
-
-    // MARK: Continuations after the caret
 
     func testPeriodDroppedWhenSentenceContinues() {
         XCTAssertEqual(adapt("Big.", "a ", " dog runs"), "big")
@@ -55,12 +45,10 @@ final class InsertionAdaptTests: XCTestCase {
         XCTAssertEqual(adapt("big", "a ", "dog"), "big ")
     }
 
-    // MARK: Dictating just before the mark that closes the previous sentence
-
     func testLongDictationClosesPreviousSentence() {
         XCTAssertEqual(adapt("The tools all broke down.", "the main condition", "."),
                        ". The tools all broke down")
-        // "And" is a clause opener, so the same shape extends instead of closing.
+
         XCTAssertEqual(adapt("And the tools all broke.", "the main condition", "."),
                        ", and the tools all broke")
     }
@@ -84,15 +72,13 @@ final class InsertionAdaptTests: XCTestCase {
                        ". Which one do you mean?")
     }
 
-    // MARK: Spacing edges
-
     func testNoSpaceAfterOpeningBracketOrQuote() {
         XCTAssertEqual(adapt("Note this.", " ("), "note this.")
     }
 
     func testTrailingSpaceSettingSurvives() {
         XCTAssertEqual(adapt("Hello there. ", ""), "Hello there. ")
-        // ...but never before a hugging mark.
+
         XCTAssertEqual(adapt("quick edit ", "the ", "."), "quick edit")
     }
 }
