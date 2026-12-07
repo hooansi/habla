@@ -450,15 +450,18 @@ final class WhisperEngine: @unchecked Sendable {
         let prompt = Self.decodePrompt(glossary: bias, context: contextPrompt)
         lock.lock(); let abort = decodeAbort; lock.unlock()
 
-        // Inference is CPU/GPU-heavy; keep it off the cooperative pool's main lanes.
-        // NOTE: dual-pass arbitration (decode raw AND denoised, pick by whisper's mean
-        // token probability) was built and MEASURED here on 13 real noisy clips: the
-        // confidence signal chose confidently-wrong raw decodes over correct denoised
-        // ones ("Fasting their" beat the correct reading at p 0.605 vs 0.506), a net
-        // quality LOSS plus a doubled decode. Confidence is not truth in noise. Removed.
-        var text = try await Task.detached(priority: .userInitiated) { [audio] in
-            try WhisperEngine.transcribe(modelPath: path, audio: audio, language: lang, initialPrompt: prompt, abortFlag: abort)
-        }.value
+        // One detached decode site for the main pass and both rescues. Inference is
+        // CPU/GPU-heavy; keep it off the cooperative pool's main lanes.
+        // NOTE: dual-pass arbitration by mean token probability was MEASURED on 13 real
+        // noisy clips: confident-wrong raw decodes beat correct denoised ones, a net
+        // quality LOSS at double cost. Confidence is not truth in noise. Removed.
+        func decode(_ samples: [Float], _ beam: BeamPolicy) async throws -> String {
+            try await Task.detached(priority: .userInitiated) {
+                try WhisperEngine.transcribe(modelPath: path, audio: samples, language: lang,
+                                             beam: beam, initialPrompt: prompt, abortFlag: abort)
+            }.value
+        }
+        var text = try await decode(audio, .adaptive)
         // NOT-FULLY-HEARD detection: the mic recorded clearly active speech for N seconds but
         // the transcript's word count doesn't plausibly cover it (or came back empty). One
         // rescue pass with a stronger lift - whichever result covers more speech wins.
@@ -474,9 +477,7 @@ final class WhisperEngine: @unchecked Sendable {
                 // ADOPTED if it recovers more words. Beam-5 here would double its cost for
                 // a pass that usually loses - the accuracy comes from the main pass; this
                 // one's value is the extra gain lift, not the decoder.
-                let second = (try? await Task.detached(priority: .userInitiated) { [rescued] in
-                    try WhisperEngine.transcribe(modelPath: path, audio: rescued, language: lang, beam: .greedyOnly, initialPrompt: prompt, abortFlag: abort)
-                }.value) ?? ""
+                let second = (try? await decode(rescued, .greedyOnly)) ?? ""
                 let secondWords = second.split { $0.isWhitespace || $0.isNewline }.count
                 if secondWords > words, !Self.isSilenceHallucination(second) {
                     yapdiag("speech rescue: adopted second pass (\(secondWords) vs \(words) words)")
@@ -508,9 +509,7 @@ final class WhisperEngine: @unchecked Sendable {
             yapdiag(String(format: "rate: fast envelope (%.1f peaks/s) - trying a 1.22x-stretched pass", envRate))
             // GREEDY: a speculative candidate (adopted only if it recovers more words). The
             // time-stretch is what helps fast speech, not the beam - keep it cheap.
-            let second = (try? await Task.detached(priority: .userInitiated) { [slowed] in
-                try WhisperEngine.transcribe(modelPath: path, audio: slowed, language: lang, beam: .greedyOnly, initialPrompt: prompt, abortFlag: abort)
-            }.value) ?? ""
+            let second = (try? await decode(slowed, .greedyOnly)) ?? ""
             let secondWords = second.split { $0.isWhitespace || $0.isNewline }.count
             if secondWords > wordsNow, !Self.isSilenceHallucination(second), !Self.isNonSpeechAnnotation(second) {
                 yapdiag("rate: adopted stretched pass (\(secondWords) vs \(wordsNow) words)")
@@ -622,6 +621,13 @@ final class WhisperEngine: @unchecked Sendable {
         return pieces.joined(separator: " ")
     }
 
+    /// Index of the quietest window in `lo...hi` (first on a tie).
+    static func quietestWindow(_ rms: [Float], _ lo: Int, _ hi: Int) -> Int {
+        var best = lo
+        for i in lo...hi where rms[i] < rms[best] { best = i }
+        return best
+    }
+
     /// Choose segment boundaries that land in silence. Walks 100 ms RMS windows, and for
     /// each target boundary picks the quietest window within a generous search radius, so
     /// a cut never lands mid-word. Falls back to the exact target when a stretch of speech
@@ -646,13 +652,7 @@ final class WhisperEngine: @unchecked Sendable {
             let lo = max(cursor / window + 1, targetIndex - searchRadius)
             let hi = min(rms.count - 1, targetIndex + searchRadius)
             var cutIndex = targetIndex
-            if lo < hi {
-                var quietest = Float.greatestFiniteMagnitude
-                for i in lo...hi where rms[i] < quietest {
-                    quietest = rms[i]
-                    cutIndex = i
-                }
-            }
+            if lo < hi { cutIndex = quietestWindow(rms, lo, hi) }
             let cut = min(audio.count, max(cursor + window, cutIndex * window))
             bounds.append(cursor..<cut)
             cursor = cut
@@ -678,10 +678,8 @@ final class WhisperEngine: @unchecked Sendable {
         let lo = max(1, targetWindow - radius)
         let hi = min(rms.count - 1, targetWindow + radius)
         guard lo <= hi else { return nil }
-        var best = lo
-        var bestRMS = Float.greatestFiniteMagnitude
-        for i in lo...hi where rms[i] < bestRMS { bestRMS = rms[i]; best = i }
-        guard bestRMS <= gate else { return nil }
+        let best = quietestWindow(rms, lo, hi)
+        guard rms[best] <= gate else { return nil }
         let neighbourQuiet = (best > 0 && rms[best - 1] <= gate * 1.5)
             || (best + 1 < rms.count && rms[best + 1] <= gate * 1.5)
         guard neighbourQuiet else { return nil }
@@ -1088,22 +1086,17 @@ final class WhisperEngine: @unchecked Sendable {
         return context
     }
 
-    /// Cheap clip-level SNR estimate: speech level (92nd percentile of 100ms RMS windows)
-    /// over noise floor (15th percentile), in dB. Same percentile scheme SpeechEnhancer
-    /// uses, kept self-contained so the decode choice needs no plumbing.
     /// Over-subtraction multiplier used below 9 dB (1.0 = the everyday 1.2 alpha).
     /// Measured on four 7-8 dB quiet-talker clips: 1.0, 1.25 and 1.5 produced the same
     /// transcripts word for word. Subtraction is not the lever at that ratio, so it
     /// stays at 1.0; the knob remains for the harness.
     nonisolated(unsafe) static var lowSNRDenoiseStrength: Float = 1.0
 
+    /// Clip-level SNR in dB from the enhancer percentiles (speech p92 / floor p15).
     private static func quickSNR(_ audio: [Float]) -> Double {
         guard audio.count >= 6400 else { return 100 }   // 4x 100ms windows at 16kHz
-        let sorted = SpeechEnhancer.windowRMS(audio, sampleRate: sampleRate).sorted()
-        func pct(_ p: Double) -> Float { sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))] }
-        let floorLevel = max(pct(0.15), 1e-6)
-        let speech = max(pct(0.92), 1e-6)
-        return 20 * log10(Double(speech / floorLevel))
+        let analysis = SpeechEnhancer.analyze(audio, sampleRate: sampleRate)
+        return 20 * log10(Double(max(analysis.speechLevel, 1e-6) / max(analysis.noiseFloor, 1e-6)))
     }
 
     /// whisper.cpp decodes in fixed 30 s windows. Without timestamp tokens (never wanted in
