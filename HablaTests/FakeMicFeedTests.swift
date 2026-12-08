@@ -40,7 +40,6 @@ final class FakeMicFeedTests: XCTestCase {
         XCTAssertEqual(feed.level, 0)
         XCTAssertTrue(feed.spectrum.whitened.allSatisfy { $0 == 0 })
         XCTAssertTrue(feed.spectrum.raw.allSatisfy { $0 == 0 })
-        XCTAssertFalse(feed.isRunning)
     }
 }
 #endif

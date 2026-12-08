@@ -33,8 +33,6 @@ final class FakeMicFeed {
         rngState = seed == 0 ? 1 : seed
     }
 
-    var isRunning: Bool { task != nil }
-
     func start() {
         guard task == nil else { return }
         analyzer.resetNoiseFloor()
