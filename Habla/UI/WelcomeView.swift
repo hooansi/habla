@@ -615,7 +615,7 @@ struct WelcomeView: View {
     // MARK: Building blocks
 
     /// Serif display title with an optional italic tail, as in the mock headlines.
-    private func serifTitle(_ plain: String, italic: String? = nil, size: CGFloat = 36) -> Text {
+    private func serifTitle(_ plain: String, italic: String? = nil, size: CGFloat = 34) -> Text {
         var text = Text(plain).font(NothingFont.display(size)).foregroundStyle(NothingColor.ink)
         if let italic {
             text = text + Text(italic).font(NothingFont.display(size, italic: true)).foregroundStyle(NothingColor.ink)
@@ -657,54 +657,52 @@ struct WelcomeView: View {
     private func permissionCard(icon: String, title: String, required: Bool, granted: Bool,
                                 detail: String, grant: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(NothingColor.soft)
                     .frame(width: 40, height: 40)
                     .innerWell(radius: 9)
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(NothingFont.ui(14.5, weight: .semibold))
-                        .foregroundStyle(NothingColor.ink)
-                    Text((required ? "Required" : "Recommended").uppercased())
-                        .font(NothingFont.mono(9.5, weight: .medium)).tracking(0.8)
-                        .foregroundStyle(required ? NothingColor.accentText : NothingColor.soft)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .overlay(Capsule().stroke(required ? NothingColor.accentText : NothingColor.line, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(NothingFont.ui(14.5, weight: .semibold))
+                            .foregroundStyle(NothingColor.ink)
+                        Text((required ? "Required" : "Recommended").uppercased())
+                            .font(NothingFont.mono(9.5, weight: .medium)).tracking(0.8)
+                            .foregroundStyle(required ? NothingColor.accentText : NothingColor.soft)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .overlay(Capsule().stroke(required ? NothingColor.accentText : NothingColor.line, lineWidth: 1))
+                    }
+                    Text(detail)
+                        .font(NothingFont.ui(13))
+                        .foregroundStyle(NothingColor.soft)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                if granted {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle").font(.system(size: 13, weight: .semibold))
-                        Text(String(localized: "Granted").uppercased())
-                    }
-                    .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
-                    .foregroundStyle(NothingColor.accentText)
-                } else {
-                    Text(String(localized: "Not granted").uppercased())
+                VStack(alignment: .trailing, spacing: 8) {
+                    if granted {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle").font(.system(size: 13, weight: .semibold))
+                            Text(String(localized: "Granted").uppercased())
+                        }
                         .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
-                        .foregroundStyle(NothingColor.soft)
-                }
-            }
-            Text(detail)
-                .font(NothingFont.ui(13))
-                .foregroundStyle(NothingColor.soft)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 52)
-            if !granted {
-                HStack {
-                    Spacer()
-                    Button { grant() } label: {
-                        Text(String(localized: "Grant access\u{2026}"))
-                            .font(NothingFont.ui(13, weight: .medium))
-                            .foregroundStyle(NothingColor.ink)
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                            .innerWell(radius: NothingRadius.button)
-                            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+                        .foregroundStyle(NothingColor.accentText)
+                    } else {
+                        Text(String(localized: "Not granted").uppercased())
+                            .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
+                            .foregroundStyle(NothingColor.soft)
+                        Button { grant() } label: {
+                            Text(String(localized: "Grant access\u{2026}"))
+                                .font(NothingFont.ui(13, weight: .medium))
+                                .foregroundStyle(NothingColor.ink)
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .innerWell(radius: NothingRadius.button)
+                                .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .help(String(localized: "Grant access"))
                     }
-                    .buttonStyle(.plain)
-                    .help(String(localized: "Grant access"))
                 }
             }
         }
