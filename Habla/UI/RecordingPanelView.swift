@@ -34,7 +34,6 @@ struct RecordingPanelView: View {
             // springs between forms it grows/shrinks IN PLACE. `margin` leaves room for its shadow.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cardAlignment)
             .padding(margin)
-            .symbolRenderingMode(.hierarchical)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Habla dictation, mode \(controller.activeMode.name)")
             .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.phase.userFacingLabel)
@@ -302,6 +301,10 @@ struct RecordingPanelView: View {
                          birthAt: waveBirthAt)
                 .frame(maxWidth: .infinity)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
+            stateRow
+                .opacity(controller.panelIsClosing || miniCondensed ? 0 : 1)
+                .animation(.easeOut(duration: 0.12), value: controller.panelIsClosing)
+                .animation(.easeOut(duration: 0.12), value: miniCondensed)
             transcript(lines: 1.7)
                 .frame(maxWidth: .infinity, alignment: miniCondensed ? .center : .leading)
                 .multilineTextAlignment(miniCondensed ? .center : .leading)
@@ -367,21 +370,21 @@ struct RecordingPanelView: View {
                 HStack(spacing: 5 * scale) {
                     ForEach(Array(controller.switchableModes.prefix(9).enumerated()), id: \.element.id) { index, mode in
                         let isCurrent = mode.id == controller.activeMode.id
-                        HStack(spacing: 3) {
+                        HStack(spacing: 4 * scale) {
                             Text("\(index + 1)")
-                                .font(.system(size: 9 * scale, weight: .bold).monospacedDigit())
-                                .foregroundStyle(isCurrent ? Color.yapOnProminent : Color.secondary)
-                                .frame(width: 13 * scale, height: 13 * scale)
-                                .background(isCurrent ? AnyShapeStyle(Color.yapProminentFill) : AnyShapeStyle(Color.secondary.opacity(0.15)), in: Circle())
+                                .font(NothingFont.ui(9 * scale, weight: .semibold))
+                                .foregroundStyle(isCurrent ? Color.black : NothingColor.soft)
+                                .frame(width: 14 * scale, height: 14 * scale)
+                                .background(isCurrent ? AnyShapeStyle(Color.black.opacity(0.16)) : AnyShapeStyle(NothingColor.chrome), in: RoundedRectangle(cornerRadius: 3 * scale, style: .continuous))
                             Text(mode.name)
-                                .font(.system(size: 10 * scale, weight: isCurrent ? .semibold : .regular))
-                                .foregroundStyle(isCurrent ? .primary : .secondary)
+                                .font(NothingFont.ui(11 * scale, weight: isCurrent ? .semibold : .regular))
+                                .foregroundStyle(isCurrent ? Color.black : NothingColor.soft)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 7 * scale).padding(.vertical, 3 * scale)
-                        .background(isCurrent ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.06),
+                        .padding(.horizontal, 8 * scale).padding(.vertical, 4 * scale)
+                        .background(isCurrent ? AnyShapeStyle(NothingColor.accent) : AnyShapeStyle(NothingColor.cardAlt),
                                     in: Capsule())
-                        .overlay(Capsule().stroke(isCurrent ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.12), lineWidth: 0.5))
+                        .overlay(Capsule().stroke(isCurrent ? Color.clear : NothingColor.line, lineWidth: 1))
                         .contentShape(Capsule())
                         .id(mode.id)   // scroll target
                         .onTapGesture { controller.switchMode(mode) }
@@ -595,16 +598,16 @@ struct RecordingPanelView: View {
                             HStack {
                                 Spacer().frame(width: 26)
                                 Spacer()
-                                controlButton("arrow.up.left.and.arrow.down.right", String(localized: "Bigger layout"), .secondary) { cyclePanelStyle() }
+                                controlButton("arrow.up.left.and.arrow.down.right", String(localized: "Bigger layout"), NothingColor.soft) { cyclePanelStyle() }
                                 Spacer()
                                 controlButton(controller.isPaused ? "play.fill" : "pause.fill",
-                                              controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"), .accentColor) { controller.togglePause() }
-                                controlButton("stop.fill", String(localized: "Stop and insert"), .red) { controller.stop() }
+                                              controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"), NothingColor.ink) { controller.togglePause() }
+                                controlButton("stop.fill", String(localized: "Stop and insert"), NothingColor.ink, ring: true) { controller.stop() }
                             }
                             .transition(.opacity)
                         }
                         GeometryReader { geo in
-                            controlButton("xmark", String(localized: "Cancel and discard"), .secondary) { controller.cancel() }
+                            controlButton("xmark", String(localized: "Cancel and discard"), NothingColor.soft) { controller.cancel() }
                                 .position(x: xAtCenter ? geo.size.width / 2 : 13,
                                           y: geo.size.height / 2)
                         }
@@ -693,6 +696,45 @@ struct RecordingPanelView: View {
         }
     }
 
+    /// The state line under the wave: dot, state word, and the elapsed clock.
+    /// Always mounted in the expanded layout; only the words and colors change.
+    private var stateRow: some View {
+        HStack(spacing: 7 * scale) {
+            PulsingDot(color: stateDotColor, pulses: controller.isRecording && !controller.isPaused)
+            Text(ShellStatusBar.stateWord(controller).uppercased())
+                .font(NothingFont.mono(11 * scale, weight: .medium))
+                .tracking(1.6)
+                .foregroundStyle(stateWordColor)
+                .lineLimit(1)
+            Spacer()
+            if controller.isRecording || controller.isPaused {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    Text(ShellStatusBar.clock(controller.recordingElapsed))
+                        .font(NothingFont.dot(16 * scale))
+                        .foregroundStyle(NothingColor.ink)
+                }
+                Text(String(localized: "Elapsed").uppercased())
+                    .font(NothingFont.mono(9 * scale, weight: .medium))
+                    .tracking(1.2)
+                    .foregroundStyle(NothingColor.soft)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(ShellStatusBar.stateWord(controller)), \(ShellStatusBar.clock(controller.recordingElapsed)) elapsed")
+    }
+
+    private var stateDotColor: Color {
+        if case .error = controller.phase { return NothingColor.alert }
+        if controller.isRecording && !controller.isPaused { return NothingColor.accent }
+        return NothingColor.soft
+    }
+
+    private var stateWordColor: Color {
+        if case .error = controller.phase { return NothingColor.alert }
+        if controller.isRecording && !controller.isPaused { return NothingColor.accentText }
+        return NothingColor.soft
+    }
+
     // MARK: Live transcript (cycles upward; latest words pinned at the bottom)
 
     private var isPreviewing: Bool {
@@ -707,7 +749,7 @@ struct RecordingPanelView: View {
         // opacity; TypewriterText gets an empty target when inactive (paused timeline, no cost).
         if lines <= 1 {
             ZStack(alignment: .leading) {
-                Text(displayText).foregroundStyle(.secondary)
+                Text(displayText).foregroundStyle(NothingColor.soft)
                     .opacity(isPreviewing ? 0 : 1)
                 TypewriterText(target: isPreviewing ? controller.liveText : "", fontSize: 13 * scale)
                     .opacity(isPreviewing ? 1 : 0)
@@ -729,7 +771,7 @@ struct RecordingPanelView: View {
                             // centered line, never a wrap.
                             Text(displayText)
                                 .font(.system(size: 15 * scale))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(NothingColor.soft)
                                 .lineLimit(miniCondensed ? 1 : nil)
                                 .truncationMode(.tail)
                                 .opacity(isPreviewing ? 0 : 1)
@@ -804,8 +846,8 @@ struct RecordingPanelView: View {
                 }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8 * scale))
             }
-            .font(.system(size: 11 * scale, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(NothingFont.ui(11 * scale, weight: .medium))
+            .foregroundStyle(NothingColor.soft)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -821,7 +863,7 @@ struct RecordingPanelView: View {
     private var optionsMenu: some View {
         // Cycles the full big -> medium -> tiny carousel (it used to toggle only big/medium,
         // which made the tiny layout unreachable from here).
-        panelButton("rectangle.compress.vertical",
+        panelButton("ellipsis",
                     settings.panelStyle == .expanded ? String(localized: "Medium layout") : String(localized: "Tiny layout")) {
             cyclePanelStyle()
         }
@@ -829,8 +871,8 @@ struct RecordingPanelView: View {
 
     private func panelButton(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 10 * scale))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 11 * scale, weight: .semibold))
+            .foregroundStyle(NothingColor.soft)
             .frame(width: 18 * scale, height: 18 * scale)
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
@@ -843,9 +885,9 @@ struct RecordingPanelView: View {
     // MARK: Jump into the app (deep-links to the current mode's editor)
 
     private var jumpToAppButton: some View {
-        Image(systemName: "arrow.up.forward.app")
-            .font(.system(size: 11 * scale))
-            .foregroundStyle(.secondary)
+        Image(systemName: "arrow.up.right")
+            .font(.system(size: 11 * scale, weight: .semibold))
+            .foregroundStyle(NothingColor.soft)
             .frame(width: 18 * scale, height: 18 * scale)
             .contentShape(Rectangle())
             .onTapGesture(perform: jumpToApp)
@@ -876,10 +918,10 @@ struct RecordingPanelView: View {
             HStack(spacing: 7 * scale) {
                 // Cancel lives on the LEFT: discard is the escape hatch, kept away from the
                 // stop/insert side so a hurried click can't throw a dictation away.
-                controlButton("xmark", String(localized: "Cancel and discard"), .secondary) { controller.cancel() }
+                controlButton("xmark", String(localized: "Cancel and discard"), NothingColor.soft) { controller.cancel() }
                 controlButton(controller.isPaused ? "play.fill" : "pause.fill",
-                              controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"), .accentColor) { controller.togglePause() }
-                controlButton("stop.fill", String(localized: "Stop and insert"), .red) { controller.stop() }
+                              controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"), NothingColor.ink) { controller.togglePause() }
+                controlButton("stop.fill", String(localized: "Stop and insert"), NothingColor.ink, ring: true) { controller.stop() }
                 // No size button here: the single cycle control lives in optionsMenu (big ->
                 // medium -> tiny), so the panel never shows two competing resize buttons.
             }
@@ -895,13 +937,13 @@ struct RecordingPanelView: View {
     /// Tap-gesture control instead of Button: every crash report fires inside SwiftUI's
     /// _ButtonGesture dispatch hosted in this non-activating panel, so the panel avoids that
     /// code path entirely.
-    private func controlButton(_ symbol: String, _ label: String, _ tint: Color,
+    private func controlButton(_ symbol: String, _ label: String, _ tint: Color, ring: Bool = false,
                                action: @escaping () -> Void) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 11 * scale, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: 26 * scale, height: 26 * scale)
-            .background(Circle().fill(Color.secondary.opacity(0.14)))
+            .overlay(Circle().strokeBorder(ring ? NothingColor.line : Color.clear, lineWidth: 1))
             .contentShape(Circle())
             .onTapGesture(perform: action)
             .help(label)
@@ -911,11 +953,10 @@ struct RecordingPanelView: View {
     }
 }
 
-/// The panel's Liquid Glass CHROME - glass card, edge rim, and shadow - in its own isolated
+/// The panel's flat CHROME - card fill and hairline edge - in its own isolated
 /// SwiftUI graph. It reads NOTHING observable: size and alignment are plain values, re-set by
 /// RecordingPanel only when the card's measured size actually changes (a style toggle). So during
-/// dictation this graph never re-renders, and DesignLibrary (the crash-prone macOS 26.5 glass
-/// renderer) never runs - while the live content above it re-renders freely with zero glass.
+/// dictation this graph never re-renders - while the live content above it re-renders freely.
 struct PanelChrome: View {
     var size: CGSize
     var alignment: Alignment
@@ -928,9 +969,15 @@ struct PanelChrome: View {
     var tint: Color? = nil
     var tintStrength: Double = 0
 
+    // Flat dark card. The panel is pinned dark in both schemes, so the fill and
+    // hairline are fixed dark values (NothingColor chrome/line dark), independent
+    // of the system appearance this separate graph sees.
+    private var fill: Color { Color(red: 0x1B / 255, green: 0x1B / 255, blue: 0x1B / 255) }
+    private var hairline: Color { Color(red: 0x33 / 255, green: 0x33 / 255, blue: 0x33 / 255) }
+
     var body: some View {
         Color.clear
-            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous).fill(fill))
             .overlay {
                 if let tint, tintStrength > 0.01 {
                     RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
@@ -939,14 +986,10 @@ struct PanelChrome: View {
             }
             .overlay(
                 RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.06)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                    .strokeBorder(hairline, lineWidth: 1)
             )
-            // Soft grounding, not a black halo: the old 0.32/13 read as a giant dark
-            // blob behind the big card.
-            .shadow(color: .black.opacity(0.16), radius: 9, y: 3)
             // The card's empty stretches fall through the content view to this one: grabbing
-            // anywhere on the glass drags the panel.
+            // anywhere on the card drags the panel.
             .contentShape(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
             .windowDragArea()
             .frame(width: size.width, height: size.height)
