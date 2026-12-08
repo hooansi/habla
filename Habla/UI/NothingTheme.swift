@@ -103,14 +103,25 @@ enum NothingFont {
 // One sheet with each token and each typeface.
 // Open it with the yap.debug.theme hook. Check dark and light by eye.
 struct NothingSpecimenView: View {
-    private let swatches: [(String, Color)] = [
-        ("ground", NothingColor.ground), ("panel", NothingColor.panel),
-        ("panelAlt", NothingColor.panelAlt), ("card", NothingColor.card),
-        ("cardAlt", NothingColor.cardAlt), ("cardHover", NothingColor.cardHover),
-        ("ink", NothingColor.ink), ("soft", NothingColor.soft),
-        ("faint", NothingColor.faint), ("line", NothingColor.line),
-        ("accent", NothingColor.accent), ("ready", NothingColor.ready),
+    // Name, colour, dark hex, light hex. The hex text proves close values.
+    private let swatches: [(String, Color, String, String)] = [
+        ("ground", NothingColor.ground, "121212", "F4F4F2"),
+        ("panel", NothingColor.panel, "1C1C1C", "FFFFFF"),
+        ("panelAlt", NothingColor.panelAlt, "181818", "FBFBFA"),
+        ("card", NothingColor.card, "292929", "F2F2EF"),
+        ("cardAlt", NothingColor.cardAlt, "232323", "F6F6F3"),
+        ("cardHover", NothingColor.cardHover, "2E2E2E", "EAEAE6"),
+        ("ink", NothingColor.ink, "F2F2F2", "1C1C1C"),
+        ("soft", NothingColor.soft, "9B9B9B", "6B6B68"),
+        ("faint", NothingColor.faint, "6E6E6E", "8F8F8A"),
+        ("line", NothingColor.line, "3A3A3A", "D9D9D6"),
+        ("lineSoft", NothingColor.lineSoft, "2C2C2C", "E4E4E1"),
+        ("accent", NothingColor.accent, "FFC700", "E0A800"),
+        ("accentText", NothingColor.accentText, "FFC700", "8A6D00"),
+        ("ready", NothingColor.ready, "8AA88A", "7BA05B"),
+        ("chrome", NothingColor.chrome, "1E1E1E", "ECECEA"),
     ]
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ScrollView {
@@ -123,7 +134,7 @@ struct NothingSpecimenView: View {
                     .foregroundStyle(NothingColor.soft)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                    ForEach(swatches, id: \.0) { name, color in
+                    ForEach(swatches, id: \.0) { name, color, darkHex, lightHex in
                         VStack(alignment: .leading, spacing: 4) {
                             RoundedRectangle(cornerRadius: NothingRadius.button)
                                 .fill(color)
@@ -133,6 +144,9 @@ struct NothingSpecimenView: View {
                             Text(name)
                                 .font(NothingFont.mono(11))
                                 .foregroundStyle(NothingColor.soft)
+                            Text(scheme == .dark ? darkHex : lightHex)
+                                .font(NothingFont.mono(10))
+                                .foregroundStyle(NothingColor.faint)
                         }
                     }
                 }
@@ -148,6 +162,8 @@ struct NothingSpecimenView: View {
                         .font(NothingFont.ui(15, weight: .bold))
                     Text("Geist Mono — RIGHT COMMAND · AUTO · 14:32")
                         .font(NothingFont.mono(13))
+                    Text("Geist Mono Medium — RIGHT COMMAND · AUTO · 14:32")
+                        .font(NothingFont.mono(13, weight: .medium))
                     Text("Geist Mono SemiBold — TAP TO TALK")
                         .font(NothingFont.mono(13, weight: .semibold))
                 }
@@ -162,18 +178,22 @@ struct NothingSpecimenView: View {
                         .foregroundStyle(NothingColor.ink)
                     Text("01 / 08")
                         .font(NothingFont.dot(16))
-                        .foregroundStyle(NothingColor.faint)
+                        .foregroundStyle(NothingColor.soft)
                 }
 
                 // The rail, card, and strip shapes at final radii.
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
                     RoundedRectangle(cornerRadius: NothingRadius.panel)
                         .fill(NothingColor.card)
                         .frame(width: 150, height: 90)
+                        .overlay(RoundedRectangle(cornerRadius: NothingRadius.panel)
+                            .strokeBorder(NothingColor.line, lineWidth: 1))
                         .overlay(Text("panel 20").font(NothingFont.mono(11)).foregroundStyle(NothingColor.soft))
                     RoundedRectangle(cornerRadius: NothingRadius.card)
                         .fill(NothingColor.cardAlt)
                         .frame(width: 150, height: 90)
+                        .overlay(RoundedRectangle(cornerRadius: NothingRadius.card)
+                            .strokeBorder(NothingColor.line, lineWidth: 1))
                         .overlay(Text("card 14").font(NothingFont.mono(11)).foregroundStyle(NothingColor.soft))
                     RoundedRectangle(cornerRadius: NothingRadius.button)
                         .strokeBorder(NothingColor.accentText, lineWidth: 1)
@@ -184,8 +204,9 @@ struct NothingSpecimenView: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(NothingColor.panel)
+        // Ground, not panel: the panel swatch must lift off the sheet.
+        .background(NothingColor.ground)
         // Pin the sheet size. A bare ScrollView collapses in a plain window.
-        .frame(width: 720, height: 640)
+        .frame(width: 720, height: 680)
     }
 }
