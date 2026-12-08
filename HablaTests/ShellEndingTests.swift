@@ -46,6 +46,16 @@ final class ShellEndingTests: XCTestCase {
         XCTAssertNil(ShellStatusBar.endingText(for: record(outcome: "pasted"), at: before))
     }
 
+    func testStampedDeliveryBeatsComputed() {
+        // A long pause pushes the computed instant far into the past.
+        // The stamped instant still shows the line.
+        var stamped = record(outcome: "pasted")
+        stamped.deliveredAt = Date(timeIntervalSinceReferenceDate: 1_000_000 + 59 + 25)
+        let at = Date(timeIntervalSinceReferenceDate: 1_000_000 + 59 + 27)
+        XCTAssertEqual(ShellStatusBar.endingText(for: stamped, at: at), "Pasted into Slack")
+        XCTAssertNil(ShellStatusBar.endingText(for: record(outcome: "pasted"), at: at))
+    }
+
     func testOtherOutcomesStaySilent() {
         for outcome in ["cancelled", "reviewed", "quick-edit", "failed", "recovered"] {
             XCTAssertNil(ShellStatusBar.endingText(for: record(outcome: outcome), at: justAfter), outcome)

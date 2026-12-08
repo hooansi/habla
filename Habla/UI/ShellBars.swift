@@ -72,9 +72,9 @@ struct ShellStatusBar: View {
         } else if controller.isBusy {
             DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
                 .frame(width: 150, height: 27)
-        } else {
-            // Tick so the ending clears itself at seven seconds.
-            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+        } else if let fresh = freshRecord {
+            // Two ticks only: now, and the instant the line must clear.
+            TimelineView(.explicit([Date(), Self.deliveryInstant(of: fresh) + 7.1])) { timeline in
                 if let ending = ending(at: timeline.date) {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
@@ -141,6 +141,13 @@ struct ShellStatusBar: View {
         return AudioInputDevices.device(forUID: uid)?.name
     }
 
+    /// The newest record, while its ending can still show.
+    private var freshRecord: DictationRecord? {
+        guard controller.phase == .idle, let last = state.history.records.first,
+              Date().timeIntervalSince(Self.deliveryInstant(of: last)) < 7 else { return nil }
+        return last
+    }
+
     /// The fresh ending line. Show it for seven seconds after delivery.
     /// The record date is the session start. Add the speak time and the
     /// process time to reach the delivery instant.
@@ -152,8 +159,7 @@ struct ShellStatusBar: View {
     /// Map one record to its ending line. Keep this pure. Tests pin it.
     static func endingText(for record: DictationRecord, at now: Date) -> String? {
         guard let outcome = record.outcome else { return nil }
-        let deliveredAt = record.date + record.durationSeconds + (record.processSeconds ?? 0)
-        guard (0..<7).contains(now.timeIntervalSince(deliveredAt)) else { return nil }
+        guard (0..<7).contains(now.timeIntervalSince(deliveryInstant(of: record))) else { return nil }
         // Match the outcome strings the controller writes.
         if outcome.contains("copied") { return String(localized: "Copied — paste anywhere") }
         if outcome == "pasted" || outcome == "typed" || outcome == "live-typed" {
@@ -161,6 +167,12 @@ struct ShellStatusBar: View {
             return String(localized: "Pasted")
         }
         return nil
+    }
+
+    /// When the text landed. Paused time is not in durationSeconds,
+    /// so prefer the stamped instant when the record carries one.
+    static func deliveryInstant(of record: DictationRecord) -> Date {
+        record.deliveredAt ?? (record.date + record.durationSeconds + (record.processSeconds ?? 0))
     }
 
     private var accessibilityText: String {

@@ -1478,7 +1478,8 @@ final class DictationController {
                 whisperSeconds: sessionWhisperSeconds,
                 cleanupSeconds: sessionCleanupSeconds,
                 deliverySeconds: sessionDeliverySeconds,
-                autoVerdict: sessionAutoVerdict))
+                autoVerdict: sessionAutoVerdict,
+                deliveredAt: Date()))
             if !keepSessionAudio { AudioStore.delete(sessionAudioFileName) }   // recovery-only file
         } else {
             AudioStore.delete(sessionAudioFileName)   // no record kept: don't orphan the audio

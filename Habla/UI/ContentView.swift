@@ -100,10 +100,19 @@ struct ContentView: View {
     var body: some View {
         // One flush rail plus detail. Use no system split view.
         // The system sidebar floats as an inset panel on this OS.
+        // Read the mode name once. Both bars share it, so they agree.
+        let modeName = state.controller.activeMode.name
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state, modeName: state.controller.activeMode.name)
+                ShellStatusBar(state: state, modeName: modeName)
+                // Interim strip placement, outside the scroll-fade mask below.
+                // The Home rebuild folds it into its card.
+                if destination == .home {
+                    DictateStrip(controller: state.controller, modeName: modeName)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 14)
+                }
                 detail
                 // Fade content out under the navigation title as it scrolls up, so a section
                 // name like "Commands" never collides with the page content. The fade must span
@@ -313,14 +322,8 @@ struct ContentView: View {
     private var detail: some View {
         switch destination {
         case .home:
-            // Interim strip placement. The Home rebuild folds it into its card.
-            VStack(spacing: 0) {
-                DictateStrip(controller: state.controller, modeName: state.controller.activeMode.name)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 14)
-                HomeView(onStartDictation: { state.controller.toggle() },
-                         onNewMode: { newMode() })
-            }
+            HomeView(onStartDictation: { state.controller.toggle() },
+                     onNewMode: { newMode() })
         case .dictation:
             DictationPage()
         case .quickEdit:
