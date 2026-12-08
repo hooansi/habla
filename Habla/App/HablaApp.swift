@@ -253,53 +253,54 @@ enum MenuBarIcon {
         }
     }
 
-    /// Loading wave for the processing phases: a cosine crest travels
-    /// across the columns. Amplitudes stay low (at most one dot row past
-    /// centre), so processing reads as a calm swell, not loud speech.
+    /// Loading curve for the processing phases: dot row offsets along a
+    /// stretched S. The sine spans the full width, so both ends pull
+    /// flat while the middle crosses steeply. A slow sway moves the
+    /// curve endlessly. Offsets stay within two rows of centre.
     /// `phase` is the controller spin value; it advances only while
     /// transcribing or transforming.
-    static func dotWaveLoadingLevels(phase: Double, count: Int = dotWaveColumns) -> [Float] {
+    static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Int] {
+        guard count > 1 else { return [Int](repeating: 0, count: max(count, 0)) }
         let head = phase.isFinite ? phase : 0
-        return (0..<max(count, 0)).map { column in
-            let crest = 0.5 + 0.5 * cos(head * 8 - Double(column) * 0.45)
-            return Float(0.10 + 0.34 * crest)
+        let sway = 0.6 * sin(head * 2.5)
+        return (0..<count).map { column in
+            let t = Double(column) / Double(count - 1)
+            let curve = sin((t - 0.5) * Double.pi + sway)
+            return Int((2 * curve).rounded())
         }
     }
 
     /// Dot matrix from eased column amplitudes. Flat rows are zero
     /// amplitudes. The caller decays amplitudes to zero after recording
     /// stops, so the wave settles to flat over several frames. During
-    /// processing a low cosine wave travels across the columns instead
-    /// of a spinner. A template image, so the dots take the menu bar
-    /// label color at full strength in every state: never red, never grey.
+    /// processing the columns also trace a stretched S curve instead of
+    /// a spinner: the curve dot emerges as the voice levels decay under
+    /// it. A template image, so the dots take the menu bar label color
+    /// at full strength in every state: never red, never grey.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
         let processing = phase == .transcribing || phase == .transforming
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
             NSColor.labelColor.setFill()
             // Draw the values as given, so the eased start and end
-            // transitions stay visible. During processing, ride the
-            // loading wave over the decaying voice levels: the wave
-            // takes over as they settle.
+            // transitions stay visible.
             let base = levels.isEmpty ? [Float](repeating: 0, count: dotWaveColumns) : levels
-            let amps: [Float]
-            if processing {
-                let loading = dotWaveLoadingLevels(phase: spin, count: base.count)
-                amps = base.enumerated().map { max($0.element, loading[$0.offset]) }
-            } else {
-                amps = base
-            }
-            let heights = dotHalfHeights(amps)
+            let heights = dotHalfHeights(base)
+            let offsets = processing ? dotWaveLoadingOffsets(phase: spin, count: base.count) : []
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
             let path = NSBezierPath()
+            func dot(centerX: CGFloat, row: Int) {
+                let centerY = rect.midY + pitch * CGFloat(row)
+                path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
+                                                        y: ((centerY - side / 2) * 2).rounded() / 2,
+                                                        width: side, height: side)))
+            }
             for (col, half) in heights.enumerated() {
                 let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
-                for row in -half...half {
-                    let centerY = rect.midY + pitch * CGFloat(row)
-                    path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
-                                                            y: ((centerY - side / 2) * 2).rounded() / 2,
-                                                            width: side, height: side)))
-                }
+                for row in -half...half { dot(centerX: centerX, row: row) }
+                // The loading curve dot rides on the voice column. It
+                // emerges smoothly as the voice levels decay under it.
+                if col < offsets.count { dot(centerX: centerX, row: offsets[col]) }
             }
             path.fill()
             return true

@@ -129,17 +129,19 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
-    /// Loading wave: amplitudes stay low, the crest makes columns
-    /// differ, and a phase advance moves the crest.
-    func testDotWaveLoadingLevelsStayLowAndTravel() {
-        let a = MenuBarIcon.dotWaveLoadingLevels(phase: 0)
-        XCTAssertEqual(a.count, MenuBarIcon.dotWaveColumns)
-        XCTAssertTrue(a.allSatisfy { $0 >= 0.05 && $0 < 0.5 }, "loading amps must stay low, got \(a)")
-        XCTAssertTrue(MenuBarIcon.dotHalfHeights(a).allSatisfy { $0 <= 1 },
-                      "loading wave must not pass one extra row, got \(MenuBarIcon.dotHalfHeights(a))")
-        XCTAssertGreaterThan((a.max() ?? 0) - (a.min() ?? 0), 0.2, "crest must make columns differ")
-        let b = MenuBarIcon.dotWaveLoadingLevels(phase: 0.4)
-        XCTAssertTrue(zip(a, b).contains { abs($0 - $1) > 0.05 }, "phase advance must move the wave")
+    /// Loading curve: offsets stay within two rows, form one stretched
+    /// S (ends pulled to opposite sides, monotone at rest), and the
+    /// sway moves the curve over time.
+    func testDotWaveLoadingOffsetsFormStretchedS() {
+        let rest = MenuBarIcon.dotWaveLoadingOffsets(phase: 0)
+        XCTAssertEqual(rest.count, MenuBarIcon.dotWaveColumns)
+        XCTAssertTrue(rest.allSatisfy { (-2...2).contains($0) }, "offsets must stay low, got \(rest)")
+        XCTAssertLessThan(rest.first ?? 0, 0, "left end must pull low")
+        XCTAssertGreaterThan(rest.last ?? 0, 0, "right end must pull high")
+        XCTAssertTrue(zip(rest, rest.dropFirst()).allSatisfy { $0 <= $1 },
+                      "rest curve must climb one stretched S, got \(rest)")
+        let swayed = MenuBarIcon.dotWaveLoadingOffsets(phase: 0.9)
+        XCTAssertTrue(zip(rest, swayed).contains { $0 != $1 }, "sway must move the curve")
     }
 
     /// Render: the shape comes from the levels in every phase (the caller
