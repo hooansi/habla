@@ -150,9 +150,10 @@ struct HomeView: View {
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
-        } else if controller.isBusy {
+        } else if controller.isBusy, !controller.isRecording {
             // The detail names the running stage; without one, still show
             // the line so plain transcribing reads as work, not rest.
+            // While recording with no words yet, show nothing instead.
             Text(controller.statusDetail ?? String(localized: "Cleaning up filler words…"))
                 .font(NothingFont.display(15, italic: true))
                 .foregroundStyle(NothingColor.soft)
