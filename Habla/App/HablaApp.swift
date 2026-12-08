@@ -253,21 +253,23 @@ enum MenuBarIcon {
         }
     }
 
-    /// Loading curve for the processing phases: dot row offsets along a
-    /// horizontal sine. Two full periods span the columns, so S humps
-    /// stitch edge to edge instead of one diagonal climb. The phase
-    /// advances with the controller spin, so the wave travels right.
-    /// Offsets stay within two rows of centre; the renderer draws a
-    /// second dot toward centre, so the line runs two dots thick.
+    /// Loading curve for the processing phases: fractional dot row
+    /// offsets along a horizontal sine. Two full periods span the
+    /// columns, so S humps stitch edge to edge instead of one diagonal
+    /// climb. The phase advances with the controller spin, so the wave
+    /// travels right. Offsets stay within two rows of centre and keep
+    /// their fractions: the renderer snaps dot origins to the
+    /// half-point grid, so intermediate heights keep the curve smooth
+    /// instead of zigzag. The renderer draws a second dot toward
+    /// centre, so the line runs two dots thick.
     /// `phase` is the controller spin value; it advances only while
     /// transcribing or transforming.
-    static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Int] {
-        guard count > 1 else { return [Int](repeating: 0, count: max(count, 0)) }
+    static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Double] {
+        guard count > 1 else { return [Double](repeating: 0, count: max(count, 0)) }
         let head = phase.isFinite ? phase : 0
         let steps = 2 * Double.pi * 2 / Double(count) // two periods across the columns
         return (0..<count).map { column in
-            let curve = sin(Double(column) * steps - head * 2.5)
-            return Int((2 * curve).rounded())
+            2 * sin(Double(column) * steps - head * 2.5)
         }
     }
 
@@ -291,7 +293,7 @@ enum MenuBarIcon {
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
             let path = NSBezierPath()
-            func dot(centerX: CGFloat, row: Int) {
+            func dot(centerX: CGFloat, row: Double) {
                 let centerY = rect.midY + pitch * CGFloat(row)
                 path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
                                                         y: ((centerY - side / 2) * 2).rounded() / 2,
@@ -305,7 +307,7 @@ enum MenuBarIcon {
                 // curve emerges per column as voice levels decay under it.
                 let replacesCentre = half == 0 && curveRow != nil
                 if !replacesCentre {
-                    for row in -half...half { dot(centerX: centerX, row: row) }
+                    for row in -half...half { dot(centerX: centerX, row: Double(row)) }
                 }
                 if let curveRow {
                     // Two dots thick: a partner dot one row toward centre.
