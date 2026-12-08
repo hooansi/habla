@@ -232,7 +232,7 @@ struct DictateStrip: View {
                 .strokeBorder(NothingColor.accentText, lineWidth: 1.5)
                 .frame(width: 9, height: 9)
             Text(String(localized: "Tap to talk").uppercased())
-                .font(NothingFont.dot(15))
+                .font(NothingFont.dot(17))
                 .tracking(2)
                 .foregroundStyle(NothingColor.accentText)
         }
