@@ -102,7 +102,6 @@ struct ContentView: View {
         HStack(spacing: 0) {
             sidebar
             detail
-            detail
                 // Fade content out under the navigation title as it scrolls up, so a section
                 // name like "Commands" never collides with the page content. The fade must span
                 // the whole title-bar band (not just the very top), so it's a tall, soft ramp.
