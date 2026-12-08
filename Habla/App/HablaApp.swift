@@ -95,7 +95,7 @@ enum MenuBarIcon {
         case .microphone:
             return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:
-            return renderWaveform(phase: phase, levels: levels, spin: spin)
+            return renderWaveform(levels: levels)
         case .bubble:
             return renderSymbol(filled: "bubble.left.fill", outline: "bubble.left",
                                 phase: phase, pulse: pulse, spin: spin, colored: colored)
@@ -256,10 +256,9 @@ enum MenuBarIcon {
     /// Dot matrix from eased column amplitudes. Flat rows are zero
     /// amplitudes. The caller decays amplitudes to zero after recording
     /// stops, so the wave settles to flat over several frames. A template
-    /// image, so the dots take the menu bar label color at full strength
-    /// in every state: never red, never grey.
-    private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
-        let processing = phase == .transcribing || phase == .transforming
+    /// image with no spinner in any state, so the dots take the menu bar
+    /// label color at full strength: never red, never grey.
+    private static func renderWaveform(levels: [Float]) -> NSImage {
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
             NSColor.labelColor.setFill()
             // Draw the values as given, in every phase, so the eased
@@ -279,12 +278,9 @@ enum MenuBarIcon {
                 }
             }
             path.fill()
-            if processing {
-                drawSpinner(in: NSRect(x: rect.width - 13, y: rect.height - 13, width: 16, height: 16), spin: spin)
-            }
             return true
         }
-        image.isTemplate = !processing
+        image.isTemplate = true
         image.accessibilityDescription = "Habla"
         return image
     }
