@@ -96,6 +96,7 @@ struct ContentView: View {
     @State private var settingsTab: SettingsView.SettingsTab = .general
     // History search opens from the rail box. The full palette is a later diff.
     @State private var showWhatsNew = false
+    @State private var hoveredRail: AppDestination?
     var body: some View {
         // One flush rail plus detail. Use no system split view.
         // The system sidebar floats as an inset panel on this OS.
@@ -313,17 +314,20 @@ struct ContentView: View {
                 if let count = railCount(for: dest) {
                     Text("\(count)")
                         .font(NothingFont.mono(10.5))
-                        .foregroundStyle(active ? NothingColor.accentText : NothingColor.faint)
+                        .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
                 }
             }
             .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
             .padding(.horizontal, 10)
             .frame(height: 38)
-            .background(RoundedRectangle(cornerRadius: 8).fill(active ? NothingColor.card : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(active ? NothingColor.card : (hoveredRail == dest ? NothingColor.cardHover : Color.clear)))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .onHover { hoveredRail = $0 ? dest : nil }
         .accessibilityLabel(dest.label)
+        .accessibilityValue(railCount(for: dest).map { "\($0)" } ?? "")
         .accessibilityAddTraits(active ? [.isSelected] : [])
     }
 

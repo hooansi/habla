@@ -4,6 +4,7 @@ import SwiftUI
 /// and History in a toolbar sheet, so this page is just preferences.
 struct SettingsView: View {
     @Binding var tab: SettingsTab
+    @State private var hoveredPage: AppDestination?
     /// Open one page with no rail item. Nil hides the index.
     var onOpenPage: ((AppDestination) -> Void)?
 
@@ -36,7 +37,7 @@ struct SettingsView: View {
                         .font(NothingFont.mono(10, weight: .medium))
                         .textCase(.uppercase)
                         .tracking(1)
-                        .foregroundStyle(NothingColor.faint)
+                        .foregroundStyle(NothingColor.soft)
                         .padding(.horizontal, 4)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 2) {
                         ForEach(ContentView.moreDestinations) { dest in
@@ -47,14 +48,17 @@ struct SettingsView: View {
                                     Spacer()
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(NothingColor.faint)
+                                        .foregroundStyle(NothingColor.soft)
                                 }
                                 .foregroundStyle(NothingColor.ink)
                                 .padding(.horizontal, 10)
                                 .frame(height: 34)
+                                .background(RoundedRectangle(cornerRadius: 8)
+                                    .fill(hoveredPage == dest ? NothingColor.cardHover : Color.clear))
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .onHover { hoveredPage = $0 ? dest : nil }
                             .accessibilityLabel(dest.label)
                         }
                     }
@@ -62,6 +66,8 @@ struct SettingsView: View {
                     .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.cardAlt))
                     .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
                 }
+                // Match the settings cards: same column, same side padding.
+                .padding(.horizontal, 20)
                 .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 14)
