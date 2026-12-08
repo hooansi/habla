@@ -177,8 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.armCancelKey()
             self.digitTap.heldModifiers = self.pushToTalkHeldModifiers()
             // Digit switching is optional: off means number keys type normally mid-dictation
-            // (some people dictate numbers by keyboard). Space-pause rides the same tap, so
-            // the whole tap stays off when the feature is off.
+            // (some people dictate numbers by keyboard), so the tap stays off with the feature.
             if self.state.settings.digitModeSwitching { self.digitTap.start() }
         }
         state.controller.onRecordingDidStop = { [weak self] in
@@ -223,9 +222,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard digit >= 1, digit <= modes.count else { return }
             self.state.controller.switchMode(modes[digit - 1])
         }
-        // Space bar pauses/resumes the live dictation by default (swallowed by the tap so it never
-        // types a stray space into the app you're dictating into).
-        digitTap.onSpace = { [weak self] in self?.state.controller.togglePause() }
         cancelKey.onKeyDown = { [weak self] in self?.handleCancelKey() }
         NotificationCenter.default.addObserver(forName: .yapTranscribeFile, object: nil, queue: .main) { [weak self] _ in
             self?.transcribeFileFromPicker()

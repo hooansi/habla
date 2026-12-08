@@ -458,7 +458,6 @@ private struct QuickTipsPill: View {
 
     private static let tips: [Tip] = [
         Tip(text: String(localized: "Press 1-9 while dictating to pick how your words come out: email, note, message."), dest: .modes),
-        Tip(text: String(localized: "Tap Space mid-dictation to pause; tap it again to resume."), dest: .settings),
         Tip(text: String(localized: "Press Esc while dictating to cancel. Nothing is typed; the dictation is still saved to History, marked as canceled."), dest: nil),
         Tip(text: String(localized: "Set Right \u{2318} to hold-to-talk and use it like a walkie-talkie."), dest: .settings),
         Tip(text: String(localized: "Drop any audio or video file on the Utility page to transcribe it."), dest: .utility),
