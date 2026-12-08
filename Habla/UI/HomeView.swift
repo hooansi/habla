@@ -195,8 +195,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4),
-                      spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 tile(label: String(localized: "Words today"),
                      value: Self.grouped(stats.words), unit: nil,
                      caption: String(localized: "Across \(stats.dictations) dictations"))
