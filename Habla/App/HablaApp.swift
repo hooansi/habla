@@ -225,16 +225,47 @@ enum MenuBarIcon {
         amps.map { min(dotWaveMaxHalf, Int((($0.isFinite ? min(max($0, 0), 1) : 0) * Float(dotWaveMaxHalf)).rounded())) }
     }
 
-    /// Dot matrix from eased column amplitudes. One flat row unless
-    /// recording. A template image, so the dots take the menu bar label
-    /// color at full strength in every state: never red, never grey.
+    /// Time constants for the eased amplitudes, in seconds. Attack reaches
+    /// full height in a few frames. Release takes longer, so the wave
+    /// settles to flat instead of snapping there when recording stops.
+    static let dotWaveAttackTau: Double = 0.065
+    static let dotWaveReleaseTau: Double = 0.16
+
+    /// Move each amplitude toward its target for `dt` seconds of wall
+    /// time. Time-based steps keep the motion the same at any refresh
+    /// rate. The step clamps to one frame, so a stall or the first frame
+    /// after idle cannot jump to the target in one step. A column that
+    /// targets zero snaps to zero once it renders flat (zero already
+    /// shows the centre dot only), so the decay ends cleanly.
+    static func easedDotWaveLevels(current: [Float], target: [Float], dt: Double) -> [Float] {
+        func sanitized(_ value: Float) -> Float {
+            value.isFinite ? min(max(value, 0), 1) : 0
+        }
+        let step = dt.isFinite ? min(max(dt, 0), 1.0 / 30.0) : 0
+        let flatBelow = 0.5 / Float(dotWaveMaxHalf)
+        return target.indices.map { index in
+            let goal = sanitized(target[index])
+            let start = index < current.count ? sanitized(current[index]) : 0
+            let tau = goal > start ? dotWaveAttackTau : dotWaveReleaseTau
+            let next = start + (goal - start) * Float(1 - exp(-step / tau))
+            if goal == 0, next < flatBelow { return 0 }
+            return sanitized(next)
+        }
+    }
+
+    /// Dot matrix from eased column amplitudes. Flat rows are zero
+    /// amplitudes. The caller decays amplitudes to zero after recording
+    /// stops, so the wave settles to flat over several frames. A template
+    /// image, so the dots take the menu bar label color at full strength
+    /// in every state: never red, never grey.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
         let processing = phase == .transcribing || phase == .transforming
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
             NSColor.labelColor.setFill()
-            // Gate on phase, not amplitudes: stale values must never freeze a shape.
-            let heights = dotHalfHeights(phase == .recording && !levels.isEmpty
-                                          ? levels : [Float](repeating: 0, count: dotWaveColumns))
+            // Draw the values as given, in every phase, so the eased
+            // start and end transitions stay visible.
+            let heights = dotHalfHeights(levels.isEmpty
+                                          ? [Float](repeating: 0, count: dotWaveColumns) : levels)
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
             let path = NSBezierPath()

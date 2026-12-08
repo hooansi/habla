@@ -1902,6 +1902,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refreshStatusIcon()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.rescueHiddenStatusItemIfNeeded() }
         } else if let item = statusItem {
+            dotWaveSettleTask?.cancel()
+            dotWaveSettleTask = nil
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
@@ -1935,28 +1937,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
     }
 
-    /// Eased dot waveform amplitudes. Each 30 fps refresh moves them toward
-    /// the live targets: fast attack, slow release.
+    /// Eased dot waveform amplitudes. Each refresh moves them toward the
+    /// live targets over wall time: fast attack, slow release. A settle
+    /// loop keeps refreshes coming after recording stops until the wave
+    /// reaches flat, so the end transition animates instead of snapping.
     private var dotWaveAmps: [Float] = []
+    private var dotWaveLastRefresh: Date?
+    private var dotWaveSettleTask: Task<Void, Never>?
 
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
         var levels: [Float] = []
         if state.settings.menuBarIconStyle == .waveform {
             let controller = state.controller
+            let recording = controller.isRecording && !controller.isPaused
             let target = MenuBarIcon.dotWaveTargets(
                 spectrum: controller.visualData.bands.raw,
                 level: controller.visualData.level,
-                recording: controller.isRecording && !controller.isPaused)
+                recording: recording)
             if dotWaveAmps.count != target.count {
                 dotWaveAmps = [Float](repeating: 0, count: target.count)
             }
-            for index in target.indices {
-                let rate: Float = target[index] > dotWaveAmps[index] ? 0.55 : 0.18
-                dotWaveAmps[index] += (target[index] - dotWaveAmps[index]) * rate
-                if target[index] == 0, dotWaveAmps[index] < 0.004 { dotWaveAmps[index] = 0 }
-            }
+            let now = Date()
+            let dt = dotWaveLastRefresh.map { now.timeIntervalSince($0) } ?? (1.0 / 30.0)
+            dotWaveLastRefresh = now
+            dotWaveAmps = MenuBarIcon.easedDotWaveLevels(current: dotWaveAmps, target: target, dt: dt)
             levels = dotWaveAmps
+            if !recording {
+                scheduleDotWaveSettleIfNeeded()
+            }
+        } else {
+            dotWaveAmps = []
+            dotWaveLastRefresh = nil
+            dotWaveSettleTask?.cancel()
+            dotWaveSettleTask = nil
         }
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
@@ -1964,6 +1978,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          style: state.settings.menuBarIconStyle,
                                          colored: state.settings.menuBarColoredStatus,
                                          levels: levels)
+    }
+
+    /// Keep refreshes coming at 30 fps until the eased amplitudes reach
+    /// flat. No loop runs while recording (the pulse loop drives
+    /// refreshes) or once the amplitudes settle at zero.
+    private func scheduleDotWaveSettleIfNeeded() {
+        guard dotWaveSettleTask == nil,
+              !dotWaveAmps.allSatisfy({ $0 == 0 }) else { return }
+        dotWaveSettleTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 33_000_000)
+                guard let self else { return }
+                self.refreshStatusIcon()
+                let controller = self.state.controller
+                if self.dotWaveAmps.allSatisfy({ $0 == 0 })
+                    || (controller.isRecording && !controller.isPaused) {
+                    break
+                }
+            }
+            self?.dotWaveSettleTask = nil
+        }
     }
 
     func closeMenuPopover() { menuPopover?.performClose(nil) }

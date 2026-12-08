@@ -76,8 +76,63 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertLessThan(dotHeights(half, 0.08).reduce(0, +), dotHeights(half, 0.8).reduce(0, +))
     }
 
-    /// Render: idle is flat even with loud levels, loud carries more ink
-    /// than flat, and the icon stays a template (never a baked-in tint).
+    // MARK: Dot waveform easing
+
+    /// Attack: one frame toward a full target lands part-way, not at full
+    /// height. Repeated steps climb to full height over several frames.
+    func testDotWaveEasingAttackIsMultiFrame() {
+        let target = [Float](repeating: 1, count: MenuBarIcon.dotWaveColumns)
+        let oneStep = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 1.0 / 30.0)
+        XCTAssertEqual(oneStep.count, MenuBarIcon.dotWaveColumns)
+        XCTAssertTrue(oneStep.allSatisfy { $0 > 0 && $0 < 0.5 }, "one step must land part-way, got \(oneStep)")
+        XCTAssertEqual(MenuBarIcon.dotHalfHeights(oneStep), [Int](repeating: 1, count: 13))
+
+        var amps = oneStep
+        for _ in 0..<10 {
+            amps = MenuBarIcon.easedDotWaveLevels(current: amps, target: target, dt: 1.0 / 30.0)
+        }
+        XCTAssertEqual(MenuBarIcon.dotHalfHeights(amps), [Int](repeating: 3, count: 13))
+    }
+
+    /// Release: one frame toward zero keeps visible height. Repeated
+    /// steps settle at exactly zero (flat), never below.
+    func testDotWaveEasingReleaseDecaysToFlat() {
+        let start = [Float](repeating: 1, count: MenuBarIcon.dotWaveColumns)
+        let zeros = [Float](repeating: 0, count: MenuBarIcon.dotWaveColumns)
+        var amps = MenuBarIcon.easedDotWaveLevels(current: start, target: zeros, dt: 1.0 / 30.0)
+        XCTAssertTrue(amps.allSatisfy { $0 > 0 && $0 < 1 }, "one release step must not go flat, got \(amps)")
+        XCTAssertEqual(MenuBarIcon.dotHalfHeights(amps), [Int](repeating: 2, count: 13))
+
+        for _ in 0..<30 {
+            amps = MenuBarIcon.easedDotWaveLevels(current: amps, target: zeros, dt: 1.0 / 30.0)
+        }
+        XCTAssertEqual(amps, zeros)
+    }
+
+    /// A long gap between refreshes (idle, or a stall) must not jump to
+    /// the target in one step: the step clamps to one frame.
+    func testDotWaveEasingStallDoesNotSnap() {
+        let target = [Float](repeating: 1, count: MenuBarIcon.dotWaveColumns)
+        let afterStall = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 5.0)
+        XCTAssertTrue(afterStall.allSatisfy { $0 > 0 && $0 < 0.5 }, "a stall must not snap to full, got \(afterStall)")
+    }
+
+    /// Frame-rate independence: two half steps land where one full step
+    /// lands. The spinner tick rate and the recording tick rate differ.
+    func testDotWaveEasingSplitStepsMatchSingleStep() {
+        let target = [Float](repeating: 0.8, count: MenuBarIcon.dotWaveColumns)
+        let single = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 1.0 / 30.0)
+        let half = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 1.0 / 60.0)
+        let split = MenuBarIcon.easedDotWaveLevels(current: half, target: target, dt: 1.0 / 60.0)
+        for (a, b) in zip(single, split) {
+            XCTAssertEqual(Double(a), Double(b), accuracy: 0.0001)
+        }
+    }
+
+    /// Render: the shape comes from the levels in every phase (the caller
+    /// eases levels toward zero after recording stops, so the decay to
+    /// flat stays visible), loud carries more ink than flat, and the icon
+    /// stays a template (never a baked-in tint).
     func testDotWaveRenderStates() {
         func frame(_ phase: DictationController.Phase, _ level: Float) -> NSImage {
             MenuBarIcon.image(phase: phase, pulse: 0, spin: 0, style: .waveform, colored: true,
@@ -86,7 +141,9 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(frame(.recording, 0).size, NSSize(width: 34, height: 18))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.recording, 0)), 0)
         XCTAssertGreaterThan(Self.opaquePixels(frame(.recording, 1)), Self.opaquePixels(frame(.recording, 0)))
-        XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 0)))
+        XCTAssertEqual(Self.opaquePixels(frame(.idle, 0)), Self.opaquePixels(frame(.recording, 0)))
+        XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 1)))
+        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
         for phase in [DictationController.Phase.idle, .recording, .inserting] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }
