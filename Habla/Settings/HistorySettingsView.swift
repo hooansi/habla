@@ -196,8 +196,12 @@ struct HistorySettingsView: View {
                 // row had scrolled the list; bring it back into view.
                 .onChange(of: restoreTargetID) { _, target in
                     guard let target else { return }
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        proxy.scrollTo(target, anchor: .top)
+                    // Defer one runloop: the restored row must be in the
+                    // laid-out list before scrollTo can find it.
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(target, anchor: .top)
+                        }
                     }
                 }
             }

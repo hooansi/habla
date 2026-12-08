@@ -199,10 +199,12 @@ struct DictationRow: View {
             Text(factLine)
                 .font(NothingFont.mono(10))
                 .foregroundStyle(NothingColor.faint)
+                .fixedSize(horizontal: false, vertical: true)
             if !extraFacts.isEmpty {
                 Text(extraFacts)
                     .font(NothingFont.mono(10))
                     .foregroundStyle(NothingColor.faint)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .transition(.opacity)
