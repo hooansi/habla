@@ -11,6 +11,7 @@ enum NothingRadius {
     static let panel: CGFloat = 20
     static let card: CGFloat = 14
     static let button: CGFloat = 6
+    static let strip: CGFloat = 8
 }
 
 enum NothingColor {
@@ -32,6 +33,8 @@ enum NothingColor {
     // The strip wash. Keep it faint in each scheme.
     static let accentSoft = dynamic(dark: 0xFFC700, light: 0xE0A800, darkAlpha: 0.07, lightAlpha: 0.10)
     static let ready = dynamic(dark: 0x8AA88A, light: 0x7BA05B)
+    // The one alert colour. Use it for the error dot and error marks only.
+    static let alert = dynamic(dark: 0xFF9F0A, light: 0xE67700)
     static let chrome = dynamic(dark: 0x1E1E1E, light: 0xECECEA)
 
     // One token serves both schemes. The provider reads the appearance.
@@ -122,6 +125,7 @@ struct NothingSpecimenView: View {
         ("accentText", NothingColor.accentText, "FFC700", "8A6D00"),
         ("accentSoft", NothingColor.accentSoft, "FFC700/7", "E0A800/10"),
         ("ready", NothingColor.ready, "8AA88A", "7BA05B"),
+        ("alert", NothingColor.alert, "FF9F0A", "E67700"),
         ("chrome", NothingColor.chrome, "1E1E1E", "ECECEA"),
     ]
     @Environment(\.colorScheme) private var scheme

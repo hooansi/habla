@@ -3,24 +3,36 @@ import SwiftUI
 // The two shell bars. Keep both bars flat. Use hairlines, not shadows.
 // Yellow marks the live microphone only: the dot, the wave, the timer.
 
+/// The state dot. Pulse while the mic is live. Hold still under Reduce Motion.
+struct PulsingDot: View {
+    var color: Color
+    var pulses: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var on = true
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 9, height: 9)
+            .opacity(pulses && !reduceMotion ? (on ? 1 : 0.35) : 1)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { on.toggle() }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
 /// The fixed status bar at the top of the main pane.
 /// Answer one question at a glance: what is Habla doing now?
 struct ShellStatusBar: View {
     var state: AppState
-    @State private var pulseOn = true
 
     private var controller: DictationController { state.controller }
 
     var body: some View {
         HStack(spacing: 10) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 9, height: 9)
-                .opacity(controller.isRecording && !controller.isPaused ? (pulseOn ? 1 : 0.35) : 1)
-                .onAppear {
-                    withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { pulseOn.toggle() }
-                }
-            Text(stateWord)
+            PulsingDot(color: dotColor, pulses: controller.isRecording && !controller.isPaused)
+            Text(Self.stateWord(controller))
                 .font(NothingFont.ui(13, weight: .semibold))
                 .foregroundStyle(NothingColor.ink)
                 .lineLimit(1)
@@ -45,7 +57,7 @@ struct ShellStatusBar: View {
     @ViewBuilder private var trailing: some View {
         if controller.isRecording {
             DotWaveReadout(controller: controller, tint: controller.isPaused ? NothingColor.soft : NothingColor.accent)
-                .frame(width: 150, height: 22)
+                .frame(width: 150, height: 27)
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                 Text(Self.clock(controller.recordingElapsed))
                     .font(NothingFont.dot(14))
@@ -56,13 +68,18 @@ struct ShellStatusBar: View {
             transportButton(String(localized: "Cancel")) { controller.cancel() }
         } else if controller.isBusy {
             DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
-                .frame(width: 150, height: 22)
-        } else if let ending {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
-                Text(ending).font(NothingFont.ui(12.5))
+                .frame(width: 150, height: 27)
+        } else {
+            // Tick so the ending clears itself at seven seconds.
+            TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                if let ending = ending(at: timeline.date) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
+                        Text(ending).font(NothingFont.ui(12.5))
+                    }
+                    .foregroundStyle(NothingColor.soft)
+                }
             }
-            .foregroundStyle(NothingColor.soft)
         }
     }
 
@@ -81,13 +98,14 @@ struct ShellStatusBar: View {
     }
 
     private var dotColor: Color {
-        if case .error = controller.phase { return .orange }
+        if case .error = controller.phase { return NothingColor.alert }
         if controller.isRecording && !controller.isPaused { return NothingColor.accent }
         if controller.isBusy || controller.isPaused { return NothingColor.soft }
         return NothingColor.ready
     }
 
-    private var stateWord: String {
+    /// One state word for the bar and the strip. Keep the two in one voice.
+    static func stateWord(_ controller: DictationController) -> String {
         if controller.isPaused { return String(localized: "Paused") }
         switch controller.phase {
         case .idle: return String(localized: "Ready")
@@ -120,22 +138,33 @@ struct ShellStatusBar: View {
         return AudioInputDevices.device(forUID: uid)?.name
     }
 
-    /// The fresh ending line. Read the newest record for seven seconds.
-    private var ending: String? {
-        guard controller.phase == .idle, let last = state.history.records.first,
-              (0..<7).contains(Date().timeIntervalSince(last.date)) else { return nil }
-        switch last.outcome {
-        case "pasted":
-            if let app = last.appName, !app.isEmpty { return String(localized: "Pasted into \(app)") }
+    /// The fresh ending line. Show it for seven seconds after delivery.
+    /// The record date is the session start. Add the speak time and the
+    /// process time to reach the delivery instant.
+    private func ending(at now: Date) -> String? {
+        guard controller.phase == .idle, let last = state.history.records.first else { return nil }
+        return Self.endingText(for: last, at: now)
+    }
+
+    /// Map one record to its ending line. Keep this pure. Tests pin it.
+    static func endingText(for record: DictationRecord, at now: Date) -> String? {
+        guard let outcome = record.outcome else { return nil }
+        let deliveredAt = record.date + record.durationSeconds + (record.processSeconds ?? 0)
+        guard (0..<7).contains(now.timeIntervalSince(deliveredAt)) else { return nil }
+        // Match the outcome strings the controller writes.
+        if outcome.contains("copied") { return String(localized: "Copied — paste anywhere") }
+        if outcome == "pasted" || outcome == "typed" || outcome == "live-typed" {
+            if let app = record.appName, !app.isEmpty { return String(localized: "Pasted into \(app)") }
             return String(localized: "Pasted")
-        case "copied-fallback", "copied-no-target":
-            return String(localized: "Copied — paste anywhere")
-        default: return nil
         }
+        return nil
     }
 
     private var accessibilityText: String {
-        controller.isPaused ? String(localized: "Paused") : controller.statusText
+        var parts = [Self.stateWord(controller), contextText]
+        if controller.isRecording { parts.append(Self.clock(controller.recordingElapsed)) }
+        if let ending = ending(at: Date()) { parts.append(ending) }
+        return parts.joined(separator: ", ")
     }
 
     static func clock(_ seconds: TimeInterval) -> String {
@@ -164,24 +193,23 @@ struct DictateStrip: View {
             .padding(.horizontal, 14)
             .frame(height: 54)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.accentSoft))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(NothingColor.accentText.opacity(0.55), lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .background(RoundedRectangle(cornerRadius: NothingRadius.strip).fill(NothingColor.accentSoft))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.strip).strokeBorder(NothingColor.accentText.opacity(0.85), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.strip))
         }
         .buttonStyle(.plain)
         .disabled(controller.isBusy && !controller.isRecording)
-        .accessibilityLabel(controller.isRecording ? "Stop dictation" : "Tap to talk")
-        .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.statusText)
+        .accessibilityLabel(controller.isRecording ? String(localized: "Stop dictation") : String(localized: "Tap to talk"))
+        .accessibilityValue(ShellStatusBar.stateWord(controller))
     }
 
     @ViewBuilder private var leading: some View {
         if controller.isRecording {
-            Circle()
-                .fill(controller.isPaused ? NothingColor.soft : NothingColor.accent)
-                .frame(width: 9, height: 9)
+            PulsingDot(color: controller.isPaused ? NothingColor.soft : NothingColor.accent,
+                       pulses: !controller.isPaused)
             DotWaveReadout(controller: controller, tint: controller.isPaused ? NothingColor.soft : NothingColor.accent)
                 .frame(maxWidth: .infinity)
-                .frame(height: 26)
+                .frame(height: 27)
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                 Text(ShellStatusBar.clock(controller.recordingElapsed))
                     .font(NothingFont.dot(15))
@@ -190,15 +218,15 @@ struct DictateStrip: View {
         } else if controller.isBusy {
             DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
                 .frame(maxWidth: .infinity)
-                .frame(height: 26)
-            Text("TRANSCRIBING")
+                .frame(height: 27)
+            Text(ShellStatusBar.stateWord(controller).uppercased())
                 .font(NothingFont.dot(13))
                 .foregroundStyle(NothingColor.soft)
         } else {
             Rectangle()
                 .strokeBorder(NothingColor.accentText, lineWidth: 1.5)
                 .frame(width: 9, height: 9)
-            Text("TAP TO TALK")
+            Text(String(localized: "Tap to talk").uppercased())
                 .font(NothingFont.dot(15))
                 .tracking(2)
                 .foregroundStyle(NothingColor.accentText)
@@ -213,12 +241,16 @@ struct DotWaveReadout: View {
     var controller: DictationController
     var tint: Color
     var animated = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if animated {
+        if animated && !reduceMotion {
             TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { timeline in
                 canvas(at: timeline.date)
             }
+        } else if animated {
+            // Reduce Motion: hold one still wave frame.
+            canvas(at: Date(timeIntervalSinceReferenceDate: 0))
         } else {
             canvas(at: nil)
         }
@@ -243,9 +275,11 @@ struct DotWaveReadout: View {
                     let t = date.timeIntervalSinceReferenceDate
                     level = 0.35 + 0.3 * CGFloat(sin(t * 3 - Double(column) * 0.35))
                 } else {
-                    // Sample the newest levels. Keep the newest at the right edge.
-                    let index = levels.count - columns + column
-                    level = index >= 0 ? CGFloat(levels[index]) : 0
+                    // Spread the whole history across the full width.
+                    // The newest level stays at the right edge.
+                    let index = min(levels.count - 1,
+                                    Int(Double(column + 1) / Double(columns) * Double(levels.count)))
+                    level = CGFloat(levels[index])
                 }
                 let lit = min(centre, Int((level * CGFloat(centre) * 1.6).rounded()))
                 for row in 0..<rows {
