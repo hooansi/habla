@@ -104,7 +104,6 @@ enum HelpContent {
                 .keys([
                     ("Right \u{2318}", "Start or stop a dictation, from any app"),
                     ("Right \u{2325}", "Quick Edit: select text, press, say the change"),
-                    ("Space", "Pause and resume while dictating"),
                     ("Esc", "Cancel. Nothing is typed; the words stay in History"),
                     ("1 to 9", "Switch the mode for this dictation"),
                 ]),

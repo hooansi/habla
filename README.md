@@ -115,8 +115,8 @@ checked instead of trusted.
 ## Everything it does
 
 - **Dictate anywhere.** One tap of Right Command starts dictation in any app, and the
-  text is typed right at the cursor. Tap to toggle or hold to talk, pause with Space,
-  cancel with Esc, and remap the key to anything.
+  text is typed right at the cursor. Tap to toggle or hold to talk, cancel with Esc,
+  and remap the key to anything.
 - **Intelligent Insert.** Dictate into the middle of a sentence and the case, spacing,
   and punctuation adapt to the text around your cursor. Dictate over a selection and the
   replacement takes its shape. Turn it off per app if an app dislikes it.

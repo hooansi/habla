@@ -8,8 +8,7 @@ import Carbon.HIToolbox
 struct HotkeyRecorderField: NSViewRepresentable {
     @Binding var combo: KeyCombo?
     var allowsEmpty: Bool = true
-    /// Shown when no combo is set - lets a row surface a built-in default (e.g. the dictation
-    /// pause key showing "Space") instead of a misleading "Not set".
+    /// Shown when no combo is set, in place of a misleading "Not set".
     var placeholder: String = String(localized: "Not set")
     /// Start listening the moment the field appears (used in onboarding, where the row invites
     /// "press your keys" - without this the field is deaf until clicked, which reads as the app

@@ -94,3 +94,22 @@ final class TriggerChordCaptureTests: XCTestCase {
         XCTAssertEqual(decoded, .rightCommand)
     }
 }
+
+final class DigitKeyTapTests: XCTestCase {
+    // Rows: keycode, flags, held trigger modifiers, selected digit. Nil goes to the
+    // focused app. Keycode 49 is Space: it always passes, so hand typing always works.
+    func testDigitSelection() {
+        let cases: [(Int64, CGEventFlags, CGEventFlags, Int?)] = [
+            (49, [], [], nil), (49, [.maskAlternate], [.maskAlternate], nil),
+            (18, [], [], 1), (25, [], [], 9),
+            (18, [.maskCommand], [], nil), (18, [.maskShift], [], nil),
+            (19, [.maskAlternate], [.maskAlternate], 2),
+            (19, [.maskAlternate, .maskShift], [.maskAlternate], nil),
+            (0, [], [], nil), (36, [], [], nil), (51, [], [], nil),
+        ]
+        for (keyCode, flags, held, expected) in cases {
+            XCTAssertEqual(DigitKeyTap.digit(forKeyCode: keyCode, flags: flags, heldModifiers: held),
+                           expected, "keyCode \(keyCode)")
+        }
+    }
+}

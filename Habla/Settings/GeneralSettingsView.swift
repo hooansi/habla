@@ -43,7 +43,6 @@ struct GeneralSettingsView: View {
 
                 // GROUP 3 - while dictating.
                 hotkeyRow(String(localized: "Pause / resume"), combo: $settings.pauseHotkey, allowsEmpty: true,
-                          placeholder: String(localized: "Space (default)"),
                           onChange: { AppDelegate.shared?.reloadPauseHotkey() })
                 hotkeyRow(String(localized: "Cycle mode"), combo: $settings.cycleModeHotkey, allowsEmpty: true,
                           onChange: { AppDelegate.shared?.reloadCycleHotkey() })
