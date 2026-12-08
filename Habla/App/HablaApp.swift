@@ -254,18 +254,19 @@ enum MenuBarIcon {
     }
 
     /// Loading curve for the processing phases: dot row offsets along a
-    /// stretched S. The sine spans the full width, so both ends pull
-    /// flat while the middle crosses steeply. A slow sway moves the
-    /// curve endlessly. Offsets stay within two rows of centre.
+    /// horizontal sine. Two full periods span the columns, so S humps
+    /// stitch edge to edge instead of one diagonal climb. The phase
+    /// advances with the controller spin, so the wave travels right.
+    /// Offsets stay within two rows of centre; the renderer draws a
+    /// second dot toward centre, so the line runs two dots thick.
     /// `phase` is the controller spin value; it advances only while
     /// transcribing or transforming.
     static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Int] {
         guard count > 1 else { return [Int](repeating: 0, count: max(count, 0)) }
         let head = phase.isFinite ? phase : 0
-        let sway = 0.6 * sin(head * 2.5)
+        let steps = 2 * Double.pi * 2 / Double(count) // two periods across the columns
         return (0..<count).map { column in
-            let t = Double(column) / Double(count - 1)
-            let curve = sin((t - 0.5) * Double.pi + sway)
+            let curve = sin(Double(column) * steps - head * 2.5)
             return Int((2 * curve).rounded())
         }
     }
@@ -273,10 +274,11 @@ enum MenuBarIcon {
     /// Dot matrix from eased column amplitudes. Flat rows are zero
     /// amplitudes. The caller decays amplitudes to zero after recording
     /// stops, so the wave settles to flat over several frames. During
-    /// processing the columns also trace a stretched S curve instead of
-    /// a spinner: the curve dot emerges as the voice levels decay under
-    /// it. A template image, so the dots take the menu bar label color
-    /// at full strength in every state: never red, never grey.
+    /// processing the columns also trace a horizontal loading sine
+    /// instead of a spinner: the two-dot curve emerges as the voice
+    /// levels decay under it. A template image, so the dots take the
+    /// menu bar label color at full strength in every state: never red,
+    /// never grey.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
         let processing = phase == .transcribing || phase == .transforming
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
@@ -298,14 +300,18 @@ enum MenuBarIcon {
             for (col, half) in heights.enumerated() {
                 let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
                 let curveRow = col < offsets.count ? offsets[col] : nil
-                // At zero voice height the curve dot replaces the centre
-                // dot, so the S stands alone off the flat row. The curve
-                // dot emerges per column as voice levels decay under it.
-                let replacesCentre = half == 0 && curveRow != nil && curveRow != 0
+                // At zero voice height the curve dots replace the centre
+                // dot, so the wave stands alone off the flat row. The
+                // curve emerges per column as voice levels decay under it.
+                let replacesCentre = half == 0 && curveRow != nil
                 if !replacesCentre {
                     for row in -half...half { dot(centerX: centerX, row: row) }
                 }
-                if let curveRow { dot(centerX: centerX, row: curveRow) }
+                if let curveRow {
+                    // Two dots thick: a partner dot one row toward centre.
+                    dot(centerX: centerX, row: curveRow)
+                    dot(centerX: centerX, row: curveRow > 0 ? curveRow - 1 : curveRow + 1)
+                }
             }
             path.fill()
             return true

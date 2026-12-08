@@ -129,19 +129,23 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
-    /// Loading curve: offsets stay within two rows, form one stretched
-    /// S (ends pulled to opposite sides, monotone at rest), and the
-    /// sway moves the curve over time.
-    func testDotWaveLoadingOffsetsFormStretchedS() {
+    /// Loading curve: offsets stay within two rows, oscillate across
+    /// the columns (a horizontal sine, not one diagonal climb), and
+    /// travel right as the phase advances.
+    func testDotWaveLoadingOffsetsTravelRight() {
         let rest = MenuBarIcon.dotWaveLoadingOffsets(phase: 0)
         XCTAssertEqual(rest.count, MenuBarIcon.dotWaveColumns)
         XCTAssertTrue(rest.allSatisfy { (-2...2).contains($0) }, "offsets must stay low, got \(rest)")
-        XCTAssertLessThan(rest.first ?? 0, 0, "left end must pull low")
-        XCTAssertGreaterThan(rest.last ?? 0, 0, "right end must pull high")
-        XCTAssertTrue(zip(rest, rest.dropFirst()).allSatisfy { $0 <= $1 },
-                      "rest curve must climb one stretched S, got \(rest)")
-        let swayed = MenuBarIcon.dotWaveLoadingOffsets(phase: 0.9)
-        XCTAssertTrue(zip(rest, swayed).contains { $0 != $1 }, "sway must move the curve")
+        XCTAssertTrue(rest.contains { $0 >= 1 } && rest.contains { $0 <= -1 },
+                      "horizontal sine must cross both sides, got \(rest)")
+        XCTAssertTrue(zip(rest, rest.dropFirst()).contains { $0 > $1 },
+                      "horizontal sine must fall somewhere (not one climb), got \(rest)")
+        let later = MenuBarIcon.dotWaveLoadingOffsets(phase: 1.0)
+        XCTAssertTrue(zip(rest, later).contains { $0 != $1 }, "phase advance must move the wave")
+        func crest(_ offsets: [Int]) -> Int {
+            offsets.enumerated().max { $0.element < $1.element }?.offset ?? -1
+        }
+        XCTAssertGreaterThan(crest(later), crest(rest), "crest must travel right: \(rest) -> \(later)")
     }
 
     /// Render: the shape comes from the levels in every phase (the caller
@@ -159,8 +163,8 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 0)), Self.opaquePixels(frame(.recording, 0)))
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 1)))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
-        XCTAssertEqual(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
-                       "processing must show the S curve at zero voice levels (curve dots replace centre dots)")
+        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
+                             "processing must show the two-dot loading wave at zero voice levels")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }
