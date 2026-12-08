@@ -185,5 +185,7 @@ struct NothingSpecimenView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(NothingColor.panel)
+        // Pin the sheet size. A bare ScrollView collapses in a plain window.
+        .frame(width: 720, height: 560)
     }
 }
