@@ -226,6 +226,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .yapTranscribeFile, object: nil, queue: .main) { [weak self] _ in
             self?.transcribeFileFromPicker()
         }
+        NotificationCenter.default.addObserver(forName: .yapQuickEditLast, object: nil, queue: .main) { [weak self] _ in
+            self?.beginQuickEdit()
+        }
 
 #if DEBUG
         // Keep the muffle tap chain warm whenever a Bluetooth output is present:

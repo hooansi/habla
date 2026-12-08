@@ -1951,7 +1951,9 @@ final class DictationController {
                         appName: String(localized: "Recovered after a crash"), appBundleID: nil,
                         localeIdentifier: marker.localeIdentifier,
                         usedAI: mode.usesAI && FoundationModelsTransformer.isAvailable,
-                        audioFileName: keep ? marker.audioFileName : nil))
+                        audioFileName: keep ? marker.audioFileName : nil,
+                        outcome: "recovered",
+                        deliveredAt: Date()))
                 }
                 if !keep { AudioStore.delete(marker.audioFileName) }
                 TextInserter.setClipboard(text)
