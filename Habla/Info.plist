@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ATSApplicationFontsPath</key>
+	<string>.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Habla muffles other apps' audio while you dictate on a Bluetooth headset, so the headset's drop to phone quality stays hidden. Audio is filtered on this Mac and never recorded or sent anywhere.</string>
 </dict>
