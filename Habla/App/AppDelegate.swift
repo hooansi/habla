@@ -396,6 +396,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.theme"), object: nil, queue: .main) { [weak self] _ in
             self?.showThemeSpecimen()
         }
+        // Force the app appearance for VM screenshots: object "dark", "light", or "system".
+        dnc.addObserver(forName: .init("yap.debug.appearance"), object: nil, queue: .main) { note in
+            switch note.object as? String {
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            default: NSApp.appearance = nil
+            }
+        }
         dnc.addObserver(forName: .init("yap.debug.switcher"), object: nil, queue: .main) { [weak self] _ in
             self?.showModeSwitcher()
         }
