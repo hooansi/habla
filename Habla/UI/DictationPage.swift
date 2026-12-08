@@ -64,21 +64,8 @@ struct DictationSections: View {
 
                 }
 
-                CardSection("Microphone") {
-                    // A slow slide in input quality used to be invisible: the app quietly
-                    // compensated and the transcripts just got worse. Now it says so.
-                    InputHealthNotice()
-                    // "Reduce background noise" is gone: the switch fed a voice-processing path that
-                    // is permanently off, so it never changed anything. Noise conditioning runs
-                    // for everyone in the transcription pipeline itself.
-                    Toggle("Auto-amplify quiet speech", isOn: $settings.autoAmplifyInput)
-                        .toggleStyle(.switch).controlSize(.small)
-                        .onChange(of: settings.autoAmplifyInput) { InputLevelMonitor.shared.autoAmplify = settings.autoAmplifyInput }
-                    SubOptions {
-                        Caption("Whisper-quiet speech is lifted to full clarity automatically; both run entirely on device. The input device, level meter, and boost are in Settings.")
-                    }
-                    InputVolumeNotice()
-                }
+                // The Microphone controls (level, boost, auto-amplify, health
+                // notices) live in General's Microphone card above these sections.
 
                 CardSection("Delivery") {
                     Toggle("Insert text automatically", isOn: $settings.autoInsert)
@@ -132,6 +119,7 @@ struct DictationSections: View {
                     }
                 }
 
+                Caption("Insertion method, per-app behavior, and the rest of the delivery options are in Advanced settings.")
         }
     }
 
@@ -142,7 +130,7 @@ struct DictationSections: View {
 
 }
 
-/// A labeled slider with its value readout, shared by the Dictation page and Settings.
+/// A labeled slider with its value readout, shared by the dictation sections.
 struct SettingSlider: View {
     let title: String
     @Binding var value: Double

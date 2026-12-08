@@ -150,7 +150,7 @@ struct CommandsView: View {
             searchText = ""
         } label: {
             HStack(spacing: 5) {
-                if selected { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)) }
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
                 Image(systemName: cat.icon).font(.system(size: 11))
                 Text(cat.label)
             }

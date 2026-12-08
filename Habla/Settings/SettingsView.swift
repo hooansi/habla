@@ -65,7 +65,7 @@ struct SettingsView: View {
         let selected = tab == settingsTab
         return Button { tab = settingsTab } label: {
             HStack(spacing: 5) {
-                if selected { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)) }
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
                 Text(settingsTab.label)
             }
             .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))

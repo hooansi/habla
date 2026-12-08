@@ -57,6 +57,8 @@ struct EnergySettingsView: View {
                 }
             }
             .padding(20)
+            .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Energy")
     }

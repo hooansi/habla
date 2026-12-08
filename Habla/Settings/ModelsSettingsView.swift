@@ -117,7 +117,7 @@ struct ModelsSettingsView: View {
                 if state.models.isSelectable(model) { select(model) }
             } label: {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(selected ? NothingColor.ink : NothingColor.faint)
+                    .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
             }
             .buttonStyle(.plain)
             .disabled(!state.models.isSelectable(model))
@@ -145,14 +145,14 @@ struct ModelsSettingsView: View {
                 HStack(spacing: 8) {
                     Text(verbatim: "\(model.provider), \(model.languages), \(model.sizeDescription)")
                 }
-                .font(NothingFont.mono(10)).foregroundStyle(NothingColor.faint)
+                .font(NothingFont.mono(10)).foregroundStyle(NothingColor.soft)
                 // Apple Intelligence is the one model whose availability is out of the
                 // app's hands, so its readiness rides on its own row instead of in a
                 // separate section about engines the user may never select.
                 if model.id == "apple-foundation" {
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(FoundationModelsTransformer.isAvailable ? NothingColor.ready : NothingColor.faint)
+                            .fill(FoundationModelsTransformer.isAvailable ? NothingColor.ready : NothingColor.soft)
                             .frame(width: 6, height: 6)
                         Text(FoundationModelsTransformer.statusDescription)
                             .fixedSize(horizontal: false, vertical: true)
@@ -166,21 +166,20 @@ struct ModelsSettingsView: View {
     }
 
     /// One quiet line instead of a row of pills: how well it hears, how fast it runs, and
-    /// whether it is the pick for most people. The colour is barely there on purpose -
-    /// enough to read green as strong and orange as a tradeoff at a glance, never enough
-    /// to shout over the model names.
+    /// whether it is the pick for most people. Full-strength token tints (ready for
+    /// strong, alert for a tradeoff) so the line keeps contrast at 10pt.
     private func ratingLine(_ model: ModelInfo) -> some View {
         func tint(_ r: ModelInfo.Rating) -> Color {
             switch r { case .high: NothingColor.ready; case .balanced: NothingColor.soft; case .low: NothingColor.alert }
         }
         return HStack(spacing: 6) {
             Text(model.accuracyRating.accuracyLabel)
-                .foregroundStyle(tint(model.accuracyRating).opacity(0.55))
-            Text(",").foregroundStyle(NothingColor.faint)
+                .foregroundStyle(tint(model.accuracyRating))
+            Text(",").foregroundStyle(NothingColor.soft)
             Text(model.speedRating.speedLabel)
-                .foregroundStyle(tint(model.speedRating).opacity(0.55))
+                .foregroundStyle(tint(model.speedRating))
             if model.recommended {
-                Text(",").foregroundStyle(NothingColor.faint)
+                Text(",").foregroundStyle(NothingColor.soft)
                 Text("Recommended").foregroundStyle(NothingColor.ink)
             }
         }
@@ -198,7 +197,7 @@ struct ModelsSettingsView: View {
             } label: {
                 HStack(spacing: 4) {
                     StatusPill(text: String(localized: "Included"), tint: NothingColor.ink)
-                    Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(NothingColor.faint)
+                    Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(NothingColor.soft)
                 }
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -211,7 +210,7 @@ struct ModelsSettingsView: View {
                 } label: {
                     HStack(spacing: 4) {
                         StatusPill(text: String(localized: "Installed"), tint: NothingColor.ready)
-                        Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(NothingColor.soft)
                     }
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -265,7 +264,7 @@ struct ModelsSettingsView: View {
     private func roleLabel(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(NothingFont.ui(12.5, weight: .semibold)).foregroundStyle(NothingColor.ink)
-            Text(subtitle).font(NothingFont.ui(11)).foregroundStyle(NothingColor.faint)
+            Text(subtitle).font(NothingFont.ui(11)).foregroundStyle(NothingColor.soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -275,7 +274,7 @@ struct ModelsSettingsView: View {
             ForEach(0..<5, id: \.self) { i in
                 Image(systemName: i < count ? "star.fill" : "star")
                     .font(.system(size: 7))
-                    .foregroundStyle(lit ? NothingColor.ink : NothingColor.faint)
+                    .foregroundStyle(lit ? NothingColor.ink : NothingColor.soft)
             }
         }
         .contentShape(Rectangle())

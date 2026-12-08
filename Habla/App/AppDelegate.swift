@@ -250,7 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else if NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain }) == nil, let self {
                     _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)   // closed window: recreate it
                 }
-                NotificationCenter.default.post(name: .yapShowDestination, object: raw)
+                let canonical = AppDestination.allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame }?.rawValue ?? raw
+                NotificationCenter.default.post(name: .yapShowDestination, object: canonical)
             }
         }
         dnc.addObserver(forName: .init("yap.debug.hidewindow"), object: nil, queue: .main) { _ in

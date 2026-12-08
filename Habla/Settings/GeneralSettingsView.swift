@@ -108,6 +108,16 @@ struct GeneralSettingsView: View {
                 LiveInputMeter()   // isolated observer - only the bar re-renders
                 MicHealthReadout() // live SNR verdict + guidance, same render isolation
                 InputVolumeNotice()
+                // Folded in from the dictation sections (Engine diff): the health
+                // notice and auto-amplify live with the rest of the mic controls.
+                InputHealthNotice()
+                Toggle("Auto-amplify quiet speech", isOn: $settings.autoAmplifyInput)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
+                    .onChange(of: settings.autoAmplifyInput) { InputLevelMonitor.shared.autoAmplify = settings.autoAmplifyInput }
+                SubOptions {
+                    Caption("Whisper-quiet speech is lifted to full clarity automatically; both run entirely on device.")
+                }
                 Toggle("Keep the microphone warm", isOn: $settings.keepMicWarm)
                     .toggleStyle(.switch).controlSize(.small)
                 SubOptions {
@@ -123,7 +133,7 @@ struct GeneralSettingsView: View {
                         Caption("The mic shuts off after each dictation; the next one may miss the first second.")
                     }
                 }
-                Caption("Noise reduction runs in the transcription pipeline. Auto-amplify is in Microphone below.")
+                Caption("Noise reduction runs in the transcription pipeline.")
                 HStack(spacing: Space.m) {
                     Text("Input boost").frame(width: 84, alignment: .leading)
                     Slider(value: $settings.inputGain, in: 1...12).accessibilityLabel("Input boost")
