@@ -129,6 +129,19 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
+    /// Loading wave: amplitudes stay low, the crest makes columns
+    /// differ, and a phase advance moves the crest.
+    func testDotWaveLoadingLevelsStayLowAndTravel() {
+        let a = MenuBarIcon.dotWaveLoadingLevels(phase: 0)
+        XCTAssertEqual(a.count, MenuBarIcon.dotWaveColumns)
+        XCTAssertTrue(a.allSatisfy { $0 >= 0.05 && $0 < 0.5 }, "loading amps must stay low, got \(a)")
+        XCTAssertTrue(MenuBarIcon.dotHalfHeights(a).allSatisfy { $0 <= 1 },
+                      "loading wave must not pass one extra row, got \(MenuBarIcon.dotHalfHeights(a))")
+        XCTAssertGreaterThan((a.max() ?? 0) - (a.min() ?? 0), 0.2, "crest must make columns differ")
+        let b = MenuBarIcon.dotWaveLoadingLevels(phase: 0.4)
+        XCTAssertTrue(zip(a, b).contains { abs($0 - $1) > 0.05 }, "phase advance must move the wave")
+    }
+
     /// Render: the shape comes from the levels in every phase (the caller
     /// eases levels toward zero after recording stops, so the decay to
     /// flat stays visible), loud carries more ink than flat, and the icon
@@ -144,6 +157,8 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 0)), Self.opaquePixels(frame(.recording, 0)))
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 1)))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
+        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
+                             "processing must show the loading wave even at zero voice levels")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }
