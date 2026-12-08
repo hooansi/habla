@@ -37,6 +37,10 @@ struct DictationRow: View {
             .strokeBorder(justUpdated ? NothingColor.ready : NothingColor.lineSoft, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
         .onTapGesture { copy() }
+        // Debug screenshot hook (yap.debug.historyexpand): open the first row.
+        .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
+            if record.id == state.history.records.first?.id { showDetails = true }
+        }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.18), value: showDetails)
         .animation(.easeInOut(duration: 0.3), value: justUpdated)
