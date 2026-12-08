@@ -129,14 +129,14 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
-    /// Loading curve: fractional offsets stay within one and a half
-    /// rows, keep intermediate heights (smooth curve, not quantized
+    /// Loading curve: fractional offsets stay within one row of
+    /// centre, keep intermediate heights (smooth curve, not quantized
     /// zigzag), oscillate across the columns (a horizontal sine, not
     /// one diagonal climb), and travel right as the phase advances.
     func testDotWaveLoadingOffsetsTravelRight() {
         let rest = MenuBarIcon.dotWaveLoadingOffsets(phase: 0)
         XCTAssertEqual(rest.count, MenuBarIcon.dotWaveColumns)
-        XCTAssertTrue(rest.allSatisfy { (-1.5...1.5).contains($0) }, "offsets must stay low, got \(rest)")
+        XCTAssertTrue(rest.allSatisfy { (-1...1).contains($0) }, "offsets must stay low, got \(rest)")
         XCTAssertTrue(rest.contains { abs($0 - $0.rounded()) > 0.1 },
                       "offsets must keep fractions for a smooth curve, got \(rest)")
         XCTAssertTrue(rest.contains { $0 >= 0.5 } && rest.contains { $0 <= -0.5 },
@@ -144,8 +144,8 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertTrue(zip(rest, rest.dropFirst()).contains { $0 > $1 },
                       "horizontal sine must fall somewhere (not one climb), got \(rest)")
         let later = MenuBarIcon.dotWaveLoadingOffsets(phase: 1.0)
-        XCTAssertGreaterThan(later[6], rest[6] + 2, "crest must arrive right: \(rest) -> \(later)")
-        XCTAssertLessThan(later[2], rest[2] - 2, "crest must leave left: \(rest) -> \(later)")
+        XCTAssertGreaterThan(later[6], rest[6] + 1.5, "crest must arrive right: \(rest) -> \(later)")
+        XCTAssertLessThan(later[2], rest[2] - 1.5, "crest must leave left: \(rest) -> \(later)")
     }
 
     /// Render: the shape comes from the levels in every phase (the caller

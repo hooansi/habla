@@ -254,24 +254,24 @@ enum MenuBarIcon {
     }
 
     /// Loading curve for the processing phases: fractional dot row
-    /// offsets along a horizontal sine. One and a half periods span
-    /// the columns stretched wide, so S humps sit far apart instead of
-    /// one diagonal climb. The phase advances with the controller
-    /// spin, so the wave travels right. Offsets stay within one and a
-    /// half rows of centre
-    /// and keep their fractions: the renderer snaps dot origins to the
-    /// half-point grid, so intermediate heights keep the curve smooth
-    /// instead of zigzag. The renderer draws three dots centred on the
-    /// curve, so neighbouring columns overlap into one ribbon: peaks
-    /// round off and no dot stands alone at the edges.
+    /// offsets along a horizontal sine. One and three-quarter periods
+    /// span the columns, tight enough to read as stitched S humps
+    /// instead of one diagonal climb. The phase advances fast with
+    /// the controller spin, so the wave travels right briskly. Offsets
+    /// stay within one row of centre and keep their fractions: the
+    /// renderer snaps dot origins to the half-point grid, so
+    /// intermediate heights keep the curve smooth instead of zigzag.
+    /// The renderer draws three dots centred on the curve, so
+    /// neighbouring columns overlap into one low ribbon hugging the
+    /// centre line: peaks round off and no dot stands alone at the edges.
     /// `phase` is the controller spin value; it advances only while
     /// transcribing or transforming.
     static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Double] {
         guard count > 1 else { return [Double](repeating: 0, count: max(count, 0)) }
         let head = phase.isFinite ? phase : 0
-        let steps = 2 * Double.pi * 1.5 / Double(count) // one and a half periods across the columns
+        let steps = 2 * Double.pi * 1.75 / Double(count) // one and three-quarter periods across the columns
         return (0..<count).map { column in
-            1.5 * sin(Double(column) * steps - head * 2.5)
+            sin(Double(column) * steps - head * 3.75)
         }
     }
 
