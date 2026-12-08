@@ -14,6 +14,12 @@ struct DictationRow: View {
     var onDelete: (() -> Void)? = nil
     /// Set on History rows: Export text/audio/raw joins the Details actions.
     var showsExport = false
+    /// Set on History rows: meta carries the full date and the AI marker,
+    /// Copy/Insert stay visible, and the text stays selectable. Home rows
+    /// (today only) keep the leaner meta from the mock.
+    var showsFullMeta = false
+    /// Debug hook: the page asks for this row's Details to open on appear.
+    var autoExpand = false
     @Environment(AppState.self) private var state
     @State private var hovering = false
     @FocusState private var focused: Bool
@@ -21,6 +27,7 @@ struct DictationRow: View {
     @State private var copied = false
     @State private var editing = false
     @State private var draft = ""
+    private let debugExpand = NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))
 
     private var isPlaying: Bool { HistoryAudioPlayer.shared.playingID == record.id }
     private var isRegenerating: Bool { state.controller.regeneratingIDs.contains(record.id) }
@@ -30,19 +37,7 @@ struct DictationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The copy target: text, meta, playback progress. Details sit
-            // outside it, so clicks on stage text or the editor never copy.
-            VStack(alignment: .leading, spacing: 8) {
-                Text(record.finalText)
-                    .font(NothingFont.ui(13.5))
-                    .foregroundStyle(NothingColor.ink)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                metaLine
-                if isPlaying { progressLine }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { copy() }
+            copyTarget
             detailsButton
             if showDetails { details }
         }
@@ -55,9 +50,12 @@ struct DictationRow: View {
         .focusable()
         .focused($focused)
         // Debug screenshot hook (yap.debug.historyexpand): open the first row.
-        .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
+        .onReceive(debugExpand) { _ in
             if record.id == state.history.records.first?.id { showDetails = true }
         }
+        // The History page sets this from its own page-level hook (a lazy
+        // List row may not exist yet when the note fires).
+        .onAppear { if autoExpand { showDetails = true } }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.18), value: showDetails)
         .animation(.easeInOut(duration: 0.3), value: justUpdated)
@@ -70,14 +68,55 @@ struct DictationRow: View {
         }
     }
 
+    // The copy target: text, meta, playback progress. Details sit
+    // outside it, so clicks on stage text or the editor never copy.
+    private var copyTarget: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            recordText
+            metaLine
+            if isPlaying { progressLine }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { copy() }
+    }
+
+    /// History rows keep the text selectable (as the old History row did);
+    /// Home rows leave the tap-to-copy target plain.
+    @ViewBuilder
+    private var recordText: some View {
+        if showsFullMeta {
+            Text(record.finalText)
+                .font(NothingFont.ui(13.5))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(2)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(record.finalText)
+                .font(NothingFont.ui(13.5))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// History spans days, so its meta carries the date; Home is today.
+    private var dateText: String {
+        if showsFullMeta {
+            return record.date.formatted(.dateTime.month().day().hour().minute())
+        }
+        return record.date.formatted(.dateTime.hour().minute())
+    }
+
     private var metaLine: some View {
         HStack(spacing: 8) {
-            Text(record.date.formatted(.dateTime.hour().minute()))
+            Text(dateText)
             Text(record.modeName)
                 .padding(.horizontal, 8).padding(.vertical, 1)
                 .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
             Text(String(localized: "\(words) words"))
             Text(ShellStatusBar.clock(record.durationSeconds))
+            if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
             // Recovery records carry a sentence as their app name. Do not show it as a target.
             if record.outcome == "recovered" {
                 Text(String(localized: "Recovered")).lineLimit(1)
@@ -92,7 +131,7 @@ struct DictationRow: View {
                 }
                 .font(NothingFont.ui(11.5, weight: .medium))
                 .foregroundStyle(NothingColor.ready)
-            } else if hovering || focused {
+            } else if hovering || focused || showsFullMeta {
                 Button(String(localized: "Copy")) { copy() }
                     .buttonStyle(FlatSmallButtonStyle())
                     .help(String(localized: "Copy to the clipboard"))
@@ -200,6 +239,11 @@ struct DictationRow: View {
             Button(String(localized: "Copy cleaned")) { copy() }
                 .buttonStyle(FlatSmallButtonStyle())
                 .help(String(localized: "Copy the cleaned text"))
+            if showsExport {
+                Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
+                    .buttonStyle(FlatSmallButtonStyle())
+                    .help(String(localized: "Insert into the previous app"))
+            }
             exportMenu
             Spacer()
             if let onDelete {
@@ -267,6 +311,13 @@ struct DictationRow: View {
         let player = HistoryAudioPlayer.shared
         let current = player.playingID == record.id
         return HStack(spacing: 8) {
+            Button { player.skip(record, by: -5) } label: {
+                Image(systemName: "gobackward.5")
+            }
+            .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .disabled(!current)
+            .help(String(localized: "Back 5 seconds"))
+            .accessibilityLabel(String(localized: "Back 5 seconds"))
             Button { player.playPause(record) } label: {
                 Image(systemName: current && !player.isPaused ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: 20))
@@ -283,6 +334,13 @@ struct DictationRow: View {
             .accessibilityLabel(String(localized: "Playback position"))
             Text(fmt(current ? player.duration : record.durationSeconds))
                 .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint).monospacedDigit()
+            Button { player.skip(record, by: 5) } label: {
+                Image(systemName: "goforward.5")
+            }
+            .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .disabled(!current)
+            .help(String(localized: "Forward 5 seconds"))
+            .accessibilityLabel(String(localized: "Forward 5 seconds"))
             if let name = record.audioFileName {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([AudioStore.url(for: name)])
@@ -295,6 +353,7 @@ struct DictationRow: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
                 .help(String(localized: "Share the recording"))
+                .accessibilityLabel(String(localized: "Share the recording"))
             }
         }
     }
@@ -316,7 +375,10 @@ struct DictationRow: View {
                     TextInserter.setClipboard(record.rawText)
                 }
             } label: {
-                Text(String(localized: "Export"))
+                HStack(spacing: 4) {
+                    Text(String(localized: "Export"))
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
                     .font(NothingFont.ui(12, weight: .medium))
                     .foregroundStyle(NothingColor.ink)
                     .padding(.horizontal, 10)
@@ -376,6 +438,10 @@ struct DictationRow: View {
             stages.append(String(localized: "Delivery \(String(format: "%.1fs", d))"))
         }
         if !stages.isEmpty { parts.append(stages.joined(separator: " · ")) }
+        if showsFullMeta {
+            parts.append(record.hasAudio ? String(localized: "Audio saved with this entry")
+                                         : String(localized: "Audio not kept"))
+        }
         return parts.joined(separator: " · ")
     }
 

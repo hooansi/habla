@@ -15,6 +15,11 @@ struct HistorySettingsView: View {
     /// The record deleted most recently, held for Undo.
     @State private var pendingDelete: DictationRecord?
     @State private var deleteTask: Task<Void, Never>?
+    /// Set by Undo: the list scrolls this record back into view.
+    @State private var restoreTargetID: UUID?
+    /// Debug-only: the row whose Details open on appear (marketing captures).
+    @State private var expandTargetID: UUID?
+    private let debugExpand = NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))
 
     enum DateFilter: String, CaseIterable, Identifiable {
         case all = "All", today = "Today", week = "7 days", month = "30 days"
@@ -52,6 +57,11 @@ struct HistorySettingsView: View {
         }
         .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
         .navigationTitle("History")
+        .onReceive(debugExpand) { _ in expandTargetID = results.first?.id }
+        // Leaving the page settles a pending delete: the banner goes away
+        // with this view, so Undo must not outlive it (and Clear All must
+        // never resurrect a record through it).
+        .onDisappear { commitPending() }
         .sheet(isPresented: $showStats) { StatsView().environment(state) }
     }
 
@@ -103,10 +113,11 @@ struct HistorySettingsView: View {
                     }
                 } label: {
                     chipLabel(modeFilter ?? String(localized: "All modes"),
-                              selected: modeFilter != nil, icon: "chevron.up.chevron.down")
+                              selected: modeFilter != nil)
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(String(localized: "Filter by mode"))
+                .accessibilityValue(modeFilter ?? String(localized: "All modes"))
 
                 flatChip(String(localized: "AI only"), selected: aiOnly) { aiOnly.toggle() }
 
@@ -143,6 +154,7 @@ struct HistorySettingsView: View {
     private func flatChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) { chipLabel(label, selected: selected) }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     // MARK: Content
@@ -164,18 +176,30 @@ struct HistorySettingsView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            List {
-                ForEach(results) { record in
-                    DictationRow(record: record,
-                                 onDelete: { delete(record) },
-                                 showsExport: true)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
-                        .listRowBackground(Color.clear)
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(results) { record in
+                        DictationRow(record: record,
+                                     onDelete: { delete(record) },
+                                     showsExport: true,
+                                     showsFullMeta: true,
+                                     autoExpand: record.id == expandTargetID)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
+                            .listRowBackground(Color.clear)
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                // Undo reinserts the row above the viewport when the deleted
+                // row had scrolled the list; bring it back into view.
+                .onChange(of: restoreTargetID) { _, target in
+                    guard let target else { return }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
         }
     }
 
@@ -205,6 +229,9 @@ struct HistorySettingsView: View {
     private func delete(_ record: DictationRecord) {
         // A second delete settles the first: only the newest waits for Undo.
         commitPending()
+        if HistoryAudioPlayer.shared.playingID == record.id {
+            HistoryAudioPlayer.shared.stop()
+        }
         guard let removed = state.history.removeKeepingAudio(record) else { return }
         pendingDelete = removed
         deleteTask = Task { @MainActor in
@@ -216,7 +243,10 @@ struct HistorySettingsView: View {
 
     private func undoDelete() {
         deleteTask?.cancel(); deleteTask = nil
-        if let pending = pendingDelete { state.history.restore(pending) }
+        if let pending = pendingDelete {
+            state.history.restore(pending)
+            restoreTargetID = pending.id
+        }
         pendingDelete = nil
     }
 
@@ -238,7 +268,12 @@ struct HistorySettingsView: View {
             Button("Export…") { export() }
                 .buttonStyle(FlatSmallButtonStyle())
                 .disabled(results.isEmpty)
-            Button("Clear All") { state.history.clear() }
+            Button("Clear All") {
+                // Settle any pending delete first, or its Undo would
+                // resurrect one record right after the clear.
+                commitPending()
+                state.history.clear()
+            }
                 .buttonStyle(FlatSmallButtonStyle(destructive: true))
                 .disabled(state.history.records.isEmpty)
         }

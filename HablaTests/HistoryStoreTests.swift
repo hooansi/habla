@@ -78,6 +78,25 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.records.count, 2)
     }
 
+    func testCommitDeleteRemovesAudioKeptForUndo() throws {
+        let store = HistoryStore()
+        var rec = record("with tone")
+        rec.audioFileName = "tone-test.caf"
+        store.add(rec)
+        let url = AudioStore.url(for: "tone-test.caf")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+
+        // Undoable delete: the record goes, the audio stays.
+        let removed = try XCTUnwrap(store.removeKeepingAudio(rec))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        // Commit: now the audio goes too.
+        store.commitDelete(removed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testTotalWords() {
         let store = HistoryStore()
         store.add(record("a b c"))
