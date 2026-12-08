@@ -247,6 +247,12 @@ final class DictationController {
     }
 
     var isRecording: Bool { phase == .recording }
+    /// Seconds on the dictation clock. Held time does not count.
+    var recordingElapsed: TimeInterval {
+        guard phase != .idle else { return 0 }
+        let held = pausedAccumulated + (isPaused ? Date().timeIntervalSince(pauseStartedAt) : 0)
+        return max(0, Date().timeIntervalSince(sessionStart) - held)
+    }
     var isBusy: Bool {
         switch phase {
         case .idle, .error: return false
