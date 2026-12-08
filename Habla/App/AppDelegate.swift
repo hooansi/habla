@@ -1937,32 +1937,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
     }
 
-    /// Eased dot waveform state. A settle loop keeps refreshes coming
-    /// after stop until amplitudes reach flat.
-    private var dotWaveAmps: [Float] = []
+    /// Eased dot waveform field state. A settle loop keeps refreshes
+    /// coming after stop until the field reaches its target shape.
+    private var dotWaveFieldState: [Float] = []
+    private var dotWaveTargetField: [Float] = []
     private var dotWaveLastRefresh = Date.distantPast
     private var dotWaveSettleTask: Task<Void, Never>?
-    private var dotWaveSettled: Bool { dotWaveAmps.allSatisfy { $0 == 0 } }
+    private var dotWaveSettled: Bool { dotWaveFieldState == dotWaveTargetField }
+
+    private var dotWaveProcessing: Bool {
+        switch state.controller.phase {
+        case .transcribing, .transforming: return true
+        default: return false
+        }
+    }
 
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
-        var levels: [Float] = []
+        var field: [Float] = []
         if state.settings.menuBarIconStyle == .waveform {
             let controller = state.controller
             let recording = controller.isRecording && !controller.isPaused
-            let target = MenuBarIcon.dotWaveTargets(spectrum: controller.visualData.bands.raw,
-                                                    level: controller.visualData.level, recording: recording)
+            let amps = MenuBarIcon.dotWaveTargets(spectrum: controller.visualData.bands.raw,
+                                                  level: controller.visualData.level, recording: recording)
+            let target = MenuBarIcon.dotWaveField(amps: amps, phase: controller.phase, spin: controller.menuSpin)
             let now = Date()
             let elapsed = now.timeIntervalSince(dotWaveLastRefresh)
             dotWaveLastRefresh = now
-            dotWaveAmps = MenuBarIcon.easedDotWaveLevels(current: dotWaveAmps, target: target, elapsed: elapsed)
-            levels = dotWaveAmps
-            // Settle loop: refresh at 30 fps until flat. No loop while
-            // recording (the pulse loop drives refreshes).
-            if !recording, dotWaveSettleTask == nil, !dotWaveSettled {
+            dotWaveFieldState = MenuBarIcon.easedDotWaveField(current: dotWaveFieldState, target: target, elapsed: elapsed)
+            dotWaveTargetField = target
+            field = dotWaveFieldState
+            // Settle loop: refresh at 30 fps until the field reaches its
+            // target. No loop while recording (the pulse loop drives
+            // refreshes) or processing (the spin loop drives them).
+            if !recording, !dotWaveProcessing, dotWaveSettleTask == nil, !dotWaveSettled {
                 dotWaveSettleTask = Task { @MainActor [weak self] in
                     while let self, !Task.isCancelled, !self.dotWaveSettled,
-                          !(self.state.controller.isRecording && !self.state.controller.isPaused) {
+                          !(self.state.controller.isRecording && !self.state.controller.isPaused),
+                          !self.dotWaveProcessing {
                         try? await Task.sleep(nanoseconds: 33_000_000)
                         self.refreshStatusIcon()
                     }
@@ -1970,7 +1982,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         } else {
-            dotWaveAmps = []
+            dotWaveFieldState = []
+            dotWaveTargetField = []
             dotWaveLastRefresh = .distantPast
             dotWaveSettleTask?.cancel()
             dotWaveSettleTask = nil
@@ -1980,7 +1993,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                          spin: state.controller.menuSpin,
                                          style: state.settings.menuBarIconStyle,
                                          colored: state.settings.menuBarColoredStatus,
-                                         levels: levels)
+                                         field: field)
     }
 
     func closeMenuPopover() { menuPopover?.performClose(nil) }

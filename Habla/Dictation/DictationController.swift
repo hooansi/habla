@@ -2722,7 +2722,8 @@ final class DictationController {
                 }
             }
         case .transcribing, .transforming:
-            menuSpin = 0
+            // The spin clock keeps its phase across episodes. The dot
+            // waveform sine reads it directly. A reset would jump it.
             menuPulseTimer = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 70_000_000)   // ~14 fps, only while processing
@@ -2733,7 +2734,7 @@ final class DictationController {
                 }
             }
         default:
-            menuSpin = 0
+            break
         }
         onMenuStateChanged?()
     }

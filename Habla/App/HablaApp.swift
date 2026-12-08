@@ -82,7 +82,7 @@ enum MenuBarIcon {
 
     static func image(phase: DictationController.Phase, pulse: Double, spin: Double,
                       style: MenuBarIconStyle = .habla, colored: Bool = true,
-                      levels: [Float] = []) -> NSImage {
+                      field: [Float] = []) -> NSImage {
         if frozenForDiagnostics {
             if let frozenImage { return frozenImage }
             let still = renderMark(phase: .idle, pulse: 0, spin: 0, colored: colored)
@@ -95,7 +95,7 @@ enum MenuBarIcon {
         case .microphone:
             return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:
-            return renderWaveform(phase: phase, levels: levels, spin: spin)
+            return renderWaveform(field: field)
         case .bubble:
             return renderSymbol(filled: "bubble.left.fill", outline: "bubble.left",
                                 phase: phase, pulse: pulse, spin: spin, colored: colored)
@@ -204,6 +204,8 @@ enum MenuBarIcon {
     /// up to 3 dots each way from a centre dot.
     static let dotWaveColumns = 13
     static let dotWaveMaxHalf = 3
+    /// Rows in the dot grid: the centre row plus three rows each way.
+    static let dotWaveRows = 2 * dotWaveMaxHalf + 1
 
     /// One target amplitude (0...1) per column. Loudness sets the height.
     /// Each column reads relative to the frame peak: absolute mapping
@@ -225,60 +227,84 @@ enum MenuBarIcon {
         amps.map { min(dotWaveMaxHalf, Int((($0.isFinite ? min(max($0, 0), 1) : 0) * Float(dotWaveMaxHalf)).rounded())) }
     }
 
-    /// Eased amplitudes: exponential move to target over elapsed time.
-    /// Fast attack, slow release, step clamped to one frame; zero
-    /// targets snap once they render flat.
-    static func easedDotWaveLevels(current: [Float], target: [Float], elapsed: Double) -> [Float] {
+    /// Target intensities for the whole dot grid: one value per cell
+    /// (column-major, 0...1). Voice bars light each column from the
+    /// centre out. The bar edge fades over one row. A growing bar
+    /// fades in. It does not step. Processing adds a low sine ribbon
+    /// over the bars: one row tall, soft over three rows, 1.75 periods
+    /// across the columns, phase travels right with the spin clock.
+    /// Silence reads as the flat centre row.
+    static func dotWaveField(amps: [Float], phase: DictationController.Phase, spin: Double = 0) -> [Float] {
         func clamped(_ value: Float) -> Float { value.isFinite ? min(max(value, 0), 1) : 0 }
-        let step = elapsed.isFinite ? min(max(elapsed, 0), 1.0 / 30.0) : 0
+        let loading: Bool = switch phase {
+        case .transcribing, .transforming: true
+        default: false
+        }
+        let steps = 2 * Double.pi * 1.75 / Double(dotWaveColumns)
+        let clock = spin.isFinite ? spin : 0
+        var field = [Float](repeating: 0, count: dotWaveColumns * dotWaveRows)
+        for col in 0..<dotWaveColumns {
+            let amp = col < amps.count ? clamped(amps[col]) : 0
+            let extent = amp * Float(dotWaveMaxHalf)
+            let curve = sin(Double(col) * steps - clock * 3.75)
+            for row in -dotWaveMaxHalf...dotWaveMaxHalf {
+                var value = min(max(extent + 1 - Float(abs(row)), 0), 1)
+                if loading {
+                    let ribbon = min(max(1.5 - abs(Double(row) - curve), 0), 1)
+                    value = max(value, Float(ribbon))
+                }
+                field[col * dotWaveRows + row + dotWaveMaxHalf] = value
+            }
+        }
+        return field
+    }
+
+    /// Eased field: exponential move to target over elapsed time, per
+    /// cell. Fast attack, slow release, step clamped to a tenth of a
+    /// second. Cells snap to the target once close. Shapes settle at
+    /// exact values. Every shape change rides this easing. Dots
+    /// reorganize between shapes. They do not cut.
+    static func easedDotWaveField(current: [Float], target: [Float], elapsed: Double) -> [Float] {
+        func clamped(_ value: Float) -> Float { value.isFinite ? min(max(value, 0), 1) : 0 }
+        let step = elapsed.isFinite ? min(max(elapsed, 0), 0.1) : 0
         return target.indices.map { index in
             let goal = clamped(target[index])
             let start = index < current.count ? clamped(current[index]) : 0
             let next = start + (goal - start) * Float(1 - exp(-step / (goal > start ? 0.065 : 0.16)))
-            return goal == 0 && next < 0.5 / Float(dotWaveMaxHalf) ? 0 : clamped(next)
+            return abs(goal - next) <= 0.01 ? goal : clamped(next)
         }
     }
 
-    /// Dot matrix from eased amplitudes. The caller decays amplitudes
-    /// to zero after stop, so the wave settles over several frames.
-    /// Processing phases also trace the loading sine (three dots per
-    /// column, emerging as voice levels decay under it). Template
-    /// image: dots take the label color at full strength, never tinted.
-    private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
+    /// Dot grid from cell intensities. A cell intensity sets its dot
+    /// alpha. Fading cells fade. They do not pop. An empty field reads
+    /// as the flat centre row. Template image: dots take the label
+    /// color, never tinted.
+    private static func renderWaveform(field: [Float]) -> NSImage {
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
-            NSColor.labelColor.setFill()
-            let base = levels.isEmpty ? [Float](repeating: 0, count: dotWaveColumns) : levels
-            let heights = dotHalfHeights(base)
-            // Loading sine: fractional rows within one row of centre,
-            // 1.75 periods, fast phase travels right (spin is its clock).
-            let steps = 2 * Double.pi * 1.75 / Double(base.count)
-            let curve: [Double]? = switch phase {
-            case .transcribing, .transforming: (0..<base.count).map {
-                sin(Double($0) * steps - (spin.isFinite ? spin : 0) * 3.75)
-            }
-            default: nil
-            }
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
-            let path = NSBezierPath()
-            func dot(centerX: CGFloat, row: Double) {
-                let centerY = rect.midY + pitch * CGFloat(row)
-                path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
-                                                        y: ((centerY - side / 2) * 2).rounded() / 2,
-                                                        width: side, height: side)))
-            }
-            for (col, half) in heights.enumerated() {
-                let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
-                // Voice rows unless the column is flat under a curve: the
-                // curve replaces the centre dot and emerges as levels decay.
-                if half > 0 || curve == nil {
-                    for row in -half...half { dot(centerX: centerX, row: Double(row)) }
+            for col in 0..<dotWaveColumns {
+                let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(dotWaveColumns - 1) / 2)
+                for row in -dotWaveMaxHalf...dotWaveMaxHalf {
+                    let index = col * dotWaveRows + row + dotWaveMaxHalf
+                    let value: Float
+                    if field.isEmpty {
+                        value = row == 0 ? 1 : 0
+                    } else if index < field.count {
+                        let raw = field[index]
+                        value = raw.isFinite ? min(max(raw, 0), 1) : 0
+                    } else {
+                        value = 0
+                    }
+                    guard value > 0.004 else { continue }
+                    let centerY = rect.midY + pitch * CGFloat(row)
+                    let dotRect = NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
+                                         y: ((centerY - side / 2) * 2).rounded() / 2,
+                                         width: side, height: side)
+                    NSColor.labelColor.withAlphaComponent(CGFloat(value)).setFill()
+                    NSBezierPath(ovalIn: dotRect).fill()
                 }
-                if let curve {
-                    for delta in [-1.0, 0.0, 1.0] { dot(centerX: centerX, row: curve[col] + delta) }
-                }
             }
-            path.fill()
             return true
         }
         image.isTemplate = true
