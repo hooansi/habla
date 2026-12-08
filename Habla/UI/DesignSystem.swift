@@ -1,15 +1,9 @@
 import SwiftUI
 
-/// Habla's shared visual language: real Liquid Glass cards, uppercase tracked
-/// micro-labels, gradient icon tints instead of solid colors, and one spacing scale
-/// for everything.
-///
-/// Policy on glass: cards, panels, and prominent buttons use Apple's real `.glassEffect(.regular)`
-/// - that is the app's surface language. Insets inside a card stay flat (see `innerWell`) so glass
-/// never stacks on glass and muddies. The one wrinkle is the macOS 26.5 DesignLibrary render crash:
-/// the floating HUD/QuickPanel keep their glass but use tap-gesture pseudo-buttons and deferred
-/// teardown to dodge it (marked at those call sites). Revisit those workarounds when Apple ships
-/// the fix; the glass itself stays.
+/// Habla's shared visual language: flat cards with hairline borders, Geist
+/// type, and one spacing scale for everything. No glass, no shadows: the
+/// `Nothing*` tokens (NothingTheme.swift) carry the look, and these
+/// primitives apply them so every page matches.
 enum Space {
     static let xs: CGFloat = 4
     static let s: CGFloat = 6
@@ -73,8 +67,7 @@ struct IconBadge: View {
     }
 }
 
-/// The workhorse container: a floating Liquid Glass card with an uppercase tracked
-/// micro-label header.
+/// The workhorse container: a flat card (panel fill, hairline border).
 struct CardSection<Content: View>: View {
     let title: Text
     var subtitle: Text?
@@ -97,11 +90,12 @@ struct CardSection<Content: View>: View {
         VStack(alignment: .leading, spacing: Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 title
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(NothingFont.ui(13.5, weight: .semibold))
+                    .foregroundStyle(NothingColor.ink)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle {
-                    subtitle.font(.caption).foregroundStyle(.tertiary)
+                    subtitle.font(NothingFont.ui(12))
+                        .foregroundStyle(NothingColor.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -109,21 +103,18 @@ struct CardSection<Content: View>: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Metrics.cardPad)
-        // Real Liquid Glass on every card (was the subtle hand-built surface) so the whole app
-        // carries the same glass as the pop-up.
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 }
 
-/// Indented sub-options that hang off a parent control, with a soft gradient guide line.
+/// Indented sub-options that hang off a parent control, with a hairline guide.
 struct SubOptions<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         HStack(alignment: .top, spacing: Space.m) {
-            RoundedRectangle(cornerRadius: 1)
-                .fill(LinearGradient(colors: [Color.accentColor.opacity(0.35), .clear],
-                                     startPoint: .top, endPoint: .bottom))
-                .frame(width: 2)
+            Rectangle()
+                .fill(NothingColor.line)
+                .frame(width: 1)
                 .padding(.vertical, 2)
             VStack(alignment: .leading, spacing: Space.s + 2) { content() }
         }
@@ -154,7 +145,7 @@ struct AdaptiveRow<Leading: View, Trailing: View>: View {
     }
 }
 
-/// The settings-page scaffold: glass cards on the window's own glass, capped to a readable
+/// The settings-page scaffold: flat cards on the window ground, capped to a readable
 /// width and centered.
 struct SettingsPage<Content: View>: View {
     /// Opt-in header fade for pages whose content scrolls up under a navigation title (the
@@ -176,7 +167,7 @@ struct SettingsPage<Content: View>: View {
             if headerFade {
                 // Starts at the true window top (under the back button + title) and dissolves
                 // on a smooth ease-out - many stops, no visible band edge.
-                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(NothingColor.panel)
                     .mask(LinearGradient(stops: [.init(color: .black, location: 0),
                                                  .init(color: .black.opacity(0.98), location: 0.35),
                                                  .init(color: .black.opacity(0.85), location: 0.55),
@@ -194,18 +185,25 @@ struct SettingsPage<Content: View>: View {
 }
 
 extension View {
+    /// The flat standalone card surface (panel fill, hairline border) for
+    /// one-off cards that are not CardSections.
+    func flatCardSurface() -> some View {
+        background(RoundedRectangle(cornerRadius: NothingRadius.card, style: .continuous)
+            .fill(NothingColor.panel))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.card, style: .continuous)
+                .strokeBorder(NothingColor.lineSoft, lineWidth: 1))
+    }
+
     /// THE single flat inner-surface style, for anything nested INSIDE a card: inset elements
-    /// (icon badges, text wells, fields, tiles). A subtle recess, NOT glass: glass-inside-a-glass-card
-    /// double-frosts and reads darker. The card is the glass; everything nested into it is a quiet
-    /// recess. Do not use this for a standalone card or row on a page. In light mode the flat gray
-    /// sits far below the near-white glass, so a flat standalone card next to glass ones reads as a
-    /// random dark patch and the glass one reads as highlighted. Standalone cards use `yapGlass`.
+    /// (icon badges, text wells, fields, tiles). One step below the card: cardAlt fill
+    /// with a hairline border. Do not use this for a standalone card or row on a page;
+    /// standalone cards use `flatCardSurface`.
     func innerWell(radius: CGFloat = 8) -> some View {
         self
-            .background(Color.secondary.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(NothingColor.cardAlt))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(Color.secondary.opacity(0.12), lineWidth: 0.5))
+                .strokeBorder(NothingColor.line, lineWidth: 1))
     }
 
     /// Rounded well for TextEditors so they sit inside cards, in the shared surface style.
@@ -227,22 +225,26 @@ struct SearchField: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(NothingColor.faint)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
-                .font(.callout)
+                .font(NothingFont.ui(13))
+                .foregroundStyle(NothingColor.ink)
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(NothingColor.faint)
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+            .fill(NothingColor.cardAlt))
+        .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+            .strokeBorder(NothingColor.line, lineWidth: 1))
     }
 }
 
@@ -254,7 +256,7 @@ struct Caption: View {
     /// A computed string is shown as it is.
     init<S: StringProtocol>(verbatim text: S) { self.text = Text(text) }
     var body: some View {
-        text.font(.caption).foregroundStyle(.secondary)
+        text.font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -270,7 +272,7 @@ struct LinkCaption: View {
     init(verbatim markdown: String) { self.markdown = markdown }
     var body: some View {
         Text(attributed)
-            .font(.caption).foregroundStyle(.secondary)
+            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "yap", let page = url.host, !page.isEmpty else { return .systemAction }
@@ -308,17 +310,21 @@ struct ChangelogPoint: View {
     }
 }
 
-/// Uppercase tracked status pill - color + word, no icons.
+/// Small flat status marker: tinted mono text on the cardAlt fill, hairline border.
 struct StatusPill: View {
     let text: String
     var tint: Color = .accentColor
     var body: some View {
         Text(text)
-            .font(.caption2)   // regular weight: the tinted capsule already carries the emphasis
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(tint.opacity(0.18), in: Capsule())
+            .font(NothingFont.mono(10, weight: .medium))
+            .tracking(0.5)
             .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                .fill(NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                .strokeBorder(tint, lineWidth: 1))
     }
 }
 

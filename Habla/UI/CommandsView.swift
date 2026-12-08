@@ -14,11 +14,13 @@ struct CommandsView: View {
     var body: some View {
         SettingsPage {
             Text("Voice commands turn specific spoken inputs into a customizable replacement. Say a trigger phrase and it becomes punctuation or a custom input. Edit any trigger to whatever feels natural, like shortening \"exclamation point\" to just \"exclamation\".")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft).fixedSize(horizontal: false, vertical: true)
 
             Toggle("Enable voice commands", isOn: masterEnabled).toggleStyle(.switch).controlSize(.small)
+                .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
             Toggle("Require the word \u{201C}insert\u{201D} before a command", isOn: requirePrefix)
                 .toggleStyle(.switch).controlSize(.small)
+                .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
                 .disabled(!state.commands.isEnabled)
             if state.commands.requireInsertPrefix {
                 SubOptions {
@@ -26,14 +28,13 @@ struct CommandsView: View {
                 }
             }
 
-            Picker("Category", selection: $category) {
-                ForEach(CommandCategory.allCases) { Label($0.label, systemImage: $0.icon).tag($0) }
+            HStack(spacing: 8) {
+                ForEach(CommandCategory.allCases) { cat in
+                    categoryChip(cat)
+                }
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 420)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .onChange(of: category) { searchText = "" }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             SearchField(text: $searchText, prompt: String(localized: "Search \(category.label.lowercased()) commands"))
 
@@ -45,12 +46,12 @@ struct CommandsView: View {
                 Button { _ = state.commands.add(category: category) } label: {
                     Label("Add \(category.label)", systemImage: "plus")
                 }
-                .buttonStyle(.solid)
+                .buttonStyle(FlatSmallButtonStyle())
                 Spacer()
-                Button("Export All…") { exportCommands() }.buttonStyle(.solidSecondary)
-                Button("Import…") { importCommands() }.buttonStyle(.solidSecondary)
+                Button("Export All…") { exportCommands() }.buttonStyle(FlatSmallButtonStyle())
+                Button("Import…") { importCommands() }.buttonStyle(FlatSmallButtonStyle())
                 Button("Restore Defaults") { state.commands.restoreDefaults(for: category) }
-                    .buttonStyle(.solidSecondary)
+                    .buttonStyle(FlatSmallButtonStyle())
             }
             .disabled(!state.commands.isEnabled)
         
@@ -78,7 +79,7 @@ struct CommandsView: View {
                     Text("On").frame(width: 40)
                     Spacer().frame(width: 22)
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                 ForEach(items) { command in row(command) }
                 Caption(verbatim: footnote(for: category))
             }
@@ -115,11 +116,11 @@ struct CommandsView: View {
         if !pending.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(systemName: "lightbulb.max").iconTint(Color.accentColor)
-                    Text("Suggestions").font(.headline)
+                    Image(systemName: "lightbulb.max").foregroundStyle(NothingColor.soft)
+                    Text("Suggestions").font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 }
                 Text("Tap one, fill in your real value, and then saying \u{201C}insert phone number\u{201D} types the actual number.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                 FlowChips(items: pending.map { snip in
                     ChipItem(id: snip.trigger, label: snip.label, icon: snip.icon) {
                         var command = state.commands.add(category: .snippet)
@@ -133,8 +134,35 @@ struct CommandsView: View {
                 })
             }
             .padding(Metrics.cardPad)
-            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+            .flatCardSurface()
         }
+    }
+
+    /// Flat category selector (replaces the segmented picker): three chips,
+    /// selected one filled one step up with a checkmark.
+    private func categoryChip(_ cat: CommandCategory) -> some View {
+        let selected = category == cat
+        return Button {
+            category = cat
+            searchText = ""
+        } label: {
+            HStack(spacing: 5) {
+                if selected { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)) }
+                Image(systemName: cat.icon).font(.system(size: 11))
+                Text(cat.label)
+            }
+            .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                .fill(selected ? NothingColor.cardHover : NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private func row(_ command: SpokenCommand) -> some View {
@@ -144,7 +172,7 @@ struct CommandsView: View {
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
                 .frame(maxWidth: .infinity)
-            Image(systemName: "arrow.right").foregroundStyle(.secondary).font(.caption)
+            Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
             TextField("", text: outputBinding(command))
                 .textFieldStyle(.plain).accessibilityLabel("Output")
                 .padding(.horizontal, 8).padding(.vertical, 4)
@@ -173,7 +201,7 @@ struct CommandsView: View {
             Toggle("Enabled", isOn: enabledBinding(command))
                 .toggleStyle(.switch).controlSize(.small).labelsHidden().frame(width: 40)
             Button { state.commands.delete(command) } label: {
-                Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .frame(width: 22)
