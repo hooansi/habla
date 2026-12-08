@@ -26,6 +26,9 @@ struct PulsingDot: View {
 /// Answer one question at a glance: what is Habla doing now?
 struct ShellStatusBar: View {
     var state: AppState
+    /// Read once by the shell and shared with the dictate strip.
+    /// One read keeps the two mode labels in agreement.
+    var modeName: String
 
     private var controller: DictationController { state.controller }
 
@@ -121,7 +124,7 @@ struct ShellStatusBar: View {
         if case .error(let message) = controller.phase { return message }
         // At rest, name the active mode and the mic. Match the dictate strip.
         // The controller detail can name a past session mode. Do not show it at rest.
-        let mode = String(localized: "\(controller.activeMode.name) mode")
+        let mode = String(localized: "\(modeName) mode")
         if controller.phase == .idle {
             if let mic = micName { return "\(mode) · \(mic)" }
             return mode
@@ -177,13 +180,15 @@ struct ShellStatusBar: View {
 /// Tap it to start. Tap it again to stop and insert.
 struct DictateStrip: View {
     var controller: DictationController
+    /// Shared with the status bar. See ShellStatusBar.modeName.
+    var modeName: String
 
     var body: some View {
         Button { if !controller.isBusy || controller.isRecording { controller.toggle() } } label: {
             HStack(spacing: 10) {
                 leading
                 Spacer(minLength: 8)
-                Text(controller.activeMode.name.uppercased())
+                Text(modeName.uppercased())
                     .font(NothingFont.mono(10, weight: .medium))
                     .tracking(1)
                     .foregroundStyle(NothingColor.soft)

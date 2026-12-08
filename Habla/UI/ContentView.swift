@@ -103,7 +103,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state)
+                ShellStatusBar(state: state, modeName: state.controller.activeMode.name)
                 detail
                 // Fade content out under the navigation title as it scrolls up, so a section
                 // name like "Commands" never collides with the page content. The fade must span
@@ -315,7 +315,7 @@ struct ContentView: View {
         case .home:
             // Interim strip placement. The Home rebuild folds it into its card.
             VStack(spacing: 0) {
-                DictateStrip(controller: state.controller)
+                DictateStrip(controller: state.controller, modeName: state.controller.activeMode.name)
                     .padding(.horizontal, 20)
                     .padding(.top, 14)
                 HomeView(onStartDictation: { state.controller.toggle() },
