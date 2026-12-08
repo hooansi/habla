@@ -475,8 +475,8 @@ final class AudioRecorder: @unchecked Sendable {
         return sawLiveAudio
     }
 
-    /// FFT frequency bands of the live audio, for the visualizer. Set before start().
-    var onSpectrum: (([Float]) -> Void)?
+    /// FFT frequency bands of the live audio, for the visualizers. Set before start().
+    var onSpectrum: ((SpectrumBands) -> Void)?
     /// UID of the input device to capture from (the user's Input source pick). nil = system
     /// default. Set before start(); applied to the engine's input unit each session.
     var preferredDeviceUID: String?

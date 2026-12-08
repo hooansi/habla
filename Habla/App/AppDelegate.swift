@@ -1934,41 +1934,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
     }
 
-    /// Smoothed per-bar levels for the waveform icon: raw levelHistory arrives in ~43ms steps,
-    /// which reads as a choppy low-frame-rate wave. Each 30fps refresh eases the displayed bars
-    /// toward their targets, so the motion is continuous even between level samples.
-    private var waveDisplay: [Float] = []
+    /// Eased dot waveform amplitudes. Each 30 fps refresh moves them toward
+    /// the live targets: fast attack, slow release.
+    private var dotWaveAmps: [Float] = []
 
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
-        var levels = state.controller.levelHistory
-        if state.settings.menuBarIconStyle == .waveform, !levels.isEmpty {
-            let target = Array(levels.suffix(9))
-            if waveDisplay.count != target.count { waveDisplay = target }
-            for i in 0..<target.count {
-                waveDisplay[i] += (target[i] - waveDisplay[i]) * 0.45   // ease at 30fps
+        var levels: [Float] = []
+        if state.settings.menuBarIconStyle == .waveform {
+            let controller = state.controller
+            let target = MenuBarIcon.dotWaveTargets(
+                spectrum: controller.visualData.bands.raw,
+                level: controller.visualData.level,
+                recording: controller.isRecording && !controller.isPaused)
+            if dotWaveAmps.count != target.count {
+                dotWaveAmps = [Float](repeating: 0, count: target.count)
             }
-            levels = waveDisplay
+            for index in target.indices {
+                let rate: Float = target[index] > dotWaveAmps[index] ? 0.55 : 0.18
+                dotWaveAmps[index] += (target[index] - dotWaveAmps[index]) * rate
+                if target[index] == 0, dotWaveAmps[index] < 0.004 { dotWaveAmps[index] = 0 }
+            }
+            levels = dotWaveAmps
         }
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
                                          spin: state.controller.menuSpin,
                                          style: state.settings.menuBarIconStyle,
                                          colored: state.settings.menuBarColoredStatus,
-                                         levels: levels,
-                                         waveformTint: waveformTint())
-    }
-
-    /// The waveform visualizer color: the stored visualizer color, else the stored
-    /// accent. Nil keeps the template look. Load pins both values to grey.
-    private func waveformTint() -> NSColor? {
-        guard state.settings.menuBarIconStyle == .waveform else { return nil }
-        // At standby the icon is a template and adapts to the bar. A tint marks a
-        // live session only.
-        guard state.controller.isRecording || state.controller.isBusy else { return nil }
-        if let hex = state.settings.visualizerColorHex, let c = Color(hexString: hex) { return NSColor(c) }
-        if let accent = state.settings.customAccent { return NSColor(accent) }
-        return nil
+                                         levels: levels)
     }
 
     func closeMenuPopover() { menuPopover?.performClose(nil) }
