@@ -246,43 +246,6 @@ struct RecordingPanelView: View {
     /// Dictation over, results pending: transcription/cleanup/insert in flight.
     private var isProcessing: Bool { controller.isBusy && !controller.isRecording }
 
-    /// The three pipeline stages, for the processing meter. Cleaning only counts as a stage
-    /// when this mode actually runs AI cleanup.
-    private var meterSteps: [(phase: DictationController.Phase, label: String)] {
-        var steps: [(DictationController.Phase, String)] = [(.transcribing, String(localized: "Transcribing"))]
-        if controller.activeMode.usesAI { steps.append((.transforming, String(localized: "Cleaning"))) }
-        steps.append((.inserting, String(localized: "Inserting")))
-        return steps
-    }
-
-    /// Fills the dead air after Stop: a stage meter where finished stages are solid accent,
-    /// the current one shimmers, and upcoming ones wait dim. Always mounted, opacity-gated
-    /// (GLASS RULE: no structural swaps inside the card).
-    private func processingMeter(showLabels: Bool) -> some View {
-        let steps = meterSteps
-        let current = steps.firstIndex { $0.phase == controller.phase } ?? 0
-        return HStack(spacing: 8 * scale) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                VStack(spacing: 3 * scale) {
-                    ZStack {
-                        Capsule()
-                            .fill(i <= current ? AnyShapeStyle(Color.accentColor.opacity(i == current ? 0.35 : 1))
-                                               : AnyShapeStyle(Color.secondary.opacity(0.18)))
-                            .frame(height: 4 * scale)
-                        ProgressView().progressViewStyle(.linear).tint(Color.accentColor)
-                            .frame(height: 4 * scale)
-                            .opacity(i == current ? 1 : 0)
-                    }
-                    if showLabels {
-                        Text(step.label)
-                            .font(.system(size: 9 * scale, weight: i == current ? .semibold : .regular))
-                            .foregroundStyle(i <= current ? Color.accentColor : Color.secondary)
-                    }
-                }
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: current)
-    }
 
     /// Big layout: the wave is the hero, full width at the top; live transcript beneath; ONE
     /// compact bottom bar with everything else (no separate header row = no wasted space).
