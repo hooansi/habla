@@ -19,7 +19,6 @@ struct HistorySettingsView: View {
     @State private var restoreTargetID: UUID?
     /// Debug-only: the row whose Details open on appear (marketing captures).
     @State private var expandTargetID: UUID?
-    private let debugExpand = NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))
 
     enum DateFilter: String, CaseIterable, Identifiable {
         case all = "All", today = "Today", week = "7 days", month = "30 days"
@@ -57,7 +56,9 @@ struct HistorySettingsView: View {
         }
         .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
         .navigationTitle("History")
-        .onReceive(debugExpand) { _ in expandTargetID = results.first?.id }
+        .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
+            expandTargetID = results.first?.id
+        }
         // Leaving the page settles a pending delete: the banner goes away
         // with this view, so Undo must not outlive it (and Clear All must
         // never resurrect a record through it).

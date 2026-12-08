@@ -27,7 +27,6 @@ struct DictationRow: View {
     @State private var copied = false
     @State private var editing = false
     @State private var draft = ""
-    private let debugExpand = NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))
 
     private var isPlaying: Bool { HistoryAudioPlayer.shared.playingID == record.id }
     private var isRegenerating: Bool { state.controller.regeneratingIDs.contains(record.id) }
@@ -50,7 +49,9 @@ struct DictationRow: View {
         .focusable()
         .focused($focused)
         // Debug screenshot hook (yap.debug.historyexpand): open the first row.
-        .onReceive(debugExpand) { _ in
+        // Inline publisher, not a stored one: stored publishers on a view
+        // struct do not deliver in practice (the goto hook works inline).
+        .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
             if record.id == state.history.records.first?.id { showDetails = true }
         }
         // The History page sets this from its own page-level hook (a lazy
