@@ -144,8 +144,8 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertTrue(zip(rest, rest.dropFirst()).contains { $0 > $1 },
                       "horizontal sine must fall somewhere (not one climb), got \(rest)")
         let later = MenuBarIcon.dotWaveLoadingOffsets(phase: 1.0)
-        XCTAssertGreaterThan(later[4], rest[4] + 2, "crest must arrive right: \(rest) -> \(later)")
-        XCTAssertLessThan(later[8], rest[8] - 2, "crest must leave left: \(rest) -> \(later)")
+        XCTAssertGreaterThan(later[6], rest[6] + 2, "crest must arrive right: \(rest) -> \(later)")
+        XCTAssertLessThan(later[2], rest[2] - 2, "crest must leave left: \(rest) -> \(later)")
     }
 
     /// Render: the shape comes from the levels in every phase (the caller
