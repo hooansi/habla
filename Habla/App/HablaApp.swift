@@ -60,7 +60,7 @@ enum MenuBarIcon {
 
     static func image(phase: DictationController.Phase, pulse: Double, spin: Double,
                       style: MenuBarIconStyle = .habla, colored: Bool = true,
-                      levels: [Float] = [], waveformTint: NSColor? = nil) -> NSImage {
+                      levels: [Float] = []) -> NSImage {
         if frozenForDiagnostics {
             if let frozenImage { return frozenImage }
             let still = renderMark(phase: .idle, pulse: 0, spin: 0, colored: colored)
@@ -73,7 +73,7 @@ enum MenuBarIcon {
         case .microphone:
             return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:
-            return renderWaveform(phase: phase, levels: levels, tint: colored ? waveformTint : nil, spin: spin)
+            return renderWaveform(phase: phase, levels: levels, spin: spin)
         case .bubble:
             return renderSymbol(filled: "bubble.left.fill", outline: "bubble.left",
                                 phase: phase, pulse: pulse, spin: spin, colored: colored)
@@ -178,96 +178,50 @@ enum MenuBarIcon {
 
     // MARK: Dot waveform (menu bar)
 
-    /// Column count for the dot waveform. The 26 spectrum bands fold into
-    /// pairs, so each column reads two adjacent bands.
+    /// 13 columns fold the 26 spectrum bands into pairs. Each column lights
+    /// up to 3 dots each way from a centre dot.
     static let dotWaveColumns = 13
-    /// Dots each column can light above and below the centre dot.
     static let dotWaveMaxHalf = 3
 
-    /// Map the live spectrum and level to one target amplitude per column.
-    /// Silence gives all zeros. The caller eases the displayed values toward
-    /// these targets. Keep this function pure. Tests read it directly.
-    ///
-    /// Shape model, as in the POC: loudness sets the overall height. The
-    /// spectrum sets each column as a fraction of that height. Fractions
-    /// read relative to the strongest column in the same frame. The live
-    /// spectrum is whitened per band, so absolute band values sit high
-    /// across the board during speech. Absolute mapping saturated every
-    /// column to full height: a solid block, not a waveform.
+    /// One target amplitude (0...1) per column. Loudness sets the height.
+    /// Each column reads relative to the frame peak: absolute mapping
+    /// saturated every column into a solid block, not a waveform.
     static func dotWaveTargets(spectrum: [Float], level: Float, recording: Bool) -> [Float] {
         let zeros = [Float](repeating: 0, count: dotWaveColumns)
-        guard recording, !spectrum.isEmpty, level.isFinite, level > 0 else { return zeros }
-        // Perceptual lift: mic levels sit mostly in 0.1-0.4. The power curve
-        // expands that range. Quiet speech stays short. Loud speech can fill
-        // the icon. A level under the floor reads as silence.
+        guard recording, spectrum.count == dotWaveColumns * 2, level.isFinite, level > 0 else { return zeros }
         let loud = min(1, pow(min(max(level, 0), 1), 0.6) * 1.15)
         guard loud > 0.03 else { return zeros }
-        // Resample: average the spectrum slice that maps to each column.
-        let columns: [Float] = (0..<dotWaveColumns).map { col in
-            let lo = Double(col) * Double(spectrum.count) / Double(dotWaveColumns)
-            let hi = Double(col + 1) * Double(spectrum.count) / Double(dotWaveColumns)
-            let loI = min(spectrum.count - 1, Int(lo))
-            let hiI = min(spectrum.count, max(loI + 1, Int(hi.rounded())))
-            var sum: Float = 0
-            for b in loI..<hiI { sum += spectrum[b].isFinite ? spectrum[b] : 0 }
-            return sum / Float(hiI - loI)
-        }
+        func finite(_ value: Float) -> Float { value.isFinite ? value : 0 }
+        let columns = (0..<dotWaveColumns).map { (finite(spectrum[$0 * 2]) + finite(spectrum[$0 * 2 + 1])) / 2 }
         guard let peak = columns.max(), peak > 0.08 else { return zeros }
         let height = 0.15 + 0.95 * loud
-        return columns.map { band in
-            // Keep true valleys: a faint band lights no extra dot.
-            guard band > 0.04 else { return 0 }
-            let relative = pow(Double(band / peak), 1.35)
-            return Float(min(1, relative * Double(height)))
-        }
+        return columns.map { $0 > 0.04 ? Float(min(1, pow(Double($0 / peak), 1.35) * Double(height))) : 0 }
     }
 
-    /// Quantize column amplitudes to lit half-heights. Zero gives the centre
-    /// dot only: one flat row, as in the POC.
+    /// Quantize amplitudes to lit half-heights. Zero = centre dot only.
     static func dotHalfHeights(_ amps: [Float]) -> [Int] {
-        amps.map { amp in
-            let v = amp.isFinite ? min(max(amp, 0), 1) : 0
-            return min(dotWaveMaxHalf, Int((v * Float(dotWaveMaxHalf)).rounded()))
-        }
+        amps.map { min(dotWaveMaxHalf, Int((($0.isFinite ? min(max($0, 0), 1) : 0) * Float(dotWaveMaxHalf)).rounded())) }
     }
 
-    /// Mini waveform style: a dot matrix driven by the live mic spectrum.
-    /// Columns stay at fixed x positions. Amplitude lights more round dots
-    /// above and below the centre dot in the same column. Silence and idle
-    /// show one flat row of centre dots. `levels` holds one eased amplitude
-    /// (0...1) per column; see `dotWaveTargets`. A monochrome template:
-    /// the production path passes no tint, so the dots take the menu bar
-    /// label color at full strength in every state, never red, never grey.
-    /// Motion alone signals the recording. Processing adds the corner
-    /// spinner like other styles.
-    private static func renderWaveform(phase: DictationController.Phase, levels: [Float],
-                                       tint: NSColor? = nil, spin: Double = 0) -> NSImage {
-        let size = NSSize(width: 34, height: 18)
-        let processing: Bool
-        switch phase { case .transcribing, .transforming: processing = true; default: processing = false }
-        let image = NSImage(size: size, flipped: false) { rect in
-            (tint ?? .labelColor).setFill()
-            let pitch: CGFloat = 2.5
-            let side: CGFloat = 1.7
-            // Anything but an active recording sits flat. Gate on the phase,
-            // not on leftover amplitudes: stale post-session values must not
-            // freeze a shape on screen.
-            let amps: [Float] = phase == .recording
-                ? levels
-                : [Float](repeating: 0, count: dotWaveColumns)
-            let heights = dotHalfHeights(amps)
-            let cols = heights.count
-            guard cols > 0 else { return true }
-            // Snap origins to the retina grid (0.5pt). Fractional placement
-            // resamples every dot edge and reads as blur at this size.
-            func snap(_ v: CGFloat) -> CGFloat { (v * 2).rounded() / 2 }
-            let firstCX = rect.midX - pitch * CGFloat(cols - 1) / 2
+    /// Dot matrix from eased column amplitudes. One flat row unless
+    /// recording. A template image, so the dots take the menu bar label
+    /// color at full strength in every state: never red, never grey.
+    private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
+        let processing = phase == .transcribing || phase == .transforming
+        let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
+            NSColor.labelColor.setFill()
+            // Gate on phase, not amplitudes: stale values must never freeze a shape.
+            let heights = dotHalfHeights(phase == .recording && !levels.isEmpty
+                                          ? levels : [Float](repeating: 0, count: dotWaveColumns))
+            // Snap origins to the retina grid: fractional edges blur at this size.
+            let pitch: CGFloat = 2.5, side: CGFloat = 1.7
             let path = NSBezierPath()
-            for i in 0..<cols {
-                let cx = firstCX + pitch * CGFloat(i)
-                for k in -heights[i]...heights[i] {
-                    let cy = rect.midY + pitch * CGFloat(k)
-                    path.append(NSBezierPath(ovalIn: NSRect(x: snap(cx - side / 2), y: snap(cy - side / 2),
+            for (col, half) in heights.enumerated() {
+                let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
+                for row in -half...half {
+                    let centerY = rect.midY + pitch * CGFloat(row)
+                    path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
+                                                            y: ((centerY - side / 2) * 2).rounded() / 2,
                                                             width: side, height: side)))
                 }
             }
@@ -277,7 +231,7 @@ enum MenuBarIcon {
             }
             return true
         }
-        image.isTemplate = (tint == nil && !processing)
+        image.isTemplate = !processing
         image.accessibilityDescription = "Habla"
         return image
     }

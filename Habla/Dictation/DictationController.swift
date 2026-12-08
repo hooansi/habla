@@ -479,10 +479,8 @@ final class DictationController {
         // effect anyway. The menu bar dot waveform reads the spectrum too, so the waveform icon
         // style keeps the analysis on even with the panel hidden.
         if scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle == .waveform {
-            recorder.onSpectrum = { [weak self] bands, rawBands in
-                guard let self else { return }
-                self.visualData.spectrum = bands
-                self.visualData.rawSpectrum = rawBands
+            recorder.onSpectrum = { [weak self] bands in
+                self?.visualData.publish(bands)
             }
         } else {
             recorder.onSpectrum = nil

@@ -1930,57 +1930,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
     }
 
-    /// Eased per-column amplitudes for the dot waveform icon. Spectrum and
-    /// level samples arrive in ~43ms steps. Each 30fps refresh eases the
-    /// displayed columns toward the live targets. Attack stays fast.
-    /// Release stays slow. A small fixed per-column offset varies the rates,
-    /// so columns do not move in lockstep.
+    /// Eased dot waveform amplitudes. Each 30 fps refresh moves them toward
+    /// the live targets: fast attack, slow release.
     private var dotWaveAmps: [Float] = []
 
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
-        var levels = state.controller.levelHistory
+        var levels: [Float] = []
         if state.settings.menuBarIconStyle == .waveform {
             let controller = state.controller
-            // Per-band contrast lives in the pre-whitener bands. Fall back to
-            // the whitened set only if no raw bands ever arrived.
-            let raw = controller.visualData.rawSpectrum
-            let shape = raw.contains { $0 > 0.01 } ? raw : controller.visualData.spectrum
             let target = MenuBarIcon.dotWaveTargets(
-                spectrum: shape,
+                spectrum: controller.visualData.rawSpectrum,
                 level: controller.visualData.level,
                 recording: controller.isRecording && !controller.isPaused)
             if dotWaveAmps.count != target.count {
                 dotWaveAmps = [Float](repeating: 0, count: target.count)
             }
-            for i in 0..<target.count {
-                let jitter = Float((i * 37) % 10) / 10
-                let rate: Float = target[i] > dotWaveAmps[i] ? 0.45 + 0.25 * jitter
-                                                             : 0.14 + 0.12 * jitter
-                dotWaveAmps[i] += (target[i] - dotWaveAmps[i]) * rate
-                if target[i] == 0, dotWaveAmps[i] < 0.004 { dotWaveAmps[i] = 0 }
+            for index in target.indices {
+                let rate: Float = target[index] > dotWaveAmps[index] ? 0.55 : 0.18
+                dotWaveAmps[index] += (target[index] - dotWaveAmps[index]) * rate
+                if target[index] == 0, dotWaveAmps[index] < 0.004 { dotWaveAmps[index] = 0 }
             }
             levels = dotWaveAmps
-        } else if !dotWaveAmps.allSatisfy({ $0 == 0 }) {
-            dotWaveAmps = dotWaveAmps.map { _ in 0 }   // a later switch back starts flat
         }
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
                                          spin: state.controller.menuSpin,
                                          style: state.settings.menuBarIconStyle,
                                          colored: state.settings.menuBarColoredStatus,
-                                         levels: levels,
-                                         waveformTint: waveformTint())
-    }
-
-    /// The waveform tint. Always nil: the dots stay a template image in
-    /// every state and take the menu bar label color at full strength
-    /// (white on a dark bar, black on a light bar). Motion alone signals
-    /// the recording. The stored visualizer color is pinned to grey
-    /// (#9E9E9E) at load. Applying it here rendered grey dots while
-    /// dictating and template-white dots at idle, on the same icon.
-    private func waveformTint() -> NSColor? {
-        return nil
+                                         levels: levels)
     }
 
     func closeMenuPopover() { menuPopover?.performClose(nil) }
