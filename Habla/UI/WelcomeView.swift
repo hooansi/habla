@@ -145,7 +145,7 @@ struct WelcomeView: View {
     /// Bottom bar: Back at the left, the first-run mark centered, Skip at the right.
     private var footerBar: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             HStack(spacing: 0) {
                 Group {
                     if step != .welcome {
@@ -222,10 +222,10 @@ struct WelcomeView: View {
 
     private var pageDots: some View {
         HStack(spacing: 6) {
-            ForEach(Step.allCases) { s in
+            ForEach(Step.allCases) { page in
                 Capsule()
-                    .fill(s == step ? AnyShapeStyle(NothingColor.accent) : AnyShapeStyle(NothingColor.soft.opacity(0.35)))
-                    .frame(width: s == step ? 22 : 7, height: 7)
+                    .fill(page == step ? AnyShapeStyle(NothingColor.accent) : AnyShapeStyle(NothingColor.soft.opacity(0.35)))
+                    .frame(width: page == step ? 22 : 7, height: 7)
                     .animation(.spring(duration: 0.35), value: step)
             }
         }
@@ -264,7 +264,9 @@ struct WelcomeView: View {
                     .font(NothingFont.display(compact ? 40 : 52))
                     .foregroundStyle(NothingColor.ink)
                     .multilineTextAlignment(.center)
-                Text("A free, open-source dictation tool for your Mac. Talk anywhere. Your words appear right where your cursor is, in whatever app you\u{2019}re using. Everything runs fully on device.")
+                Text("A free, open-source dictation tool for your Mac. Talk anywhere. "
+                     + "Your words appear right where your cursor is, in whatever app you\u{2019}re using. "
+                     + "Everything runs fully on device.")
                     .font(NothingFont.ui(15))
                     .foregroundStyle(NothingColor.soft)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -289,14 +291,12 @@ struct WelcomeView: View {
                      title: serifTitle("Two permissions,\nthen you\u{2019}re ", italic: "set."),
                      subtitle: String(localized: "Habla needs to hear you, and it needs permission to put text where your cursor is. Nothing else.")) {
             VStack(spacing: 12) {
-                permissionCard(icon: "mic.fill", title: String(localized: "Microphone"), required: false,
-                               granted: state.permissions.microphoneGranted,
-                               detail: String(localized: "So Habla can hear you. No microphone, no dictation. The audio is processed on this Mac and never uploaded."),
-                               grant: { Task { await state.permissions.requestMicrophone() } })
-                permissionCard(icon: "accessibility", title: String(localized: "Accessibility"), required: true,
-                               granted: state.permissions.accessibilityGranted,
-                               detail: String(localized: "Required to paste into other apps and for the global shortcuts. Without it, Habla can\u{2019}t insert text. Your words are copied to the clipboard instead, and you paste them yourself."),
-                               grant: { state.permissions.promptAccessibility() })
+                permissionCard(.microphone, granted: state.permissions.microphoneGranted) {
+                    Task { await state.permissions.requestMicrophone() }
+                }
+                permissionCard(.accessibility, granted: state.permissions.accessibilityGranted) {
+                    state.permissions.promptAccessibility()
+                }
                 // Re-read the live grant state and re-arm the key readers, so flipping a switch in
                 // System Settings updates here (and starts working) without relaunching the app.
                 HStack {
@@ -423,60 +423,64 @@ struct WelcomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 620, alignment: .leading)
             }
-            // One unit: the real dictation-key row (the same control the Dictation page uses)
-            // with the live demo letterboxed beneath it.
-            VStack(spacing: 12) {
-                AdaptiveRow {
-                    HStack(spacing: 8) {
-                        Image(systemName: "mic.fill").font(.caption).foregroundStyle(NothingColor.soft).frame(width: 16)
-                        Text("Dictation key").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
-                        Picker("Dictation key", selection: Binding(
-                            get: { pushToTalk ? ModifierTrigger.pushToTalk : .toggle },
-                            set: { pushToTalk = $0 == .pushToTalk; useCustomDictation = false })) {
-                            ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
-                        }
-                        .labelsHidden().fixedSize()
-                        .disabled(useCustomDictation)
-                    }
-                } trailing: {
-                    ModifierKeyRecorderField(key: Binding(
-                        get: { state.settings.primaryTriggerKey },
-                        set: { state.settings.primaryTriggerKey = $0 }), onTurnOff: {})
-                        .frame(width: 156, height: 24)
-                        .disabled(useCustomDictation)
-                }
-                Text(useCustomDictation
-                     ? "Your custom shortcut below starts and stops each dictation."
-                     : pushToTalk
-                     ? "Hold \(state.settings.primaryTriggerKey.label) while you speak; release to stop."
-                     : "Tap \(state.settings.primaryTriggerKey.label) to start, tap again to stop.")
-                    .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ControlsPopupDemo(pushToTalk: pushToTalk)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: compact ? 190 : 250)
-                    .background(NothingColor.cardAlt,
-                                in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
-                        .stroke(NothingColor.line, lineWidth: 1))
-            }
-            .padding(12)
-            .flatCardSurface()
-            .frame(maxWidth: .infinity)
+            dictationKeyCard(compact: compact)
 
             VStack(spacing: 10) {
                 escRow
-                customShortcut(on: $useCustomDictation, combo: $customDictation,
+                customShortcut(isOn: $useCustomDictation, combo: $customDictation,
                                label: String(localized: "Use a custom shortcut instead of the dictation key"))
             }
             .frame(maxWidth: .infinity)
         }
     }
 
+    /// One unit: the real dictation-key row (the same control the Dictation page uses)
+    /// with the live demo letterboxed beneath it.
+    private func dictationKeyCard(compact: Bool) -> some View {
+        VStack(spacing: 12) {
+            AdaptiveRow {
+                HStack(spacing: 8) {
+                    Image(systemName: "mic.fill").font(.caption).foregroundStyle(NothingColor.soft).frame(width: 16)
+                    Text("Dictation key").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
+                    Picker("Dictation key", selection: Binding(
+                        get: { pushToTalk ? ModifierTrigger.pushToTalk : .toggle },
+                        set: { pushToTalk = $0 == .pushToTalk; useCustomDictation = false })) {
+                        ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                    .disabled(useCustomDictation)
+                }
+            } trailing: {
+                ModifierKeyRecorderField(key: Binding(
+                    get: { state.settings.primaryTriggerKey },
+                    set: { state.settings.primaryTriggerKey = $0 }), onTurnOff: {})
+                    .frame(width: 156, height: 24)
+                    .disabled(useCustomDictation)
+            }
+            Text(useCustomDictation
+                 ? "Your custom shortcut below starts and stops each dictation."
+                 : pushToTalk
+                 ? "Hold \(state.settings.primaryTriggerKey.label) while you speak; release to stop."
+                 : "Tap \(state.settings.primaryTriggerKey.label) to start, tap again to stop.")
+                .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ControlsPopupDemo(pushToTalk: pushToTalk)
+                .frame(maxWidth: .infinity)
+                .frame(height: compact ? 190 : 250)
+                .background(NothingColor.cardAlt,
+                            in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
+                    .stroke(NothingColor.line, lineWidth: 1))
+        }
+        .padding(12)
+        .flatCardSurface()
+        .frame(maxWidth: .infinity)
+    }
+
     /// The Esc control, with a real "esc" keycap (the SF "escape" glyph reads as a random symbol).
     private var escRow: some View {
         HStack(spacing: 12) {
-            keycap("esc")
+            FlatKeycap(text: "esc")
             VStack(alignment: .leading, spacing: 1) {
                 Text("Esc cancels dictation").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
                 Text("Stops and discards it. Nothing is inserted or saved.")
@@ -488,15 +492,6 @@ struct WelcomeView: View {
         }
         .padding(13)
         .flatCardSurface()
-    }
-
-    private func keycap(_ text: String) -> some View {
-        Text(text)
-            .font(NothingFont.ui(12, weight: .semibold))
-            .foregroundStyle(NothingColor.soft)
-            .frame(minWidth: 34, minHeight: 26)
-            .background(NothingColor.cardAlt, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(NothingColor.line, lineWidth: 1))
     }
 
     // Privacy / architecture: everything runs and stays on this Mac.
@@ -526,25 +521,21 @@ struct WelcomeView: View {
                 privacyRow(String(localized: "On-device AI"),
                            String(localized: "Transcription and cleanup run locally."),
                            String(localized: " Your voice never leaves this Mac to be turned into text."))
-                hairline
+                FlatHairline()
                 privacyRow(String(localized: "Your data"),
                            String(localized: "Transcripts, history and audio live only on this Mac,"),
                            String(localized: " and you can delete any of it, any time."))
-                hairline
+                FlatHairline()
                 privacyRow(String(localized: "Offline"),
                            String(localized: "Works offline."),
                            String(localized: " Planes, trains, bad wifi, dictation keeps working."))
-                hairline
+                FlatHairline()
                 privacyRow(String(localized: "Nothing else"),
                            String(localized: "No account. No cloud. No tracking."),
                            String(localized: " There is nothing to sign up for and nothing phoning home."))
             }
             .frame(maxWidth: .infinity)
         }
-    }
-
-    private var hairline: some View {
-        Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
     }
 
     private func privacyRow(_ label: String, _ lead: String, _ rest: String) -> some View {
@@ -574,7 +565,7 @@ struct WelcomeView: View {
                 HStack(spacing: 8) {
                     Text(readyVerb)
                         .font(NothingFont.ui(16)).foregroundStyle(NothingColor.soft)
-                    keycap(readyKeyName)
+                    FlatKeycap(text: readyKeyName)
                     Text(readySuffix)
                         .font(NothingFont.ui(16)).foregroundStyle(NothingColor.soft)
                 }
@@ -583,7 +574,7 @@ struct WelcomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 readyBullet(lead: String(localized: "Everything here can be changed later in Settings"),
                             rest: String(localized: ": key, modes, layout, all of it."))
-                hairline
+                FlatHairline()
                 readyBullet(lead: String(localized: "Don\u{2019}t let the panels overwhelm you"),
                             rest: String(localized: ", dictate from day one, and learn the rest as you go."))
             }
@@ -616,11 +607,9 @@ struct WelcomeView: View {
 
     /// Serif display title with an optional italic tail, as in the mock headlines.
     private func serifTitle(_ plain: String, italic: String? = nil, size: CGFloat = 34) -> Text {
-        var text = Text(plain).font(NothingFont.display(size)).foregroundStyle(NothingColor.ink)
-        if let italic {
-            text = text + Text(italic).font(NothingFont.display(size, italic: true)).foregroundStyle(NothingColor.ink)
-        }
-        return text
+        let text = Text(plain).font(NothingFont.display(size)).foregroundStyle(NothingColor.ink)
+        guard let italic else { return text }
+        return text + Text(italic).font(NothingFont.display(size, italic: true)).foregroundStyle(NothingColor.ink)
     }
 
     /// The STEP caption line, with the small mark at the right edge.
@@ -654,62 +643,96 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func permissionCard(icon: String, title: String, required: Bool, granted: Bool,
-                                detail: String, grant: @escaping () -> Void) -> some View {
+    /// One permission: what it is, why Habla needs it, required or recommended.
+    private enum Permission {
+        case microphone, accessibility
+
+        var icon: String {
+            switch self {
+            case .microphone: return "mic.fill"
+            case .accessibility: return "accessibility"
+            }
+        }
+        var title: String {
+            switch self {
+            case .microphone: return String(localized: "Microphone")
+            case .accessibility: return String(localized: "Accessibility")
+            }
+        }
+        var required: Bool { self == .accessibility }
+        var detail: String {
+            switch self {
+            case .microphone:
+                return String(localized: "So Habla can hear you. No microphone, no dictation.")
+                        + " " + String(localized: "The audio is processed on this Mac and never uploaded.")
+            case .accessibility:
+                return String(localized: "Required to paste into other apps and for the global shortcuts.")
+                        + " " + String(localized: "Without it, Habla can\u{2019}t insert text. Your words are copied to the clipboard instead, and you paste them yourself.")
+            }
+        }
+    }
+
+    private func permissionCard(_ permission: Permission, granted: Bool,
+                                grant: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon)
+                Image(systemName: permission.icon)
                     .font(.system(size: 17, weight: .regular))
                     .foregroundStyle(NothingColor.soft)
                     .frame(width: 40, height: 40)
                     .innerWell(radius: 9)
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 8) {
-                        Text(title)
+                        Text(permission.title)
                             .font(NothingFont.ui(14.5, weight: .semibold))
                             .foregroundStyle(NothingColor.ink)
-                        Text((required ? "Required" : "Recommended").uppercased())
+                        Text((permission.required ? "Required" : "Recommended").uppercased())
                             .font(NothingFont.mono(9.5, weight: .medium)).tracking(0.8)
-                            .foregroundStyle(required ? NothingColor.accentText : NothingColor.soft)
+                            .foregroundStyle(permission.required ? NothingColor.accentText : NothingColor.soft)
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .overlay(Capsule().stroke(required ? NothingColor.accentText : NothingColor.line, lineWidth: 1))
+                            .overlay(Capsule().stroke(permission.required ? NothingColor.accentText : NothingColor.line, lineWidth: 1))
                     }
-                    Text(detail)
+                    Text(permission.detail)
                         .font(NothingFont.ui(13))
                         .foregroundStyle(NothingColor.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
-                VStack(alignment: .trailing, spacing: 8) {
-                    if granted {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle").font(.system(size: 13, weight: .semibold))
-                            Text(String(localized: "Granted").uppercased())
-                        }
-                        .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
-                        .foregroundStyle(NothingColor.accentText)
-                    } else {
-                        Text(String(localized: "Not granted").uppercased())
-                            .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
-                            .foregroundStyle(NothingColor.soft)
-                        Button { grant() } label: {
-                            Text(String(localized: "Grant access\u{2026}"))
-                                .font(NothingFont.ui(13, weight: .medium))
-                                .foregroundStyle(NothingColor.ink)
-                                .padding(.horizontal, 12).padding(.vertical, 7)
-                                .innerWell(radius: NothingRadius.button)
-                                .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .help(String(localized: "Grant access"))
-                    }
-                }
+                permissionState(granted: granted, grant: grant)
             }
         }
         .padding(11)
         .flatCardSurface()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(title): \(granted ? String(localized: "Granted") : String(localized: "Not granted"))")
+        .accessibilityLabel("\(permission.title): \(granted ? String(localized: "Granted") : String(localized: "Not granted"))")
+    }
+
+    @ViewBuilder
+    private func permissionState(granted: Bool, grant: @escaping () -> Void) -> some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if granted {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle").font(.system(size: 13, weight: .semibold))
+                    Text(String(localized: "Granted").uppercased())
+                }
+                .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
+                .foregroundStyle(NothingColor.accentText)
+            } else {
+                Text(String(localized: "Not granted").uppercased())
+                    .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
+                    .foregroundStyle(NothingColor.soft)
+                Button { grant() } label: {
+                    Text(String(localized: "Grant access\u{2026}"))
+                        .font(NothingFont.ui(13, weight: .medium))
+                        .foregroundStyle(NothingColor.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .innerWell(radius: NothingRadius.button)
+                        .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Grant access"))
+            }
+        }
     }
 
     /// A selectable glass option card (radio-style) for the start-dictation behavior. Stretches to
@@ -731,11 +754,11 @@ struct WelcomeView: View {
             .accessibilityLabel(String(localized: "Your name, optional"))
     }
 
-    private func customShortcut(on: Binding<Bool>, combo: Binding<KeyCombo?>, label: String) -> some View {
+    private func customShortcut(isOn: Binding<Bool>, combo: Binding<KeyCombo?>, label: String) -> some View {
         VStack(spacing: 10) {
-            Toggle(label, isOn: on).toggleStyle(.switch).controlSize(.small)
+            Toggle(label, isOn: isOn).toggleStyle(.switch).controlSize(.small)
                 .font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
-            if on.wrappedValue {
+            if isOn.wrappedValue {
                 VStack(spacing: 6) {
                     HStack {
                         Text("Press your keys now:").font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft)
@@ -751,7 +774,7 @@ struct WelcomeView: View {
             }
         }
         .padding(.horizontal, 2)
-        .animation(.easeInOut(duration: 0.2), value: on.wrappedValue)
+        .animation(.easeInOut(duration: 0.2), value: isOn.wrappedValue)
     }
 
     /// Live caption for the shortcut recorder: what state it is in, and an honest warning when
@@ -799,20 +822,20 @@ struct WelcomeView: View {
     }
 
     private func finish() {
-        let s = state.settings
+        let settings = state.settings
         if useCustomDictation, let combo = customDictation {
-            s.hotkey = combo
-            s.rightCommandTrigger = .off
+            settings.hotkey = combo
+            settings.rightCommandTrigger = .off
         } else {
-            s.rightCommandTrigger = pushToTalk ? .pushToTalk : .toggle
+            settings.rightCommandTrigger = pushToTalk ? .pushToTalk : .toggle
         }
-        s.cancelOnDoubleEscape = escCancel
-        s.rightCommandSpaceSwitcher = false
-        s.switcherHotkey = nil
-        s.hasCompletedOnboarding = true
+        settings.cancelOnDoubleEscape = escCancel
+        settings.rightCommandSpaceSwitcher = false
+        settings.switcherHotkey = nil
+        settings.hasCompletedOnboarding = true
         // Fresh installs just saw everything, including Quick Edit - never show them the
         // What's New sheet for this version.
-        s.lastSeenWhatsNewVersion = Changelog.whatsNewKey
+        settings.lastSeenWhatsNewVersion = Changelog.whatsNewKey
 
         AppDelegate.shared?.reloadHotkey()
         AppDelegate.shared?.reloadRightCommandTrigger()
@@ -861,7 +884,7 @@ private struct ControlsPopupDemo: View {
 
     @MainActor
     private func runLoop() async {
-        func nap(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
+        func nap(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
         while !Task.isCancelled {
             phase = .idle
             keyPressed = false
@@ -903,7 +926,7 @@ private struct PipelineDemoView: View {
     private static let processors: [Processor] = [
         Processor(name: String(localized: "Raw"), output: String(localized: "hey um can you send over the q3 numbers before friday thanks")),
         Processor(name: String(localized: "Email"), output: String(localized: "Hi,\n\nCould you send over the Q3 numbers before Friday?\n\nThanks!")),
-        Processor(name: String(localized: "Note"), output: String(localized: "- Ask for Q3 numbers\n- Deadline: Friday")),
+        Processor(name: String(localized: "Note"), output: String(localized: "- Ask for Q3 numbers\n- Deadline: Friday"))
     ]
 
     @State private var phase: Phase = .listening
@@ -938,7 +961,7 @@ private struct PipelineDemoView: View {
             }
             .padding(14)
 
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
 
             // Middle: what's happening.
             HStack(spacing: 6) {
@@ -954,7 +977,7 @@ private struct PipelineDemoView: View {
             .padding(.horizontal, 14).padding(.vertical, 9)
             .animation(.easeInOut(duration: 0.25), value: phase)
 
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
 
             // Bottom: the formatted result.
             Group {
@@ -973,7 +996,7 @@ private struct PipelineDemoView: View {
         .focusable()
         .focusEffectDisabled()   // keyboard focus for the number keys, without the blue ring
         .onKeyPress(characters: CharacterSet(charactersIn: "123")) { press in
-            if let d = Int(String(press.characters.first ?? " ")), d >= 1, d <= 3 { selected = d - 1 }
+            if let digit = Int(String(press.characters.first ?? " ")), digit >= 1, digit <= 3 { selected = digit - 1 }
             return .handled
         }
     }
@@ -1018,11 +1041,11 @@ private struct PipelineDemoView: View {
 
             let words = Self.spoken.split(separator: " ")
             var spokenSoFar = ""
-            for (i, word) in words.enumerated() {
+            for (index, word) in words.enumerated() {
                 guard !Task.isCancelled else { return }
                 spokenSoFar += (spokenSoFar.isEmpty ? "" : " ") + word
                 typedTarget = spokenSoFar
-                await animateSpeech(frames: 4, wordSeed: i)
+                await animateSpeech(frames: 4, wordSeed: index)
             }
             await settleWave(frames: 6)
             guard !Task.isCancelled else { return }
@@ -1047,17 +1070,17 @@ private struct PipelineDemoView: View {
 
     @MainActor
     private func animateSpeech(frames: Int, wordSeed: Int) async {
-        for f in 0..<frames {
+        for frame in 0..<frames {
             guard !Task.isCancelled else { return }
-            let t = Double(wordSeed) * 0.9 + Double(f) * 0.2
-            demoData.bands.whitened = (0..<26).map { b in
-                let u = Double(b) / 25.0
-                let hump1 = exp(-pow((u - (0.25 + 0.15 * sin(t))) * 4.5, 2))
-                let hump2 = 0.6 * exp(-pow((u - (0.65 + 0.12 * cos(t * 1.3))) * 5.0, 2))
-                let energy = 0.5 + 0.35 * sin(t * 2.1 + Double(wordSeed))
+            let time = Double(wordSeed) * 0.9 + Double(frame) * 0.2
+            demoData.bands.whitened = (0..<26).map { band in
+                let unit = Double(band) / 25.0
+                let hump1 = exp(-pow((unit - (0.25 + 0.15 * sin(time))) * 4.5, 2))
+                let hump2 = 0.6 * exp(-pow((unit - (0.65 + 0.12 * cos(time * 1.3))) * 5.0, 2))
+                let energy = 0.5 + 0.35 * sin(time * 2.1 + Double(wordSeed))
                 return Float(max(0, (hump1 + hump2) * energy))
             }
-            demoData.level = Float(0.55 + 0.35 * abs(sin(t * 2.4 + Double(wordSeed) * 0.7)))
+            demoData.level = Float(0.55 + 0.35 * abs(sin(time * 2.4 + Double(wordSeed) * 0.7)))
             try? await Task.sleep(nanoseconds: 90_000_000)
         }
     }

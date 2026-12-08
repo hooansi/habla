@@ -742,6 +742,72 @@ struct NameCaptureField: View {
     }
 }
 
+/// The one flat selection chip: filled one step up with a checkmark when selected.
+/// With no action it renders as a label only (menu labels).
+struct FlatChip: View {
+    var label: String
+    var selected: Bool
+    var icon: String?
+    var action: (() -> Void)?
+
+    var body: some View {
+        let content = HStack(spacing: 5) {
+            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
+            if let icon { Image(systemName: icon).font(.system(size: 11)) }
+            Text(label)
+        }
+        .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
+        .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+            .fill(selected ? NothingColor.cardHover : NothingColor.cardAlt))
+        .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+        if let action {
+            Button(action: action) { content }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+        } else {
+            content
+        }
+    }
+}
+
+/// The one hairline rule.
+struct FlatHairline: View {
+    var body: some View {
+        Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+    }
+}
+
+/// A keycap: a key name in a small bordered cap.
+struct FlatKeycap: View {
+    enum Size { case standard, small }
+    var text: String
+    var size: Size = .standard
+
+    var body: some View {
+        switch size {
+        case .standard:
+            Text(text)
+                .font(NothingFont.ui(12, weight: .semibold))
+                .foregroundStyle(NothingColor.soft)
+                .frame(minWidth: 34, minHeight: 26)
+                .background(NothingColor.cardAlt, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(NothingColor.line, lineWidth: 1))
+        case .small:
+            Text(text)
+                .font(NothingFont.mono(10.5, weight: .medium))
+                .foregroundStyle(NothingColor.soft)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 4).fill(NothingColor.cardAlt))
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(NothingColor.line, lineWidth: 1))
+        }
+    }
+}
+
 /// A caption whose folder-name phrase reads as a link and reveals that folder in Finder.
 /// For every settings line that says "…in the app's data folder" - the folder name is the
 /// obvious thing to click, so it is one.
@@ -764,4 +830,3 @@ struct FolderCaption: View {
             .help("Open in Finder")
     }
 }
-

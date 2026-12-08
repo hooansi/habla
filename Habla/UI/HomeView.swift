@@ -19,7 +19,7 @@ struct HomeView: View {
     }
     private var recoveredRecord: DictationRecord? {
         guard let first = state.history.records.first,
-              first.outcome == "recovered",
+              first.ending == .recovered,
               recoveredSeenID != first.id.uuidString else { return nil }
         return first
     }
@@ -170,10 +170,10 @@ struct HomeView: View {
     private var cardFooter: some View {
         HStack(spacing: 6) {
             Text(String(localized: "Hold or tap"))
-            keyChip(dictationKeyName)
+            FlatKeycap(text: dictationKeyName, size: .small)
             if state.settings.rightCommandTrigger != .off {
                 Text(String(localized: "anywhere · custom key"))
-                keyChip(state.settings.hotkey.displayString)
+                FlatKeycap(text: state.settings.hotkey.displayString, size: .small)
             } else {
                 Text(String(localized: "anywhere"))
             }
@@ -186,15 +186,6 @@ struct HomeView: View {
         }
         .font(NothingFont.ui(11.5))
         .foregroundStyle(NothingColor.faint)
-    }
-
-    private func keyChip(_ text: String) -> some View {
-        Text(text)
-            .font(NothingFont.mono(10.5, weight: .medium))
-            .foregroundStyle(NothingColor.soft)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4).fill(NothingColor.cardAlt))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(NothingColor.line, lineWidth: 1))
     }
 
     /// The key that starts dictation right now, so the card never lies
@@ -287,16 +278,16 @@ struct HomeView: View {
 
     /// "TUE 7 DEC" in the mock. No commas, day before month.
     private static var todayLabel: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "EEE d MMM"
-        return f.string(from: Date()).uppercased()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "EEE d MMM"
+        return formatter.string(from: Date()).uppercased()
     }
 
-    private static func grouped(_ n: Int) -> String {
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
+    private static func grouped(_ number: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        return formatter.string(from: NSNumber(value: number)) ?? "\(number)"
     }
 
     // MARK: Recent
@@ -346,14 +337,14 @@ struct HomeView: View {
                         subtitle: String(localized: "Drop in an .m4a, .mp3 or .wav file.")) {
                 NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
             }
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             quickAction(symbol: "pencil.line",
                         title: String(localized: "Quick Edit last"),
                         subtitle: String(localized: "Fix the last dictation in place."),
                         disabled: empty) {
                 NotificationCenter.default.post(name: .yapQuickEditLast, object: nil)
             }
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             quickAction(symbol: "plus",
                         title: String(localized: "Teach a word"),
                         subtitle: String(localized: "Names and jargon Habla should never miss.")) {
@@ -414,23 +405,7 @@ struct HomeView: View {
            let record = state.history.records.first,
            bannerDismissedID != record.id.uuidString,
            ShellStatusBar.endingText(for: record, at: Date()) != nil {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(NothingColor.panel)
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.ink))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(deliveryTitle(for: record))
-                        .font(NothingFont.ui(12.5, weight: .semibold))
-                        .foregroundStyle(NothingColor.ink)
-                    Text(deliveryBody(for: record))
-                        .font(NothingFont.ui(12))
-                        .foregroundStyle(NothingColor.soft)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: 8)
+            banner(icon: "checkmark", title: deliveryTitle(for: record), body: deliveryBody(for: record), lineLimit: 2) {
                 Button(String(localized: "Undo")) { undoDelivery(record) }
                     .buttonStyle(FlatSmallButtonStyle())
                 if let app = record.appName, !app.isEmpty {
@@ -438,10 +413,34 @@ struct HomeView: View {
                         .buttonStyle(.solid)
                 }
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.panelAlt))
-            .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.line, lineWidth: 1))
         }
+    }
+
+    /// The one banner card: icon tile, title and body, trailing actions.
+    private func banner(icon: String, title: String, body: String, lineLimit: Int? = nil,
+                        @ViewBuilder actions: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(NothingColor.panel)
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.ink))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(NothingFont.ui(12.5, weight: .semibold))
+                    .foregroundStyle(NothingColor.ink)
+                Text(body)
+                    .font(NothingFont.ui(12))
+                    .foregroundStyle(NothingColor.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(lineLimit)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 10) { actions() }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.panelAlt))
+        .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.line, lineWidth: 1))
     }
 
     private func deliveryTitle(for record: DictationRecord) -> String {
@@ -449,7 +448,7 @@ struct HomeView: View {
     }
 
     private func deliveryBody(for record: DictationRecord) -> String {
-        if record.outcome?.contains("copied") == true {
+        if record.ending == .copied {
             return String(localized: "That app didn't accept a direct insert, so the text is on your clipboard instead. Nothing was lost.")
         }
         let words = record.finalText.split(whereSeparator: \.isWhitespace).count
@@ -462,7 +461,7 @@ struct HomeView: View {
 
     private func undoDelivery(_ record: DictationRecord) {
         bannerDismissedID = record.id.uuidString
-        if record.outcome?.contains("copied") == true {
+        if record.ending == .copied {
             // Nothing was inserted: the clipboard is the delivery. Take it
             // back only while it still holds our text.
             if NSPasteboard.general.string(forType: .string) == record.finalText {
@@ -483,28 +482,12 @@ struct HomeView: View {
     /// Crash recovery already restored the words at launch.
     /// This banner only says so. Dismiss hides it for this record.
     private func recoveredBanner(_ record: DictationRecord) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(NothingColor.panel)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.ink))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(String(localized: "Recovered 1 dictation"))
-                    .font(NothingFont.ui(12.5, weight: .semibold))
-                    .foregroundStyle(NothingColor.ink)
-                Text(recoveredBody(record))
-                    .font(NothingFont.ui(12))
-                    .foregroundStyle(NothingColor.soft)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
+        banner(icon: "arrow.counterclockwise",
+               title: String(localized: "Recovered 1 dictation"),
+               body: recoveredBody(record)) {
             Button(String(localized: "Dismiss")) { recoveredSeenID = record.id.uuidString }
                 .buttonStyle(FlatSmallButtonStyle())
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.panelAlt))
-        .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.line, lineWidth: 1))
     }
 
     private func recoveredBody(_ record: DictationRecord) -> String {
@@ -517,13 +500,13 @@ struct HomeView: View {
 
     /// Surfaced when the user has corrected the same mishear enough times:
     /// offer to make it a permanent fix. Home is the only surface for this.
-    private func correctionSuggestion(_ s: LearnedCorrection) -> some View {
+    private func correctionSuggestion(_ correction: LearnedCorrection) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(localized: "Make this correction stick?"))
                     .font(NothingFont.ui(12.5, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
-                Text(String(localized: "You've changed \u{201C}\(s.from)\u{201D} to \u{201C}\(s.to)\u{201D} more than once. Add it and Habla will spell it that way automatically - and listen for it, so it's heard right in the first place."))
+                Text(String(localized: "You've changed \u{201C}\(correction.from)\u{201D} to \u{201C}\(correction.to)\u{201D} more than once. Add it and Habla will spell it that way automatically - and listen for it, so it's heard right in the first place."))
                     .font(NothingFont.ui(12))
                     .foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -558,11 +541,11 @@ struct HomeView: View {
                 Task {
                     // If it was previously denied, requestAccess can't re-prompt -
                     // send the user straight to System Settings instead of no-op.
-                    let ok = await state.permissions.requestMicrophone()
-                    if !ok { state.permissions.openMicrophoneSettings() }
+                    let granted = await state.permissions.requestMicrophone()
+                    if !granted { state.permissions.openMicrophoneSettings() }
                 }
             }
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             setupRow(title: String(localized: "Accessibility (needed for auto-paste)"),
                      subtitle: String(localized: "Required to paste your words into other apps automatically, for the Right \u{2318} key, and for reading selected text. Without it, dictations are copied to the clipboard instead."),
                      granted: state.permissions.accessibilityGranted,

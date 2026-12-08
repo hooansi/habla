@@ -662,12 +662,18 @@ struct RecordingPanelView: View {
     /// The state line under the wave: dot, state word, and the elapsed clock.
     /// Always mounted in the expanded layout; only the words and colors change.
     private var stateRow: some View {
-        HStack(spacing: 7 * scale) {
-            PulsingDot(color: stateDotColor, pulses: controller.isRecording && !controller.isPaused)
-            Text(ShellStatusBar.stateWord(controller).uppercased())
+        let live = LiveState(controller)
+        let (dot, wordColor): (Color, Color) = switch live {
+        case .listening: (NothingColor.accent, NothingColor.accentText)
+        case .error: (NothingColor.alert, NothingColor.alert)
+        default: (NothingColor.soft, NothingColor.soft)
+        }
+        return HStack(spacing: 7 * scale) {
+            PulsingDot(color: dot, pulses: live.pulses)
+            Text(live.word.uppercased())
                 .font(NothingFont.mono(11 * scale, weight: .medium))
                 .tracking(1.6)
-                .foregroundStyle(stateWordColor)
+                .foregroundStyle(wordColor)
                 .lineLimit(1)
             Spacer()
             if controller.isRecording || controller.isPaused {
@@ -683,19 +689,7 @@ struct RecordingPanelView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(ShellStatusBar.stateWord(controller)), \(ShellStatusBar.clock(controller.recordingElapsed)) elapsed")
-    }
-
-    private var stateDotColor: Color {
-        if case .error = controller.phase { return NothingColor.alert }
-        if controller.isRecording && !controller.isPaused { return NothingColor.accent }
-        return NothingColor.soft
-    }
-
-    private var stateWordColor: Color {
-        if case .error = controller.phase { return NothingColor.alert }
-        if controller.isRecording && !controller.isPaused { return NothingColor.accentText }
-        return NothingColor.soft
+        .accessibilityLabel("\(live.word), \(ShellStatusBar.clock(controller.recordingElapsed)) elapsed")
     }
 
     // MARK: Live transcript (cycles upward; latest words pinned at the bottom)

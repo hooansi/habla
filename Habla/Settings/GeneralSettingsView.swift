@@ -33,13 +33,13 @@ struct GeneralSettingsView: View {
                    !state.permissions.accessibilityGranted {
                     Caption("The dictation key needs Accessibility. Grant it on the Home screen; the backup works without it.")
                 }
-                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 6)
+                FlatHairline().padding(.vertical, 6)
 
                 // GROUP 2 - editing by voice.
                 hotkeyRow(String(localized: "Redo last dictation"), combo: $settings.redoLastHotkey, allowsEmpty: true,
                           onChange: { AppDelegate.shared?.reloadRedoHotkey() })
 
-                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 6)
+                FlatHairline().padding(.vertical, 6)
 
                 // GROUP 3 - while dictating.
                 hotkeyRow(String(localized: "Pause / resume"), combo: $settings.pauseHotkey, allowsEmpty: true,
@@ -52,7 +52,7 @@ struct GeneralSettingsView: View {
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.cancelOnDoubleEscape) { AppDelegate.shared?.reloadCancelKey() }
 
-                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 6)
+                FlatHairline().padding(.vertical, 6)
 
                 // GROUP 4 - afterwards.
                 hotkeyRow(String(localized: "Paste recent dictation"), combo: $settings.historyPaletteHotkey, allowsEmpty: true,

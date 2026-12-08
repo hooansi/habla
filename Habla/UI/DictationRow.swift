@@ -7,19 +7,33 @@ import UniformTypeIdentifiers
 /// and Insert. Details hide the raw transcript and the deep actions until
 /// wanted: Edit, Regenerate, playback where audio was kept, Copy cleaned.
 /// Home shows the newest rows.
+/// Where a row sits. Home rows stay lean (today only, no delete). History
+/// rows carry the full meta, export, delete, and the expand hook.
+enum RowContext {
+    case home
+    case history(onDelete: () -> Void, expanded: Bool)
+}
+
 struct DictationRow: View {
     var record: DictationRecord
-    /// Set on History rows: the Delete action appears in Details there.
-    /// Nil on Home, where rows never delete.
-    var onDelete: (() -> Void)? = nil
-    /// Set on History rows: Export text/audio/raw joins the Details actions.
-    var showsExport = false
-    /// Set on History rows: meta carries the full date and the AI marker,
-    /// Copy/Insert stay visible, and the text stays selectable. Home rows
-    /// (today only) keep the leaner meta from the mock.
-    var showsFullMeta = false
-    /// Debug hook: the page asks for this row's Details to open on appear.
-    var autoExpand = false
+    var context: RowContext = .home
+
+    private var onDelete: (() -> Void)? {
+        if case .history(let delete, _) = context { return delete }
+        return nil
+    }
+    private var showsExport: Bool {
+        if case .history = context { return true }
+        return false
+    }
+    private var showsFullMeta: Bool {
+        if case .history = context { return true }
+        return false
+    }
+    private var autoExpand: Bool {
+        if case .history(_, let expanded) = context { return expanded }
+        return false
+    }
     @Environment(AppState.self) private var state
     @State private var hovering = false
     @FocusState private var focused: Bool
@@ -123,7 +137,7 @@ struct DictationRow: View {
             Text(ShellStatusBar.clock(record.durationSeconds))
             if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
             // Recovery records carry a sentence as their app name. Do not show it as a target.
-            if record.outcome == "recovered" {
+            if record.ending == .recovered {
                 Text(String(localized: "Recovered")).lineLimit(1)
             } else if let app = record.appName, !app.isEmpty {
                 Text("→ \(app)").lineLimit(1)
@@ -146,7 +160,7 @@ struct DictationRow: View {
             }
         }
         .font(NothingFont.mono(10.5))
-        .foregroundStyle(NothingColor.faint)
+        .foregroundStyle(NothingColor.soft)
     }
 
     private var progressLine: some View {
@@ -180,7 +194,7 @@ struct DictationRow: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             // Raw first, then the buttons - as in the mock.
             stageField(String(localized: "Raw transcript"), "“\(record.rawText)”")
             if record.finalText != record.rawText {
@@ -198,12 +212,12 @@ struct DictationRow: View {
             if editing { editor }
             Text(factLine)
                 .font(NothingFont.mono(10))
-                .foregroundStyle(NothingColor.faint)
+                .foregroundStyle(NothingColor.soft)
                 .fixedSize(horizontal: false, vertical: true)
             if !extraFacts.isEmpty {
                 Text(extraFacts)
                     .font(NothingFont.mono(10))
-                    .foregroundStyle(NothingColor.faint)
+                    .foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -218,7 +232,7 @@ struct DictationRow: View {
         } label: {
             Text(String(localized: "◌ Audio not saved, text only. Turn on audio saving in Settings › Advanced."))
                 .font(NothingFont.ui(12))
-                .foregroundStyle(NothingColor.faint)
+                .foregroundStyle(NothingColor.soft)
                 .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
@@ -291,7 +305,7 @@ struct DictationRow: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label.uppercased())
                 .font(NothingFont.mono(9.5, weight: .medium)).tracking(1)
-                .foregroundStyle(NothingColor.faint)
+                .foregroundStyle(NothingColor.soft)
             Text(value)
                 .font(NothingFont.ui(12.5))
                 .foregroundStyle(NothingColor.soft)
@@ -332,15 +346,15 @@ struct DictationRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(current && !player.isPaused ? String(localized: "Pause") : String(localized: "Play"))
-            Text(current ? fmt(player.currentTime) : "0:00")
-                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint).monospacedDigit()
+            Text(current ? ShellStatusBar.clock(player.currentTime) : "0:00")
+                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
             Slider(value: Binding(
                 get: { current ? player.progress : 0 },
                 set: { player.seek(record, toFraction: $0) }
             ))
             .accessibilityLabel(String(localized: "Playback position"))
-            Text(fmt(current ? player.duration : record.durationSeconds))
-                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint).monospacedDigit()
+            Text(ShellStatusBar.clock(current ? player.duration : record.durationSeconds))
+                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
             Button { player.skip(record, by: 5) } label: {
                 Image(systemName: "goforward.5")
             }
@@ -363,10 +377,6 @@ struct DictationRow: View {
                 .accessibilityLabel(String(localized: "Share the recording"))
             }
         }
-    }
-
-    private func fmt(_ t: TimeInterval) -> String {
-        String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
     }
 
     /// History rows only: export the text, the audio, or copy the raw transcript.
@@ -402,9 +412,9 @@ struct DictationRow: View {
     }
 
     private static let exportNameFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd HH.mm"
-        return f
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH.mm"
+        return formatter
     }()
 
     private func exportText() {
@@ -435,14 +445,14 @@ struct DictationRow: View {
         }
         if let model = record.cleanupModel { parts.append(model) }
         var stages: [String] = []
-        if let w = record.whisperSeconds {
-            stages.append(String(localized: "Transcription \(String(format: "%.1fs", w))"))
+        if let whisper = record.whisperSeconds {
+            stages.append(String(localized: "Transcription \(String(format: "%.1fs", whisper))"))
         }
-        if let c = record.cleanupSeconds {
-            stages.append(String(localized: "AI cleanup \(String(format: "%.1fs", c))"))
+        if let cleanup = record.cleanupSeconds {
+            stages.append(String(localized: "AI cleanup \(String(format: "%.1fs", cleanup))"))
         }
-        if let d = record.deliverySeconds {
-            stages.append(String(localized: "Delivery \(String(format: "%.1fs", d))"))
+        if let delivery = record.deliverySeconds {
+            stages.append(String(localized: "Delivery \(String(format: "%.1fs", delivery))"))
         }
         if !stages.isEmpty { parts.append(stages.joined(separator: " · ")) }
         if showsFullMeta {

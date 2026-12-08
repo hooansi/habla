@@ -52,7 +52,7 @@ struct VocabularySettingsView: View {
             }
             Text("Corrections that keep happening in your dictations. Add one and it's applied instantly from then on.")
                 .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint).fixedSize(horizontal: false, vertical: true)
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             ForEach(suggestions) { s in
                 HStack(spacing: 8) {
                     Text(s.from).frame(maxWidth: .infinity, alignment: .leading)
@@ -117,7 +117,7 @@ struct VocabularySettingsView: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.system(size: 13)).foregroundStyle(NothingColor.soft) }
                     .menuStyle(.borderlessButton).fixedSize()
             }
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             if searchOpen.contains(dict.id) {
                 SearchField(text: Binding(get: { dictSearch[dict.id] ?? "" },
                                           set: { dictSearch[dict.id] = $0 }),

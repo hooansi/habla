@@ -28,11 +28,12 @@ struct MenuBarView: View {
     // MARK: Header (glyph, state, context, elapsed)
 
     private var header: some View {
-        HStack(spacing: 8) {
+        let live = LiveState(controller)
+        return HStack(spacing: 8) {
             AnimatedMark(size: 20, tint: NothingColor.soft)
                 .accessibilityHidden(true)
-            PulsingDot(color: dotColor, pulses: controller.isRecording && !controller.isPaused)
-            Text(ShellStatusBar.stateWord(controller))
+            PulsingDot(color: live.dotColor, pulses: live.pulses)
+            Text(live.word)
                 .font(NothingFont.ui(13, weight: .semibold))
                 .foregroundStyle(NothingColor.ink)
                 .lineLimit(1)
@@ -47,7 +48,7 @@ struct MenuBarView: View {
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     Text(ShellStatusBar.clock(controller.recordingElapsed))
                         .font(NothingFont.dot(15))
-                        .foregroundStyle(controller.isPaused ? NothingColor.soft : NothingColor.accentText)
+                        .foregroundStyle(live.clockColor)
                 }
             }
         }
@@ -55,28 +56,18 @@ struct MenuBarView: View {
         .accessibilityLabel("Status")
     }
 
-    private var dotColor: Color {
-        if case .error = controller.phase { return NothingColor.alert }
-        if controller.isRecording && !controller.isPaused { return NothingColor.accent }
-        if controller.isBusy || controller.isPaused { return NothingColor.soft }
-        return NothingColor.ready
-    }
-
     private var contextText: String {
-        if case .error(let message) = controller.phase { return message }
         let mode = controller.activeMode.name
-        if controller.phase == .idle { return "\(mode) · this Mac only" }
-        if controller.isRecording {
-            return controller.isPaused
-                ? "\(mode) · paused"
-                : "\(mode) · speak now"
-        }
-        if let detail = controller.statusDetail { return detail }
-        switch controller.phase {
-        case .transcribing: return String(localized: "Cleaning up…")
-        case .transforming: return String(localized: "Cleaning up…")
-        case .inserting: return String(localized: "Inserting…")
-        default: return mode
+        let live = LiveState(controller)
+        switch live {
+        case .error(let message): return message
+        case .idle: return "\(mode) · this Mac only"
+        case .listening: return "\(mode) · speak now"
+        case .paused: return "\(mode) · paused"
+        case .busy:
+            if let detail = controller.statusDetail { return detail }
+            // Transcription reads as clean-up in this line; the header carries the stage word.
+            return controller.phase == .transcribing ? String(localized: "Cleaning up…") : "\(live.word)…"
         }
     }
 
@@ -283,7 +274,7 @@ struct MenuBarView: View {
     }
 
     private var hairline: some View {
-        Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+        FlatHairline()
     }
 
     private func recentRow(_ record: DictationRecord) -> some View {

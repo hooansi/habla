@@ -16,7 +16,7 @@ struct CommandsView: View {
             Text("Voice commands turn specific spoken inputs into a customizable replacement. Say a trigger phrase and it becomes punctuation or a custom input. Edit any trigger to whatever feels natural, like shortening \"exclamation point\" to just \"exclamation\".")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft).fixedSize(horizontal: false, vertical: true)
 
-            Toggle("Enable voice commands", isOn: masterEnabled).toggleStyle(.switch).controlSize(.small)
+            Toggle("Enable voice commands", isOn: commandsEnabled).toggleStyle(.switch).controlSize(.small)
                 .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
             Toggle("Require the word \u{201C}insert\u{201D} before a command", isOn: requirePrefix)
                 .toggleStyle(.switch).controlSize(.small)
@@ -30,7 +30,7 @@ struct CommandsView: View {
 
             HStack(spacing: 8) {
                 ForEach(CommandCategory.allCases) { cat in
-                    categoryChip(cat)
+                    FlatChip(label: cat.label, selected: category == cat, icon: cat.icon) { category = cat; searchText = "" }
                 }
                 Spacer()
             }
@@ -57,7 +57,7 @@ struct CommandsView: View {
                     .buttonStyle(FlatSmallButtonStyle())
             }
             .disabled(!state.commands.isEnabled)
-        
+
             personalSuggestions   // suggestions live at the BOTTOM now
         }
         .navigationTitle("Commands")
@@ -104,12 +104,18 @@ struct CommandsView: View {
 
     /// One-tap starters for things people dictate constantly: say "insert phone number"
     /// and the real number is typed. Each disappears once a command with that trigger exists.
-    private static let personalSnippets: [(label: String, icon: String, trigger: String, output: String)] = [
-        (String(localized: "Phone number"), "phone", "phone number", String(localized: "(your number)")),
-        (String(localized: "Work email"), "briefcase", "work email", String(localized: "(your work email)")),
-        (String(localized: "Personal email"), "envelope", "personal email", String(localized: "(your personal email)")),
-        (String(localized: "Home address"), "house", "home address", String(localized: "(your address)")),
-        (String(localized: "Website"), "globe", "website", String(localized: "(your website)")),
+    private struct Snippet {
+        var label: String
+        var icon: String
+        var trigger: String
+        var output: String
+    }
+    private static let personalSnippets: [Snippet] = [
+        Snippet(label: String(localized: "Phone number"), icon: "phone", trigger: "phone number", output: String(localized: "(your number)")),
+        Snippet(label: String(localized: "Work email"), icon: "briefcase", trigger: "work email", output: String(localized: "(your work email)")),
+        Snippet(label: String(localized: "Personal email"), icon: "envelope", trigger: "personal email", output: String(localized: "(your personal email)")),
+        Snippet(label: String(localized: "Home address"), icon: "house", trigger: "home address", output: String(localized: "(your address)")),
+        Snippet(label: String(localized: "Website"), icon: "globe", trigger: "website", output: String(localized: "(your website)"))
     ]
 
     @ViewBuilder
@@ -141,33 +147,6 @@ struct CommandsView: View {
         }
     }
 
-    /// Flat category selector (replaces the segmented picker): three chips,
-    /// selected one filled one step up with a checkmark.
-    private func categoryChip(_ cat: CommandCategory) -> some View {
-        let selected = category == cat
-        return Button {
-            category = cat
-            searchText = ""
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
-                Image(systemName: cat.icon).font(.system(size: 11))
-                Text(cat.label)
-            }
-            .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
-            .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
-                .fill(selected ? NothingColor.cardHover : NothingColor.cardAlt))
-            .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
-                .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
     private func row(_ command: SpokenCommand) -> some View {
         HStack(spacing: 8) {
             TextField(command.category.triggerPlaceholder, text: triggerBinding(command))
@@ -194,9 +173,9 @@ struct CommandsView: View {
                 .popover(isPresented: Binding(get: { emojiTarget == command.id },
                                               set: { if !$0 { emojiTarget = nil } })) {
                     EmojiPickerView { emoji in
-                        var c = current(command) ?? command
-                        c.output = emoji
-                        state.commands.update(c)
+                        var updated = current(command) ?? command
+                        updated.output = emoji
+                        state.commands.update(updated)
                         emojiTarget = nil
                     }
                 }
@@ -212,7 +191,6 @@ struct CommandsView: View {
             .accessibilityLabel("Delete command")
         }
     }
-
 
     // MARK: Export / import the whole command set (user preset for commands)
 
@@ -239,7 +217,7 @@ struct CommandsView: View {
 
     // MARK: Bindings
 
-    private var masterEnabled: Binding<Bool> {
+    private var commandsEnabled: Binding<Bool> {
         Binding(get: { state.commands.isEnabled }, set: { state.commands.isEnabled = $0 })
     }
 
@@ -254,15 +232,15 @@ struct CommandsView: View {
     private func triggerBinding(_ command: SpokenCommand) -> Binding<String> {
         Binding(get: { (current(command)?.triggers ?? command.triggers).joined(separator: ", ") },
                 set: { value in
-                    var c = current(command) ?? command
-                    c.triggers = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                    state.commands.update(c)
+                    var updated = current(command) ?? command
+                    updated.triggers = value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    state.commands.update(updated)
                 })
     }
 
     private func outputBinding(_ command: SpokenCommand) -> Binding<String> {
         Binding(get: { escape(current(command)?.output ?? command.output) },
-                set: { var c = current(command) ?? command; c.output = unescape($0); state.commands.update(c) })
+                set: { var updated = current(command) ?? command; updated.output = unescape($0); state.commands.update(updated) })
     }
 
     private func enabledBinding(_ command: SpokenCommand) -> Binding<Bool> {
@@ -271,6 +249,6 @@ struct CommandsView: View {
     }
 
     // Show newlines as a typeable "\n" token so they can be edited in a single-line field.
-    private func escape(_ s: String) -> String { s.replacingOccurrences(of: "\n", with: "\\n") }
-    private func unescape(_ s: String) -> String { s.replacingOccurrences(of: "\\n", with: "\n") }
+    private func escape(_ text: String) -> String { text.replacingOccurrences(of: "\n", with: "\\n") }
+    private func unescape(_ text: String) -> String { text.replacingOccurrences(of: "\\n", with: "\n") }
 }
