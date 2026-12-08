@@ -225,73 +225,39 @@ enum MenuBarIcon {
         amps.map { min(dotWaveMaxHalf, Int((($0.isFinite ? min(max($0, 0), 1) : 0) * Float(dotWaveMaxHalf)).rounded())) }
     }
 
-    /// Time constants for the eased amplitudes, in seconds. Attack reaches
-    /// full height in a few frames. Release takes longer, so the wave
-    /// settles to flat instead of snapping there when recording stops.
-    static let dotWaveAttackTau: Double = 0.065
-    static let dotWaveReleaseTau: Double = 0.16
-
-    /// Move each amplitude toward its target for `dt` seconds of wall
-    /// time. Time-based steps keep the motion the same at any refresh
-    /// rate. The step clamps to one frame, so a stall or the first frame
-    /// after idle cannot jump to the target in one step. A column that
-    /// targets zero snaps to zero once it renders flat (zero already
-    /// shows the centre dot only), so the decay ends cleanly.
-    static func easedDotWaveLevels(current: [Float], target: [Float], dt: Double) -> [Float] {
-        func sanitized(_ value: Float) -> Float {
-            value.isFinite ? min(max(value, 0), 1) : 0
-        }
-        let step = dt.isFinite ? min(max(dt, 0), 1.0 / 30.0) : 0
-        let flatBelow = 0.5 / Float(dotWaveMaxHalf)
+    /// Eased amplitudes: exponential move to target over elapsed time.
+    /// Fast attack, slow release, step clamped to one frame; zero
+    /// targets snap once they render flat.
+    static func easedDotWaveLevels(current: [Float], target: [Float], elapsed: Double) -> [Float] {
+        func clamped(_ value: Float) -> Float { value.isFinite ? min(max(value, 0), 1) : 0 }
+        let step = elapsed.isFinite ? min(max(elapsed, 0), 1.0 / 30.0) : 0
         return target.indices.map { index in
-            let goal = sanitized(target[index])
-            let start = index < current.count ? sanitized(current[index]) : 0
-            let tau = goal > start ? dotWaveAttackTau : dotWaveReleaseTau
-            let next = start + (goal - start) * Float(1 - exp(-step / tau))
-            if goal == 0, next < flatBelow { return 0 }
-            return sanitized(next)
+            let goal = clamped(target[index])
+            let start = index < current.count ? clamped(current[index]) : 0
+            let next = start + (goal - start) * Float(1 - exp(-step / (goal > start ? 0.065 : 0.16)))
+            return goal == 0 && next < 0.5 / Float(dotWaveMaxHalf) ? 0 : clamped(next)
         }
     }
 
-    /// Loading curve for the processing phases: fractional dot row
-    /// offsets along a horizontal sine. One and three-quarter periods
-    /// span the columns, tight enough to read as stitched S humps
-    /// instead of one diagonal climb. The phase advances fast with
-    /// the controller spin, so the wave travels right briskly. Offsets
-    /// stay within one row of centre and keep their fractions: the
-    /// renderer snaps dot origins to the half-point grid, so
-    /// intermediate heights keep the curve smooth instead of zigzag.
-    /// The renderer draws three dots centred on the curve, so
-    /// neighbouring columns overlap into one low ribbon hugging the
-    /// centre line: peaks round off and no dot stands alone at the edges.
-    /// `phase` is the controller spin value; it advances only while
-    /// transcribing or transforming.
-    static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Double] {
-        guard count > 1 else { return [Double](repeating: 0, count: max(count, 0)) }
-        let head = phase.isFinite ? phase : 0
-        let steps = 2 * Double.pi * 1.75 / Double(count) // one and three-quarter periods across the columns
-        return (0..<count).map { column in
-            sin(Double(column) * steps - head * 3.75)
-        }
-    }
-
-    /// Dot matrix from eased column amplitudes. Flat rows are zero
-    /// amplitudes. The caller decays amplitudes to zero after recording
-    /// stops, so the wave settles to flat over several frames. During
-    /// processing the columns also trace a horizontal loading sine
-    /// instead of a spinner: the three-dot curve emerges as the voice
-    /// levels decay under it. A template image, so the dots take the
-    /// menu bar label color at full strength in every state: never red,
-    /// never grey.
+    /// Dot matrix from eased amplitudes. The caller decays amplitudes
+    /// to zero after stop, so the wave settles over several frames.
+    /// Processing phases also trace the loading sine (three dots per
+    /// column, emerging as voice levels decay under it). Template
+    /// image: dots take the label color at full strength, never tinted.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
-        let processing = phase == .transcribing || phase == .transforming
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
             NSColor.labelColor.setFill()
-            // Draw the values as given, so the eased start and end
-            // transitions stay visible.
             let base = levels.isEmpty ? [Float](repeating: 0, count: dotWaveColumns) : levels
             let heights = dotHalfHeights(base)
-            let offsets = processing ? dotWaveLoadingOffsets(phase: spin, count: base.count) : []
+            // Loading sine: fractional rows within one row of centre,
+            // 1.75 periods, fast phase travels right (spin is its clock).
+            let steps = 2 * Double.pi * 1.75 / Double(base.count)
+            let curve: [Double]? = switch phase {
+            case .transcribing, .transforming: (0..<base.count).map {
+                sin(Double($0) * steps - (spin.isFinite ? spin : 0) * 3.75)
+            }
+            default: nil
+            }
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
             let path = NSBezierPath()
@@ -303,19 +269,13 @@ enum MenuBarIcon {
             }
             for (col, half) in heights.enumerated() {
                 let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
-                let curveRow = col < offsets.count ? offsets[col] : nil
-                // At zero voice height the curve dots replace the centre
-                // dot, so the wave stands alone off the flat row. The
-                // curve emerges per column as voice levels decay under it.
-                let replacesCentre = half == 0 && curveRow != nil
-                if !replacesCentre {
+                // Voice rows unless the column is flat under a curve: the
+                // curve replaces the centre dot and emerges as levels decay.
+                if half > 0 || curve == nil {
                     for row in -half...half { dot(centerX: centerX, row: Double(row)) }
                 }
-                if let curveRow {
-                    // Three dots thick, centred on the curve. Neighbouring
-                    // columns overlap, so peaks round off gradually and
-                    // no dot stands alone, at the edges or anywhere else.
-                    for delta in [-1.0, 0.0, 1.0] { dot(centerX: centerX, row: curveRow + delta) }
+                if let curve {
+                    for delta in [-1.0, 0.0, 1.0] { dot(centerX: centerX, row: curve[col] + delta) }
                 }
             }
             path.fill()

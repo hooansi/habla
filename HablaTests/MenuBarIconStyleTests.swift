@@ -78,83 +78,45 @@ final class MenuBarIconStyleTests: XCTestCase {
 
     // MARK: Dot waveform easing
 
-    /// Attack: one frame toward a full target lands part-way, not at full
-    /// height. Repeated steps climb to full height over several frames.
-    func testDotWaveEasingAttackIsMultiFrame() {
-        let target = [Float](repeating: 1, count: MenuBarIcon.dotWaveColumns)
-        let oneStep = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 1.0 / 30.0)
-        XCTAssertEqual(oneStep.count, MenuBarIcon.dotWaveColumns)
-        XCTAssertTrue(oneStep.allSatisfy { $0 > 0 && $0 < 0.5 }, "one step must land part-way, got \(oneStep)")
-        XCTAssertEqual(MenuBarIcon.dotHalfHeights(oneStep), [Int](repeating: 1, count: 13))
-
-        var amps = oneStep
-        for _ in 0..<10 {
-            amps = MenuBarIcon.easedDotWaveLevels(current: amps, target: target, dt: 1.0 / 30.0)
+    /// Easing: attack lands part-way then climbs over frames, release
+    /// keeps height then settles at exact zero, a stall cannot snap,
+    /// and split steps match one step (motion is wall-time based).
+    func testDotWaveEasing() {
+        func step(_ current: [Float], _ target: [Float], _ elapsed: Double) -> [Float] {
+            MenuBarIcon.easedDotWaveLevels(current: current, target: target, elapsed: elapsed)
         }
+        let columns = MenuBarIcon.dotWaveColumns
+        let full = [Float](repeating: 1, count: columns)
+        let flat = [Float](repeating: 0, count: columns)
+        let frame = 1.0 / 30.0
+        var amps = step([], full, frame)
+        XCTAssertEqual(amps.count, columns)
+        XCTAssertTrue(amps.allSatisfy { $0 > 0 && $0 < 0.5 }, "attack must land part-way, got \(amps)")
+        XCTAssertEqual(MenuBarIcon.dotHalfHeights(amps), [Int](repeating: 1, count: 13))
+        XCTAssertTrue(step([], full, 5).allSatisfy { $0 > 0 && $0 < 0.5 }, "stall must not snap to full")
+        for _ in 0..<10 { amps = step(amps, full, frame) }
         XCTAssertEqual(MenuBarIcon.dotHalfHeights(amps), [Int](repeating: 3, count: 13))
-    }
-
-    /// Release: one frame toward zero keeps visible height. Repeated
-    /// steps settle at exactly zero (flat), never below.
-    func testDotWaveEasingReleaseDecaysToFlat() {
-        let start = [Float](repeating: 1, count: MenuBarIcon.dotWaveColumns)
-        let zeros = [Float](repeating: 0, count: MenuBarIcon.dotWaveColumns)
-        var amps = MenuBarIcon.easedDotWaveLevels(current: start, target: zeros, dt: 1.0 / 30.0)
-        XCTAssertTrue(amps.allSatisfy { $0 > 0 && $0 < 1 }, "one release step must not go flat, got \(amps)")
-        XCTAssertEqual(MenuBarIcon.dotHalfHeights(amps), [Int](repeating: 2, count: 13))
-
-        for _ in 0..<30 {
-            amps = MenuBarIcon.easedDotWaveLevels(current: amps, target: zeros, dt: 1.0 / 30.0)
+        var released = step(full, flat, frame)
+        XCTAssertTrue(released.allSatisfy { $0 > 0 && $0 < 1 }, "release must not go flat at once, got \(released)")
+        XCTAssertEqual(MenuBarIcon.dotHalfHeights(released), [Int](repeating: 2, count: 13))
+        for _ in 0..<30 { released = step(released, flat, frame) }
+        XCTAssertEqual(released, flat)
+        let eighty = [Float](repeating: 0.8, count: columns)
+        let single = step([], eighty, frame)
+        let split = step(step([], eighty, frame / 2), eighty, frame / 2)
+        for (first, second) in zip(single, split) {
+            XCTAssertEqual(Double(first), Double(second), accuracy: 0.0001)
         }
-        XCTAssertEqual(amps, zeros)
-    }
-
-    /// A long gap between refreshes (idle, or a stall) must not jump to
-    /// the target in one step: the step clamps to one frame.
-    func testDotWaveEasingStallDoesNotSnap() {
-        let target = [Float](repeating: 1, count: MenuBarIcon.dotWaveColumns)
-        let afterStall = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 5.0)
-        XCTAssertTrue(afterStall.allSatisfy { $0 > 0 && $0 < 0.5 }, "a stall must not snap to full, got \(afterStall)")
-    }
-
-    /// Frame-rate independence: two half steps land where one full step
-    /// lands. The spinner tick rate and the recording tick rate differ.
-    func testDotWaveEasingSplitStepsMatchSingleStep() {
-        let target = [Float](repeating: 0.8, count: MenuBarIcon.dotWaveColumns)
-        let single = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 1.0 / 30.0)
-        let half = MenuBarIcon.easedDotWaveLevels(current: [], target: target, dt: 1.0 / 60.0)
-        let split = MenuBarIcon.easedDotWaveLevels(current: half, target: target, dt: 1.0 / 60.0)
-        for (a, b) in zip(single, split) {
-            XCTAssertEqual(Double(a), Double(b), accuracy: 0.0001)
-        }
-    }
-
-    /// Loading curve: fractional offsets stay within one row of
-    /// centre, keep intermediate heights (smooth curve, not quantized
-    /// zigzag), oscillate across the columns (a horizontal sine, not
-    /// one diagonal climb), and travel right as the phase advances.
-    func testDotWaveLoadingOffsetsTravelRight() {
-        let rest = MenuBarIcon.dotWaveLoadingOffsets(phase: 0)
-        XCTAssertEqual(rest.count, MenuBarIcon.dotWaveColumns)
-        XCTAssertTrue(rest.allSatisfy { (-1...1).contains($0) }, "offsets must stay low, got \(rest)")
-        XCTAssertTrue(rest.contains { abs($0 - $0.rounded()) > 0.1 },
-                      "offsets must keep fractions for a smooth curve, got \(rest)")
-        XCTAssertTrue(rest.contains { $0 >= 0.5 } && rest.contains { $0 <= -0.5 },
-                      "horizontal sine must cross both sides, got \(rest)")
-        XCTAssertTrue(zip(rest, rest.dropFirst()).contains { $0 > $1 },
-                      "horizontal sine must fall somewhere (not one climb), got \(rest)")
-        let later = MenuBarIcon.dotWaveLoadingOffsets(phase: 1.0)
-        XCTAssertGreaterThan(later[6], rest[6] + 1.5, "crest must arrive right: \(rest) -> \(later)")
-        XCTAssertLessThan(later[2], rest[2] - 1.5, "crest must leave left: \(rest) -> \(later)")
     }
 
     /// Render: the shape comes from the levels in every phase (the caller
     /// eases levels toward zero after recording stops, so the decay to
-    /// flat stays visible), loud carries more ink than flat, and the icon
-    /// stays a template (never a baked-in tint).
+    /// flat stays visible), loud carries more ink than flat, processing
+    /// shows the low three-dot ribbon moving with the spin clock, and
+    /// the icon stays a template (never a baked-in tint).
     func testDotWaveRenderStates() {
-        func frame(_ phase: DictationController.Phase, _ level: Float) -> NSImage {
-            MenuBarIcon.image(phase: phase, pulse: 0, spin: 0, style: .waveform, colored: true,
+        func frame(_ phase: DictationController.Phase, _ level: Float, spin: Double = 0) -> NSImage {
+            MenuBarIcon.image(phase: phase, pulse: 0, spin: spin, style: .waveform, colored: true,
                               levels: [Float](repeating: level, count: MenuBarIcon.dotWaveColumns))
         }
         XCTAssertEqual(frame(.recording, 0).size, NSSize(width: 34, height: 18))
@@ -165,6 +127,11 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
                              "processing must show the three-dot loading ribbon at zero voice levels")
+        XCTAssertLessThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)) * 4,
+                          "loading ribbon must stay low (three dots per column at most)")
+        XCTAssertNotEqual(frame(.transcribing, 0, spin: 0).tiffRepresentation,
+                          frame(.transcribing, 0, spin: 1).tiffRepresentation,
+                          "loading wave must travel with the spin clock")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }
