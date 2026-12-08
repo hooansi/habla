@@ -99,15 +99,15 @@ struct WelcomeView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 stepContent(compact: compact)
                     .frame(maxWidth: 720)
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height - 148, alignment: .center)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height - 170, alignment: .center)
                     // A plain crossfade, NOT a slide: sliding content of differing heights
                     // animates an AppKit view-tree relayout (_layoutSubtreeWithOldSize).
                     // Opacity-only changes no geometry, so the relayout animation never runs.
                     .transition(.opacity)
                     .id(step)
                     .padding(.horizontal, 44)
-                    .padding(.top, 30)
-                    .padding(.bottom, 118)
+                    .padding(.top, 54)
+                    .padding(.bottom, 150)
             }
         }
         .overlay(alignment: .topTrailing) {
