@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// One dictation, as a flat card. The whole row is the copy target.
-/// Hover adds Insert. Details hide the deep actions until wanted:
-/// Edit, Regenerate, the raw transcript, and playback where audio was kept.
-/// Home shows the newest rows. History reuses the same row.
+/// One dictation, as a flat card. The text and meta are the copy target;
+/// clicks inside Details never copy. Hover or keyboard focus adds Copy
+/// and Insert. Details hide the raw transcript and the deep actions until
+/// wanted: Edit, Regenerate, playback where audio was kept, Copy cleaned.
+/// Home shows the newest rows.
 struct DictationRow: View {
     var record: DictationRecord
     @Environment(AppState.self) private var state
     @State private var hovering = false
+    @FocusState private var focused: Bool
     @State private var showDetails = false
     @State private var copied = false
     @State private var editing = false
@@ -21,22 +23,30 @@ struct DictationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(record.finalText)
-                .font(NothingFont.ui(13.5))
-                .foregroundStyle(NothingColor.ink)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            metaLine
-            if isPlaying { progressLine }
+            // The copy target: text, meta, playback progress. Details sit
+            // outside it, so clicks on stage text or the editor never copy.
+            VStack(alignment: .leading, spacing: 8) {
+                Text(record.finalText)
+                    .font(NothingFont.ui(13.5))
+                    .foregroundStyle(NothingColor.ink)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                metaLine
+                if isPlaying { progressLine }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { copy() }
             detailsButton
             if showDetails { details }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
+        .background(RoundedRectangle(cornerRadius: NothingRadius.card)
+            .fill(hovering || focused ? NothingColor.cardHover : NothingColor.card))
         .overlay(RoundedRectangle(cornerRadius: NothingRadius.card)
             .strokeBorder(justUpdated ? NothingColor.ready : NothingColor.lineSoft, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
-        .onTapGesture { copy() }
+        .focusable()
+        .focused($focused)
         // Debug screenshot hook (yap.debug.historyexpand): open the first row.
         .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
             if record.id == state.history.records.first?.id { showDetails = true }
@@ -45,16 +55,20 @@ struct DictationRow: View {
         .animation(.easeOut(duration: 0.18), value: showDetails)
         .animation(.easeInOut(duration: 0.3), value: justUpdated)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(record.finalText)
+        .accessibilityLabel("Copy dictation: \(String(record.finalText.prefix(60)))")
         .accessibilityHint(String(localized: "Tap to copy"))
+        .accessibilityAction(named: String(localized: "Copy")) { copy() }
+        .accessibilityAction(named: String(localized: "Insert")) {
+            Self.insert(record, settings: state.settings)
+        }
     }
 
     private var metaLine: some View {
         HStack(spacing: 8) {
             Text(record.date.formatted(.dateTime.hour().minute()))
             Text(record.modeName)
-                .padding(.horizontal, 5).padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(NothingColor.line, lineWidth: 1))
+                .padding(.horizontal, 8).padding(.vertical, 1)
+                .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
             Text(String(localized: "\(words) words"))
             Text(ShellStatusBar.clock(record.durationSeconds))
             // Recovery records carry a sentence as their app name. Do not show it as a target.
@@ -71,7 +85,10 @@ struct DictationRow: View {
                 }
                 .font(NothingFont.ui(11.5, weight: .medium))
                 .foregroundStyle(NothingColor.ready)
-            } else if hovering {
+            } else if hovering || focused {
+                Button(String(localized: "Copy")) { copy() }
+                    .buttonStyle(FlatSmallButtonStyle())
+                    .help(String(localized: "Copy to the clipboard"))
                 Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
                     .buttonStyle(FlatSmallButtonStyle())
                     .help(String(localized: "Insert into the previous app"))
@@ -113,9 +130,8 @@ struct DictationRow: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 10) {
             Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
-            actions
-            if editing { editor }
-            stageField(String(localized: "Raw transcript"), record.rawText)
+            // Raw first, then the buttons - as in the mock.
+            stageField(String(localized: "Raw transcript"), "“\(record.rawText)”")
             if record.finalText != record.rawText {
                 stageField(record.usedAI ? String(localized: "Cleaned transcript")
                                          : String(localized: "Processed transcript"),
@@ -125,6 +141,9 @@ struct DictationRow: View {
                delivered.trimmingCharacters(in: .whitespaces) != record.finalText.trimmingCharacters(in: .whitespaces) {
                 stageField(String(localized: "Delivered text"), delivered)
             }
+            if !record.hasAudio { noAudioNote }
+            actions
+            if editing { editor }
             Text(factLine)
                 .font(NothingFont.mono(10))
                 .foregroundStyle(NothingColor.faint)
@@ -132,20 +151,32 @@ struct DictationRow: View {
         .transition(.opacity)
     }
 
+    /// The default case: most rows keep text only. Point at the switch.
+    private var noAudioNote: some View {
+        Button {
+            NotificationCenter.default.post(name: .yapShowSettings,
+                                            object: SettingsView.SettingsTab.advanced)
+        } label: {
+            Text(String(localized: "◌ Audio not saved, text only. Turn on audio saving in Settings › Advanced."))
+                .font(NothingFont.ui(12))
+                .foregroundStyle(NothingColor.faint)
+                .multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.plain)
+        .help(String(localized: "Open audio saving in Settings"))
+    }
+
     private var actions: some View {
         HStack(spacing: 8) {
             if record.hasAudio {
-                Button {
+                Button(isPlaying ? String(localized: "■ Stop") : String(localized: "▶ Play audio")) {
                     HistoryAudioPlayer.shared.toggle(record)
-                } label: {
-                    Label(isPlaying ? String(localized: "Stop") : String(localized: "Play"),
-                          systemImage: isPlaying ? "stop.fill" : "play.fill")
                 }
                 .buttonStyle(FlatSmallButtonStyle())
             }
             Button(String(localized: "Edit")) {
-                draft = record.finalText
-                editing.toggle()
+                // Opening seeds the draft; closing keeps typed changes until Save.
+                if editing { editing = false } else { draft = record.finalText; editing = true }
             }
             .buttonStyle(FlatSmallButtonStyle())
             if isRegenerating {
@@ -159,6 +190,9 @@ struct DictationRow: View {
                     .buttonStyle(FlatSmallButtonStyle())
                     .help(String(localized: "Regenerate with AI"))
             }
+            Button(String(localized: "Copy cleaned")) { copy() }
+                .buttonStyle(FlatSmallButtonStyle())
+                .help(String(localized: "Copy the cleaned text"))
             Spacer()
         }
     }
@@ -166,6 +200,7 @@ struct DictationRow: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextEditor(text: $draft)
+                .accessibilityLabel(String(localized: "Edited dictation"))
                 .font(NothingFont.ui(13))
                 .frame(height: 72)
                 .scrollContentBackground(.hidden)
@@ -203,11 +238,13 @@ struct DictationRow: View {
 
     private var factLine: String {
         var parts = [record.date.formatted(.dateTime.month().day().hour().minute())]
-        if let outcome = record.outcome { parts.append(outcome) }
-        if let secs = record.processSeconds {
-            parts.append(String(localized: "stop to text \(String(format: "%.1fs", secs))"))
+        if let outcome = record.outcome {
+            parts.append(String(localized: "Delivery: \(outcome)"))
         }
-        parts.append(record.localeIdentifier)
+        if let secs = record.processSeconds {
+            parts.append(String(localized: "Stop to text: \(String(format: "%.1fs", secs))"))
+        }
+        parts.append(String(localized: "Language: \(record.localeIdentifier)"))
         return parts.joined(separator: " · ")
     }
 

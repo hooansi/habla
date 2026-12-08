@@ -11,6 +11,20 @@ struct ModesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                Section {
+                    @Bindable var settings = state.settings
+                    Toggle("Post-transcription analysis", isOn: $settings.aiCleanupEnabled)
+                        .toggleStyle(.switch).controlSize(.small)
+                    if settings.aiCleanupEnabled {
+                        Text("Modes, Auto, and AI cleanup run after each transcription.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Off: every dictation is typed exactly as spoken, the fastest path. No AI stage runs.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 if !state.settings.aiCleanupEnabled {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {

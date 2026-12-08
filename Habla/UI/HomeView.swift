@@ -44,14 +44,36 @@ struct HomeView: View {
 
     // MARK: Dictate card
 
+    /// The dictate heading follows the session, as in the mock:
+    /// listening, paused, and working each name their own state.
+    private var dictateHead: String {
+        if controller.isPaused { return String(localized: "Paused. Nothing lost.") }
+        if controller.isRecording { return String(localized: "Habla is listening.") }
+        if controller.isBusy { return String(localized: "Turning speech into text.") }
+        return String(localized: "Welcome")
+    }
+
+    private var dictateSub: String {
+        if controller.isPaused {
+            return String(localized: "Your words so far are kept. Resume when you're ready, or finish and insert what you have.")
+        }
+        if controller.isRecording {
+            return String(localized: "Keep talking. Tap \(dictationKeyName) again and the text lands where you left it.")
+        }
+        if controller.isBusy {
+            return String(localized: "On this Mac, nothing uploaded. Usually under two seconds.")
+        }
+        return String(localized: "Press the key to talk, press again to insert.")
+    }
+
     private var dictateCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(String(localized: "Welcome"))
+                    Text(dictateHead)
                         .font(NothingFont.display(27))
                         .foregroundStyle(NothingColor.ink)
-                    Text(String(localized: "Press the key to talk, press again to insert."))
+                    Text(dictateSub)
                         .font(NothingFont.ui(12.5))
                         .foregroundStyle(NothingColor.soft)
                 }
@@ -77,15 +99,23 @@ struct HomeView: View {
                 set: { id in
                     if let mode = state.modeStore.allModes.first(where: { $0.id == id })
                         ?? (id == BuiltInModes.auto.id ? BuiltInModes.auto : nil) {
-                        controller.selectMode(mode)
+                        // Mid-dictation this is a one-off override for this session;
+                        // at rest it is the persistent choice. switchMode handles both.
+                        controller.switchMode(mode)
                     }
                 })
+    }
+
+    /// Auto always leads the menu: it is virtual, so switchableModes only
+    /// contains it while Auto routing is already on.
+    private var menuModes: [Mode] {
+        [BuiltInModes.auto] + controller.switchableModes.filter { $0.id != BuiltInModes.auto.id }
     }
 
     private var modeMenu: some View {
         Menu {
             Picker(String(localized: "Mode"), selection: modeSelection) {
-                ForEach(controller.switchableModes) { mode in
+                ForEach(menuModes) { mode in
                     Text(mode.name).tag(mode.id)
                 }
             }
@@ -120,8 +150,10 @@ struct HomeView: View {
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
-        } else if controller.isBusy, let detail = controller.statusDetail {
-            Text(detail)
+        } else if controller.isBusy {
+            // The detail names the running stage; without one, still show
+            // the line so plain transcribing reads as work, not rest.
+            Text(controller.statusDetail ?? String(localized: "Cleaning up filler words…"))
                 .font(NothingFont.display(15, italic: true))
                 .foregroundStyle(NothingColor.soft)
                 .lineLimit(1)
@@ -198,9 +230,11 @@ struct HomeView: View {
             HStack(alignment: .top, spacing: 10) {
                 tile(label: String(localized: "Words today"),
                      value: Self.grouped(stats.words), unit: nil,
-                     caption: String(localized: "Across \(stats.dictations) dictations"))
+                     caption: stats.dictations == 1
+                        ? String(localized: "Across 1 dictation")
+                        : String(localized: "Across \(stats.dictations) dictations"))
                 tile(label: String(localized: "Time speaking"),
-                     value: "\(stats.speakingMinutes)", unit: "M \(stats.speakingSeconds)S",
+                     value: "\(stats.speakingMinutes)M", unit: String(format: "%02dS", stats.speakingSeconds),
                      caption: String(localized: "Short bursts, all day"))
                 tile(label: String(localized: "Pace"),
                      value: stats.paceWPM > 0 ? "\(stats.paceWPM)" : "–", unit: "WPM",
@@ -221,7 +255,7 @@ struct HomeView: View {
                 .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(value)
-                    .font(NothingFont.dot(25))
+                    .font(NothingFont.dot(28))
                     .foregroundStyle(NothingColor.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -241,6 +275,7 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
+        .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value) \(unit ?? "")")
     }
@@ -262,23 +297,28 @@ struct HomeView: View {
     // MARK: Recent
 
     private var recentSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let empty = state.history.records.isEmpty
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(String(localized: "Recent"))
                     .font(NothingFont.ui(13, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
                 Spacer()
-                Button(String(localized: "Transcribe file…")) {
-                    NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
+                // The quick actions below already offer Transcribe when empty;
+                // doubling them in the header crowds the empty state.
+                if !empty {
+                    Button(String(localized: "Transcribe file…")) {
+                        NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
+                    }
+                    .buttonStyle(FlatSmallButtonStyle())
+                    Button(String(localized: "Open History")) {
+                        NotificationCenter.default.post(name: .yapShowDestination,
+                                                        object: AppDestination.history.rawValue)
+                    }
+                    .buttonStyle(FlatSmallButtonStyle())
                 }
-                .buttonStyle(FlatSmallButtonStyle())
-                Button(String(localized: "Open History")) {
-                    NotificationCenter.default.post(name: .yapShowDestination,
-                                                    object: AppDestination.history.rawValue)
-                }
-                .buttonStyle(FlatSmallButtonStyle())
             }
-            if state.history.records.isEmpty {
+            if empty {
                 emptyState
             } else {
                 VStack(spacing: 10) {
@@ -287,50 +327,40 @@ struct HomeView: View {
                     }
                 }
             }
+            quickActions
         }
     }
 
-    private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("· · · · ·")
-                .font(NothingFont.mono(12))
-                .foregroundStyle(NothingColor.faint)
-            Text(String(localized: "Nothing here yet."))
-                .font(NothingFont.display(20))
-                .foregroundStyle(NothingColor.ink)
-            (Text(String(localized: "Tap "))
-             + Text(dictationKeyName).font(NothingFont.mono(12, weight: .medium))
-             + Text(String(localized: " and talk. Your first dictation lands here, and in whatever app you were typing in.")))
-                .font(NothingFont.ui(12.5))
-                .foregroundStyle(NothingColor.soft)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                emptyAction(symbol: "square.and.arrow.up",
-                            title: String(localized: "Transcribe a file"),
-                            subtitle: String(localized: "Drop in an .m4a, .mp3 or .wav file.")) {
-                    NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
-                }
-                Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
-                emptyAction(symbol: "pencil.line",
-                            title: String(localized: "Quick Edit last"),
-                            subtitle: String(localized: "Fix the last dictation in place.")) {
-                    NotificationCenter.default.post(name: .yapQuickEditLast, object: nil)
-                }
-                Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
-                emptyAction(symbol: "plus",
-                            title: String(localized: "Teach a word"),
-                            subtitle: String(localized: "Names and jargon Habla should never miss.")) {
-                    NotificationCenter.default.post(name: .yapShowDestination,
-                                                    object: AppDestination.dictionaries.rawValue)
-                }
+    /// Actions, not destinations: always under Recent, as in the mock.
+    /// Quick Edit last needs a last dictation, so it waits while empty.
+    private var quickActions: some View {
+        let empty = state.history.records.isEmpty
+        return VStack(spacing: 0) {
+            quickAction(symbol: "square.and.arrow.up",
+                        title: String(localized: "Transcribe a file"),
+                        subtitle: String(localized: "Drop in an .m4a, .mp3 or .wav file.")) {
+                NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
             }
-            .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            quickAction(symbol: "pencil.line",
+                        title: String(localized: "Quick Edit last"),
+                        subtitle: String(localized: "Fix the last dictation in place."),
+                        disabled: empty) {
+                NotificationCenter.default.post(name: .yapQuickEditLast, object: nil)
+            }
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            quickAction(symbol: "plus",
+                        title: String(localized: "Teach a word"),
+                        subtitle: String(localized: "Names and jargon Habla should never miss.")) {
+                NotificationCenter.default.post(name: .yapShowDestination,
+                                                object: AppDestination.dictionaries.rawValue)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
     }
 
-    private func emptyAction(symbol: String, title: String, subtitle: String,
-                             action: @escaping () -> Void) -> some View {
+    private func quickAction(symbol: String, title: String, subtitle: String,
+                             disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
@@ -347,6 +377,26 @@ struct HomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("· · · · ·")
+                .font(NothingFont.mono(12))
+                .foregroundStyle(NothingColor.faint)
+            Text(String(localized: "Nothing here yet."))
+                .font(NothingFont.display(20))
+                .foregroundStyle(NothingColor.ink)
+            (Text(String(localized: "Tap "))
+             + Text(dictationKeyName).font(NothingFont.mono(12, weight: .medium))
+             + Text(String(localized: " and talk. Your first dictation lands here, and in whatever app you were typing in.")))
+                .font(NothingFont.ui(12.5))
+                .foregroundStyle(NothingColor.soft)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Banners

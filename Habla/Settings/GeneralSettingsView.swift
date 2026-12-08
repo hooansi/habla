@@ -163,17 +163,30 @@ struct GeneralSettingsView: View {
                 Toggle("Launch Habla at login", isOn: $settings.launchAtLogin)
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.launchAtLogin) { LaunchAtLogin.set(settings.launchAtLogin) }
-                Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
-                    ForEach(MenuBarIconStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .onChange(of: settings.menuBarIconStyle) { AppDelegate.shared?.refreshStatusIcon() }
-                Toggle("Colored status in the menu bar", isOn: $settings.menuBarColoredStatus)
+                Toggle("Menu bar icon", isOn: $settings.showMenuBarIcon)
                     .toggleStyle(.switch).controlSize(.small)
-                    .onChange(of: settings.menuBarColoredStatus) { AppDelegate.shared?.refreshStatusIcon() }
+                    .onChange(of: settings.showMenuBarIcon) { AppDelegate.shared?.reloadStatusItem() }
+                if settings.showMenuBarIcon {
+                    Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
+                        ForEach(MenuBarIconStyle.allCases) { Text($0.label).tag($0) }
+                    }
+                    .onChange(of: settings.menuBarIconStyle) { AppDelegate.shared?.refreshStatusIcon() }
+                    Toggle("Colored status in the menu bar", isOn: $settings.menuBarColoredStatus)
+                        .toggleStyle(.switch).controlSize(.small)
+                        .onChange(of: settings.menuBarColoredStatus) { AppDelegate.shared?.refreshStatusIcon() }
+                    SubOptions {
+                        Caption(settings.menuBarColoredStatus
+                                ? "The icon tints with the dictation state: red while recording, green on insert."
+                                : "The icon stays monochrome in every state and adapts to the menu bar.")
+                    }
+                }
+                Toggle("Dock icon", isOn: $settings.showDockIcon)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .onChange(of: settings.showDockIcon) { AppDelegate.shared?.reloadDockIcon() }
                 SubOptions {
-                    Caption(settings.menuBarColoredStatus
-                            ? "The icon tints with the dictation state: red while recording, green on insert."
-                            : "The icon stays monochrome in every state and adapts to the menu bar.")
+                    Caption(settings.showDockIcon
+                            ? "The icon leaves the Dock when you close the window. Reopen the window from the menu bar icon."
+                            : "Reopen this window from the menu bar icon or your dictation key.")
                 }
                 HStack(spacing: 12) {
                     permissionPill(granted: state.permissions.microphoneGranted, on: String(localized: "Microphone"), off: String(localized: "Microphone needed"))

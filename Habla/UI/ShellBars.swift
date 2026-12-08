@@ -196,7 +196,12 @@ struct DictateStrip: View {
     var modeName: String
 
     var body: some View {
-        Button { if !controller.isBusy || controller.isRecording { controller.toggle() } } label: {
+        // Paused taps resume; the mock reads PAUSED · TAP TO RESUME.
+        // Finishing stays on the shell bar's Stop, not on the strip.
+        Button {
+            if controller.isPaused { controller.togglePause() }
+            else if !controller.isBusy || controller.isRecording { controller.toggle() }
+        } label: {
             HStack(spacing: 10) {
                 leading
                 Spacer(minLength: 8)
@@ -216,7 +221,12 @@ struct DictateStrip: View {
         }
         .buttonStyle(.plain)
         .disabled(controller.isBusy && !controller.isRecording)
-        .accessibilityLabel(controller.isRecording ? String(localized: "Stop dictation") : String(localized: "Tap to talk"))
+        .accessibilityLabel({
+            if controller.isPaused { return String(localized: "Resume dictation") }
+            if controller.isRecording { return String(localized: "Stop dictation") }
+            if controller.isBusy { return ShellStatusBar.stateWord(controller) }
+            return String(localized: "Tap to talk")
+        }())
         .accessibilityValue(ShellStatusBar.stateWord(controller))
     }
 
