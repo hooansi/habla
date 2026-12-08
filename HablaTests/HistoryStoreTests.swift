@@ -53,6 +53,31 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.search("").count, 2)
     }
 
+    func testRemoveKeepingAudioAndRestore() {
+        let store = HistoryStore()
+        let older = record("older")
+        var newer = record("newer")
+        newer.date = older.date.addingTimeInterval(60)
+        store.add(older)
+        store.add(newer)
+        // Records sit newest first.
+        XCTAssertEqual(store.records.map(\.finalText), ["newer", "older"])
+
+        let removed = store.removeKeepingAudio(older)
+        XCTAssertEqual(removed?.id, older.id)
+        XCTAssertEqual(store.records.map(\.finalText), ["newer"])
+
+        // Undo puts it back after the newer record, by date.
+        store.restore(older)
+        XCTAssertEqual(store.records.map(\.finalText), ["newer", "older"])
+
+        // A second restore and a remove of an unknown record are no-ops.
+        store.restore(older)
+        XCTAssertEqual(store.records.count, 2)
+        XCTAssertNil(store.removeKeepingAudio(record("ghost")))
+        XCTAssertEqual(store.records.count, 2)
+    }
+
     func testTotalWords() {
         let store = HistoryStore()
         store.add(record("a b c"))

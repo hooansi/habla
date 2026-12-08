@@ -183,6 +183,30 @@ final class HistoryStore {
         save()
     }
 
+    /// Remove a record but keep its audio file, so the caller can undo the
+    /// delete within a short window. Call `commitDelete(_:)` when the window
+    /// closes unused, or `restore(_:)` to put the record back.
+    @discardableResult
+    func removeKeepingAudio(_ record: DictationRecord) -> DictationRecord? {
+        guard let removed = records.first(where: { $0.id == record.id }) else { return nil }
+        records.removeAll { $0.id == record.id }
+        save()
+        return removed
+    }
+
+    /// Put a record back after an undoable delete, newest first by date.
+    func restore(_ record: DictationRecord) {
+        guard !records.contains(where: { $0.id == record.id }) else { return }
+        let index = records.firstIndex(where: { $0.date < record.date }) ?? records.count
+        records.insert(record, at: index)
+        save()
+    }
+
+    /// Finish an undoable delete: now the audio file goes too.
+    func commitDelete(_ record: DictationRecord) {
+        AudioStore.delete(record.audioFileName)
+    }
+
     func clear() {
         records.removeAll()
         AudioStore.deleteAll()
