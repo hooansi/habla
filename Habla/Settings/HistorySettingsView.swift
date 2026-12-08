@@ -197,9 +197,12 @@ struct HistorySettingsView: View {
                 .onChange(of: restoreTargetID) { _, target in
                     guard let target else { return }
                     // Defer one runloop: the restored row must be in the
-                    // laid-out list before scrollTo can find it.
+                    // laid-out list before scrollTo can find it. Unanimated,
+                    // with one retry: animated scrollTo in a List is
+                    // unreliable on macOS.
                     DispatchQueue.main.async {
-                        withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo(target, anchor: .top)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                             proxy.scrollTo(target, anchor: .top)
                         }
                     }
