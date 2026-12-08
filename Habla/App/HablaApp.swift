@@ -257,11 +257,12 @@ enum MenuBarIcon {
     /// offsets along a horizontal sine. Two full periods span the
     /// columns, so S humps stitch edge to edge instead of one diagonal
     /// climb. The phase advances with the controller spin, so the wave
-    /// travels right. Offsets stay within two rows of centre and keep
-    /// their fractions: the renderer snaps dot origins to the
+    /// travels right. Offsets stay within one and a half rows of centre
+    /// and keep their fractions: the renderer snaps dot origins to the
     /// half-point grid, so intermediate heights keep the curve smooth
-    /// instead of zigzag. The renderer draws a second dot toward
-    /// centre, so the line runs two dots thick.
+    /// instead of zigzag. The renderer draws three dots centred on the
+    /// curve, so neighbouring columns overlap into one ribbon: peaks
+    /// round off and no dot stands alone at the edges.
     /// `phase` is the controller spin value; it advances only while
     /// transcribing or transforming.
     static func dotWaveLoadingOffsets(phase: Double, count: Int = dotWaveColumns) -> [Double] {
@@ -269,7 +270,7 @@ enum MenuBarIcon {
         let head = phase.isFinite ? phase : 0
         let steps = 2 * Double.pi * 2 / Double(count) // two periods across the columns
         return (0..<count).map { column in
-            2 * sin(Double(column) * steps - head * 2.5)
+            1.5 * sin(Double(column) * steps - head * 2.5)
         }
     }
 
@@ -277,7 +278,7 @@ enum MenuBarIcon {
     /// amplitudes. The caller decays amplitudes to zero after recording
     /// stops, so the wave settles to flat over several frames. During
     /// processing the columns also trace a horizontal loading sine
-    /// instead of a spinner: the two-dot curve emerges as the voice
+    /// instead of a spinner: the three-dot curve emerges as the voice
     /// levels decay under it. A template image, so the dots take the
     /// menu bar label color at full strength in every state: never red,
     /// never grey.
@@ -310,9 +311,10 @@ enum MenuBarIcon {
                     for row in -half...half { dot(centerX: centerX, row: Double(row)) }
                 }
                 if let curveRow {
-                    // Two dots thick: a partner dot one row toward centre.
-                    dot(centerX: centerX, row: curveRow)
-                    dot(centerX: centerX, row: curveRow > 0 ? curveRow - 1 : curveRow + 1)
+                    // Three dots thick, centred on the curve. Neighbouring
+                    // columns overlap, so peaks round off gradually and
+                    // no dot stands alone, at the edges or anywhere else.
+                    for delta in [-1.0, 0.0, 1.0] { dot(centerX: centerX, row: curveRow + delta) }
                 }
             }
             path.fill()

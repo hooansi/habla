@@ -129,14 +129,14 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
-    /// Loading curve: fractional offsets stay within two rows, keep
-    /// intermediate heights (smooth curve, not quantized zigzag),
-    /// oscillate across the columns (a horizontal sine, not one
-    /// diagonal climb), and travel right as the phase advances.
+    /// Loading curve: fractional offsets stay within one and a half
+    /// rows, keep intermediate heights (smooth curve, not quantized
+    /// zigzag), oscillate across the columns (a horizontal sine, not
+    /// one diagonal climb), and travel right as the phase advances.
     func testDotWaveLoadingOffsetsTravelRight() {
         let rest = MenuBarIcon.dotWaveLoadingOffsets(phase: 0)
         XCTAssertEqual(rest.count, MenuBarIcon.dotWaveColumns)
-        XCTAssertTrue(rest.allSatisfy { (-2...2).contains($0) }, "offsets must stay low, got \(rest)")
+        XCTAssertTrue(rest.allSatisfy { (-1.5...1.5).contains($0) }, "offsets must stay low, got \(rest)")
         XCTAssertTrue(rest.contains { abs($0 - $0.rounded()) > 0.1 },
                       "offsets must keep fractions for a smooth curve, got \(rest)")
         XCTAssertTrue(rest.contains { $0 >= 0.5 } && rest.contains { $0 <= -0.5 },
@@ -164,7 +164,7 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 1)))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
-                             "processing must show the two-dot loading wave at zero voice levels")
+                             "processing must show the three-dot loading ribbon at zero voice levels")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }
