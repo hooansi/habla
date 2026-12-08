@@ -203,8 +203,9 @@ struct ContentView: View {
             .padding(.bottom, 10)
             .accessibilityHidden(true)
 
-            StatusStrip(controller: state.controller)
-                .padding(.bottom, 8)
+            railStatus
+                .padding(.horizontal, 8)
+                .padding(.bottom, 10)
 
             ForEach(Self.railDestinations) { dest in
                 railItem(dest)
@@ -259,6 +260,42 @@ struct ContentView: View {
                 .frame(width: 1)
                 .ignoresSafeArea()
         }
+    }
+
+    /// One status line in the rail. Keep transport while recording.
+    /// Replace this row with the main-pane strip in the next diff.
+    private var railStatus: some View {
+        let controller = state.controller
+        let dotColor: Color = controller.isRecording && !controller.isPaused
+            ? NothingColor.accent : (controller.isBusy || controller.isPaused ? NothingColor.soft : NothingColor.ready)
+        return HStack(spacing: 8) {
+            Circle().fill(dotColor).frame(width: 8, height: 8)
+            Text(controller.isPaused ? String(localized: "Paused") : controller.statusText)
+                .font(NothingFont.ui(12.5, weight: .semibold))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(1)
+            Text(controller.activeMode.name)
+                .font(NothingFont.mono(10.5))
+                .foregroundStyle(NothingColor.faint)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if controller.isRecording {
+                Button { controller.togglePause() } label: {
+                    Image(systemName: controller.isPaused ? "play.fill" : "pause.fill").font(.system(size: 10, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(NothingColor.soft)
+                .accessibilityLabel(controller.isPaused ? "Resume dictation" : "Pause dictation")
+                Button { controller.toggle() } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 10, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(NothingColor.soft)
+                .accessibilityLabel("Stop dictation")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.statusText)
     }
 
     private func railItem(_ dest: AppDestination) -> some View {
