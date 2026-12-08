@@ -615,7 +615,7 @@ struct WelcomeView: View {
     // MARK: Building blocks
 
     /// Serif display title with an optional italic tail, as in the mock headlines.
-    private func serifTitle(_ plain: String, italic: String? = nil, size: CGFloat = 40) -> Text {
+    private func serifTitle(_ plain: String, italic: String? = nil, size: CGFloat = 36) -> Text {
         var text = Text(plain).font(NothingFont.display(size)).foregroundStyle(NothingColor.ink)
         if let italic {
             text = text + Text(italic).font(NothingFont.display(size, italic: true)).foregroundStyle(NothingColor.ink)
@@ -656,13 +656,13 @@ struct WelcomeView: View {
 
     private func permissionCard(icon: String, title: String, required: Bool, granted: Bool,
                                 detail: String, grant: @escaping () -> Void) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(NothingColor.soft)
-                .frame(width: 40, height: 40)
-                .innerWell(radius: 9)
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(NothingColor.soft)
+                    .frame(width: 40, height: 40)
+                    .innerWell(radius: 9)
                 HStack(spacing: 8) {
                     Text(title)
                         .font(NothingFont.ui(14.5, weight: .semibold))
@@ -673,13 +673,7 @@ struct WelcomeView: View {
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .overlay(Capsule().stroke(required ? NothingColor.accentText : NothingColor.line, lineWidth: 1))
                 }
-                Text(detail)
-                    .font(NothingFont.ui(13))
-                    .foregroundStyle(NothingColor.soft)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 8) {
+                Spacer(minLength: 12)
                 if granted {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle").font(.system(size: 13, weight: .semibold))
@@ -691,6 +685,16 @@ struct WelcomeView: View {
                     Text(String(localized: "Not granted").uppercased())
                         .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
                         .foregroundStyle(NothingColor.soft)
+                }
+            }
+            Text(detail)
+                .font(NothingFont.ui(13))
+                .foregroundStyle(NothingColor.soft)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 52)
+            if !granted {
+                HStack {
+                    Spacer()
                     Button { grant() } label: {
                         Text(String(localized: "Grant access\u{2026}"))
                             .font(NothingFont.ui(13, weight: .medium))
