@@ -24,7 +24,7 @@ final class ShellEndingTests: XCTestCase {
                         "failed: no paste target, copied instead",
                         "failed: needs Accessibility, copied instead"] {
             XCTAssertEqual(ShellStatusBar.endingText(for: record(outcome: outcome), at: justAfter),
-                           "Copied — paste anywhere", outcome)
+                           "Copied, paste anywhere", outcome)
         }
     }
 

@@ -9,6 +9,9 @@ struct HomeView: View {
     /// Shared with the shell bars. See ShellStatusBar.modeName.
     var modeName: String
     @AppStorage("homeRecoveredNoticeSeenID") private var recoveredSeenID = ""
+    /// The delivered banner hides for this record once Undo runs. The fresh
+    /// window hides it on its own a breath later.
+    @State private var bannerDismissedID = ""
 
     private var controller: DictationController { state.controller }
     private var needsSetup: Bool {
@@ -25,6 +28,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 if needsSetup { setupCard }
+                deliveryBanner
                 if let recovered = recoveredRecord { recoveredBanner(recovered) }
                 if let suggestion = state.vocabulary.pendingSuggestion {
                     correctionSuggestion(suggestion)
@@ -402,10 +406,89 @@ struct HomeView: View {
 
     // MARK: Banners
 
+    /// The delivery notification, as in the mock: what just landed, with Undo
+    /// and a way back to the app it went into. Same fresh window as the old
+    /// status-bar ending it replaces. Recovered rows never land here.
+    @ViewBuilder private var deliveryBanner: some View {
+        if controller.phase == .idle,
+           let record = state.history.records.first,
+           bannerDismissedID != record.id.uuidString,
+           ShellStatusBar.endingText(for: record, at: Date()) != nil {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(NothingColor.panel)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.ink))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(deliveryTitle(for: record))
+                        .font(NothingFont.ui(12.5, weight: .semibold))
+                        .foregroundStyle(NothingColor.ink)
+                    Text(deliveryBody(for: record))
+                        .font(NothingFont.ui(12))
+                        .foregroundStyle(NothingColor.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Button(String(localized: "Undo")) { undoDelivery(record) }
+                    .buttonStyle(FlatSmallButtonStyle())
+                if let app = record.appName, !app.isEmpty {
+                    Button(String(localized: "View in \(app)")) { viewDelivery(record) }
+                        .buttonStyle(.solid)
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.panelAlt))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.line, lineWidth: 1))
+        }
+    }
+
+    private func deliveryTitle(for record: DictationRecord) -> String {
+        ShellStatusBar.endingText(for: record, at: Date()) ?? String(localized: "Delivered")
+    }
+
+    private func deliveryBody(for record: DictationRecord) -> String {
+        if record.outcome?.contains("copied") == true {
+            return String(localized: "That app didn't accept a direct insert, so the text is on your clipboard instead. Nothing was lost.")
+        }
+        let words = record.finalText.split(whereSeparator: \.isWhitespace).count
+        var excerpt = String(record.finalText.prefix(110))
+        if record.finalText.count > 110, let cut = excerpt.lastIndex(of: " ") {
+            excerpt = String(excerpt[..<cut]) + "…"
+        }
+        return String(localized: "“\(excerpt)” · \(words) words · just now")
+    }
+
+    private func undoDelivery(_ record: DictationRecord) {
+        bannerDismissedID = record.id.uuidString
+        if record.outcome?.contains("copied") == true {
+            // Nothing was inserted: the clipboard is the delivery. Take it
+            // back only while it still holds our text.
+            if NSPasteboard.general.string(forType: .string) == record.finalText {
+                NSPasteboard.general.clearContents()
+            }
+        } else {
+            Task { _ = await state.controller.undoLastInsert() }
+        }
+    }
+
+    private func viewDelivery(_ record: DictationRecord) {
+        guard let name = record.appName, !name.isEmpty,
+              let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == name })
+        else { return }
+        app.activate()
+    }
+
     /// Crash recovery already restored the words at launch.
     /// This banner only says so. Dismiss hides it for this record.
     private func recoveredBanner(_ record: DictationRecord) -> some View {
         HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(NothingColor.panel)
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.ink))
             VStack(alignment: .leading, spacing: 3) {
                 Text(String(localized: "Recovered 1 dictation"))
                     .font(NothingFont.ui(12.5, weight: .semibold))

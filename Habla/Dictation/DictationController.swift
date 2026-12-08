@@ -2072,6 +2072,21 @@ final class DictationController {
         return true
     }
 
+    /// Undo what the last dictation put on screen: bring the target app back,
+    /// backspace the insert. True when something was removed. Same plumbing as
+    /// the voice "scratch that", driven here by the delivered banner's Undo.
+    func undoLastInsert() async -> Bool {
+        guard let last = lastInsert, !last.text.isEmpty, last.text.count <= 600,
+              Date().timeIntervalSince(last.date) < 300, AXIsProcessTrusted() else { return false }
+        if let pid = last.pid, let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated {
+            app.activate(options: [.activateIgnoringOtherApps])
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        TextInserter.deleteBackward(count: last.text.count)
+        lastInsert = nil
+        return true
+    }
+
     /// The redo shortcut: erase what the last dictation inserted, re-run it through its AI
     /// pipeline, and insert the fresh result in its place. One key, whole loop.
     func redoLastInsertion() {
