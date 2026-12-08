@@ -29,6 +29,7 @@ struct ShellStatusBar: View {
                 .foregroundStyle(NothingColor.soft)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(contextText)
             Spacer(minLength: 12)
             trailing
         }
@@ -54,7 +55,7 @@ struct ShellStatusBar: View {
             transportButton(String(localized: "Stop")) { controller.toggle() }
             transportButton(String(localized: "Cancel")) { controller.cancel() }
         } else if controller.isBusy {
-            DotWaveReadout(controller: controller, tint: NothingColor.soft)
+            DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
                 .frame(width: 150, height: 22)
         } else if let ending {
             HStack(spacing: 6) {
@@ -80,6 +81,7 @@ struct ShellStatusBar: View {
     }
 
     private var dotColor: Color {
+        if case .error = controller.phase { return .orange }
         if controller.isRecording && !controller.isPaused { return NothingColor.accent }
         if controller.isBusy || controller.isPaused { return NothingColor.soft }
         return NothingColor.ready
@@ -99,10 +101,16 @@ struct ShellStatusBar: View {
 
     private var contextText: String {
         if case .error(let message) = controller.phase { return message }
+        // At rest, name the active mode and the mic. Match the dictate strip.
+        // The controller detail can name a past session mode. Do not show it at rest.
+        let mode = String(localized: "\(controller.activeMode.name) mode")
+        if controller.phase == .idle {
+            if let mic = micName { return "\(mode) · \(mic)" }
+            return mode
+        }
+        // While work runs, the detail carries warnings. Show it.
         if let detail = controller.statusDetail { return detail }
         if controller.isPaused { return String(localized: "at \(Self.clock(controller.recordingElapsed))") }
-        let mode = String(localized: "\(controller.activeMode.name) mode")
-        if let mic = micName, controller.phase == .idle { return "\(mode) · \(mic)" }
         return mode
     }
 
@@ -115,7 +123,7 @@ struct ShellStatusBar: View {
     /// The fresh ending line. Read the newest record for seven seconds.
     private var ending: String? {
         guard controller.phase == .idle, let last = state.history.records.first,
-              Date().timeIntervalSince(last.date) < 7 else { return nil }
+              (0..<7).contains(Date().timeIntervalSince(last.date)) else { return nil }
         switch last.outcome {
         case "pasted":
             if let app = last.appName, !app.isEmpty { return String(localized: "Pasted into \(app)") }
@@ -180,7 +188,7 @@ struct DictateStrip: View {
                     .foregroundStyle(controller.isPaused ? NothingColor.soft : NothingColor.accentText)
             }
         } else if controller.isBusy {
-            DotWaveReadout(controller: controller, tint: NothingColor.soft)
+            DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
                 .frame(maxWidth: .infinity)
                 .frame(height: 26)
             Text("TRANSCRIBING")
@@ -200,14 +208,26 @@ struct DictateStrip: View {
 
 /// The live dot wave. Read the same level history as the recording panel.
 /// Draw five rows. Light rows out from the centre as the level rises.
+/// Set `animated` while work runs with no live mic: draw a slow grey wave.
 struct DotWaveReadout: View {
     var controller: DictationController
     var tint: Color
+    var animated = false
 
     var body: some View {
+        if animated {
+            TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { timeline in
+                canvas(at: timeline.date)
+            }
+        } else {
+            canvas(at: nil)
+        }
+    }
+
+    private func canvas(at date: Date?) -> some View {
         Canvas { context, size in
             let levels = controller.levelHistory
-            guard !levels.isEmpty, size.width > 12 else { return }
+            guard date != nil || !levels.isEmpty, size.width > 12 else { return }
             let dot: CGFloat = 3
             let gap: CGFloat = 3
             let step = dot + gap
@@ -217,9 +237,16 @@ struct DotWaveReadout: View {
             let totalHeight = CGFloat(rows) * dot + CGFloat(rows - 1) * gap
             let top = (size.height - totalHeight) / 2
             for column in 0..<columns {
-                // Sample the newest levels. Keep the newest at the right edge.
-                let index = levels.count - columns + column
-                let level = index >= 0 ? CGFloat(levels[index]) : 0
+                let level: CGFloat
+                if let date {
+                    // No live mic. Run a slow sine so the bar still reads as working.
+                    let t = date.timeIntervalSinceReferenceDate
+                    level = 0.35 + 0.3 * CGFloat(sin(t * 3 - Double(column) * 0.35))
+                } else {
+                    // Sample the newest levels. Keep the newest at the right edge.
+                    let index = levels.count - columns + column
+                    level = index >= 0 ? CGFloat(levels[index]) : 0
+                }
                 let lit = min(centre, Int((level * CGFloat(centre) * 1.6).rounded()))
                 for row in 0..<rows {
                     let distance = abs(row - centre)
