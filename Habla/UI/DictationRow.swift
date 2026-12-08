@@ -54,8 +54,12 @@ struct DictationRow: View {
             if record.id == state.history.records.first?.id { showDetails = true }
         }
         // The History page sets this from its own page-level hook (a lazy
-        // List row may not exist yet when the note fires).
+        // List row may not exist yet when the note fires, or may already
+        // have appeared - cover both orderings).
         .onAppear { if autoExpand { showDetails = true } }
+        .onChange(of: autoExpand) { _, expand in
+            if expand { showDetails = true }
+        }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.18), value: showDetails)
         .animation(.easeInOut(duration: 0.3), value: justUpdated)
