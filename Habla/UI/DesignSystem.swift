@@ -37,17 +37,11 @@ extension LinearGradient {
                                               startPoint: .leading, endPoint: .trailing)
 }
 
-/// The app window's frosted backdrop: the behind-window blur plus a whisper of darkening so
-/// content keeps contrast on bright wallpapers (the raw blur washed out on light desktops).
+/// The app window ground. Use one flat colour in each scheme.
+/// Set no blur here. The flat ground carries each later flat page.
 struct AppWindowBackground: View {
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        // Use a light material in light mode. The HUD material stays mid gray in light
-        // mode. Near-white glass cards on that ground read as highlighted items. Use only
-        // a small black shade at 0.10. The ground stays one soft step below the cards.
-        // Card edges still show the boundary. Dark mode keeps the HUD material and veil.
-        VisualEffectBackground(material: scheme == .light ? .windowBackground : .hudWindow)
-            .overlay(Color.black.opacity(scheme == .light ? 0.10 : 0.22))
+        NothingColor.ground
             .ignoresSafeArea()
     }
 }
