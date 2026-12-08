@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// Home: Dictate, Today tiles, Recent 8. Start, proof it works, reuse.
-/// The dictate card stays fixed under the status bar. Tiles and rows scroll.
+/// One scroll: banners, the dictate card, tiles, then rows.
 /// Settings cards that used to live here now live on their own pages.
 struct HomeView: View {
     @Environment(AppState.self) private var state
@@ -22,27 +22,21 @@ struct HomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 12) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
                 if needsSetup { setupCard }
                 if let recovered = recoveredRecord { recoveredBanner(recovered) }
                 if let suggestion = state.vocabulary.pendingSuggestion {
                     correctionSuggestion(suggestion)
                 }
                 dictateCard
+                todaySection
+                recentSection
             }
             .padding(.horizontal, 20)
             .padding(.top, 14)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    todaySection
-                    recentSection
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Home")
         .onAppear { state.permissions.refresh() }
@@ -188,7 +182,7 @@ struct HomeView: View {
                 Text(String(localized: "Today"))
                     .font(NothingFont.ui(13, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
-                Text(Date().formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)).uppercased())
+                Text(Self.todayLabel)
                     .font(NothingFont.mono(10)).tracking(1)
                     .foregroundStyle(NothingColor.faint)
                 Spacer()
@@ -250,6 +244,14 @@ struct HomeView: View {
         .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(value) \(unit ?? "")")
+    }
+
+    /// "TUE 7 DEC" in the mock. No commas, day before month.
+    private static var todayLabel: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE d MMM"
+        return f.string(from: Date()).uppercased()
     }
 
     private static func grouped(_ n: Int) -> String {
