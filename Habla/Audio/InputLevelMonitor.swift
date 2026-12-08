@@ -53,6 +53,8 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
     func restart() { stopEngine(); if wantsRunning { startEngine() } }
 
     private func startEngine() {
+        // Test hosts never open the microphone (see PermissionsManager.isRunningTests).
+        guard !PermissionsManager.isRunningTests else { return }
         guard !running else { return }
         // fresh: never trust a node that outlived a route change. The old engine is retired,
         // not released: a restart() comes from a device change, and releasing an engine while

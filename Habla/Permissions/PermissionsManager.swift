@@ -26,7 +26,7 @@ final class PermissionsManager {
     /// machine). Test launches must never surface TCC dialogs on the host:
     /// no permission request, no microphone prewarm. Tests that need audio
     /// use files or the fake mic feed (Debug), never the real device.
-    static var isRunningTests: Bool {
+    nonisolated static var isRunningTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 

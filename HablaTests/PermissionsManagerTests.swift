@@ -13,4 +13,21 @@ final class PermissionsManagerTests: XCTestCase {
         let granted = await pm.requestMicrophone()
         XCTAssertEqual(granted, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
     }
+
+    /// No audio hardware opens from a test host: the muffle chain never
+    /// engages or prewarms, and the settings meter never starts its tap.
+    /// Each of these paths can surface a TCC dialog on the dev machine.
+    func testAudioEntryPointsStayOffInTestHost() {
+        XCTAssertFalse(SystemMuffle.shared.engageIfNeeded())
+        SystemMuffle.shared.warmWanted = true
+        SystemMuffle.shared.prewarmIfNeeded()
+        XCTAssertFalse(SystemMuffle.shared.isEngaged)
+        SystemMuffle.shared.warmWanted = false
+
+        let monitor = InputLevelMonitor.shared
+        monitor.start()
+        XCTAssertEqual(monitor.level, 0)
+        XCTAssertNil(monitor.snrDB)
+        monitor.stop()
+    }
 }
