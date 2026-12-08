@@ -107,7 +107,7 @@ struct WelcomeView: View {
                     .id(step)
                     .padding(.horizontal, 44)
                     .padding(.top, 54)
-                    .padding(.bottom, 150)
+                    .padding(.bottom, 142)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -559,7 +559,7 @@ struct WelcomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 11)
     }
 
     // Final page: you're set, the one gesture to remember, and a clearly-labeled name prompt.
@@ -638,7 +638,7 @@ struct WelcomeView: View {
     /// Left-aligned step layout: STEP caption, serif title, soft subtitle, then content.
     private func stepScaffold<C: View>(step: Step, title: Text, subtitle: String,
                                        @ViewBuilder body: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             stepCaption(step)
             VStack(alignment: .leading, spacing: 10) {
                 title
@@ -649,7 +649,7 @@ struct WelcomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 620, alignment: .leading)
             }
-            body().padding(.top, 6)
+            body().padding(.top, 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -704,7 +704,7 @@ struct WelcomeView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(13)
         .flatCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title): \(granted ? String(localized: "Granted") : String(localized: "Not granted"))")
