@@ -57,7 +57,10 @@ struct DictationRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(NothingColor.line, lineWidth: 1))
             Text(String(localized: "\(words) words"))
             Text(ShellStatusBar.clock(record.durationSeconds))
-            if let app = record.appName, !app.isEmpty {
+            // Recovery records carry a sentence as their app name. Do not show it as a target.
+            if record.outcome == "recovered" {
+                Text(String(localized: "Recovered")).lineLimit(1)
+            } else if let app = record.appName, !app.isEmpty {
                 Text("→ \(app)").lineLimit(1)
             }
             Spacer(minLength: 8)
