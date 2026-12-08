@@ -23,17 +23,17 @@ struct AboutView: View {
             HStack(spacing: Space.m) {
                 Image(systemName: "sparkles").iconTint(Color.accentColor).frame(width: 22)
                 Text("View Changelog")
-                    .font(.callout)
+                    .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 Spacer(minLength: 0)
                 Text(Changelog.currentVersion)
-                    .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.tertiary)
+                    .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
         .popover(isPresented: $showChangelog, arrowEdge: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -95,19 +95,19 @@ struct AboutView: View {
 
     private var communityRow: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "person.2.fill").iconTint(.orange).frame(width: 22)
+            Image(systemName: "person.2.fill").foregroundStyle(NothingColor.soft).frame(width: 22)
             Text("To everyone who suggested features, tested rough builds, and told me exactly where it hurt: this app is shaped by you. Without this community, Habla wouldn't exist. Thank you.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     @State private var diagnosticsCopied = false
     private var diagnosticsRow: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "stethoscope").iconTint(Color.accentColor).frame(width: 22)
+            Image(systemName: "stethoscope").foregroundStyle(NothingColor.soft).frame(width: 22)
             Text("Something misbehaving? Copy a diagnostics report (Mac model, versions, model setup, latency stats - no transcript text) for a bug report.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.m)
@@ -116,10 +116,10 @@ struct AboutView: View {
                 diagnosticsCopied = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { diagnosticsCopied = false }
             }
-            .buttonStyle(.solidSecondary).controlSize(.small)
+            .buttonStyle(FlatSmallButtonStyle())
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     // MARK: Version helpers

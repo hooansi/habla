@@ -27,8 +27,8 @@ struct ModelsSettingsView: View {
         SettingsPage {
             // Why this page exists, in plain words.
             HStack(spacing: Space.m + 2) {
-                IconBadge(symbol: "cpu", tint: .accentColor, size: 34)
-                Text("AI Models").font(.title3.weight(.semibold))
+                IconBadge(symbol: "cpu", tint: NothingColor.soft, size: 34)
+                Text("AI Models").font(NothingFont.ui(18, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 Spacer(minLength: 0)
             }
             .padding(.bottom, 2)
@@ -46,7 +46,7 @@ struct ModelsSettingsView: View {
                 .padding(.leading, 24)
                 .padding(.top, 2)
 
-                Divider().padding(.vertical, 4)
+                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 4)
 
                 roleLabel(String(localized: "Cleanup model"), String(localized: "Turns those words into finished text"))
                 ForEach(state.models.languageModels.filter { state.models.downloads.isBundled($0) }) { modelRow($0) }
@@ -74,7 +74,7 @@ struct ModelsSettingsView: View {
                         } label: {
                             Image(systemName: "trash")
                         }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
                         .help("Remove this model and its file").accessibilityLabel("Remove this model and its file")
                     }
                 }
@@ -84,11 +84,11 @@ struct ModelsSettingsView: View {
                     } label: {
                         Label("Add Model\u{2026}", systemImage: "plus")
                     }
-                    .buttonStyle(.solidSecondary).controlSize(.small)
+                    .buttonStyle(FlatSmallButtonStyle())
                     Spacer()
                 }
                 if let message = addModelError {
-                    Caption(verbatim: message).foregroundStyle(.orange)
+                    Caption(verbatim: message).foregroundStyle(NothingColor.alert)
                 }
                 Caption("A model that isn't a supported architecture is automatically rejected.")
             }
@@ -96,14 +96,14 @@ struct ModelsSettingsView: View {
             CardSection("Storage") {
                 HStack(spacing: Space.m) {
                     Image(systemName: "internaldrive")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(NothingColor.soft)
                         .frame(width: 22, alignment: .center)
                     Text("Models are stored locally on your Mac.")
-                        .font(.caption)
+                        .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Space.m)
                     Button("Reveal in Finder") { state.models.downloads.revealInFinder() }
-                        .buttonStyle(.solidSecondary).controlSize(.small)
+                        .buttonStyle(FlatSmallButtonStyle())
                 }
             }
         }
@@ -117,7 +117,7 @@ struct ModelsSettingsView: View {
                 if state.models.isSelectable(model) { select(model) }
             } label: {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .foregroundStyle(selected ? NothingColor.ink : NothingColor.faint)
             }
             .buttonStyle(.plain)
             .disabled(!state.models.isSelectable(model))
@@ -126,7 +126,7 @@ struct ModelsSettingsView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(model.displayName).fontWeight(.medium)
+                    Text(model.displayName).font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
                     // The stars ARE the control: tapping them reveals this model's plain
                     // ratings, so the page isn't littered with pills by default.
                     Button {
@@ -139,25 +139,25 @@ struct ModelsSettingsView: View {
                     .help("Show how this model rates")
                     .accessibilityLabel("\(model.quality) out of 5. Show ratings.")
                 }
-                Text(model.summary).font(.caption).foregroundStyle(.secondary)
+                Text(model.summary).font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 if ratingsShown.contains(model.id) { ratingLine(model) }
                 HStack(spacing: 8) {
                     Text(verbatim: "\(model.provider), \(model.languages), \(model.sizeDescription)")
                 }
-                .font(.caption2).foregroundStyle(.tertiary)
+                .font(NothingFont.mono(10)).foregroundStyle(NothingColor.faint)
                 // Apple Intelligence is the one model whose availability is out of the
                 // app's hands, so its readiness rides on its own row instead of in a
                 // separate section about engines the user may never select.
                 if model.id == "apple-foundation" {
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(FoundationModelsTransformer.isAvailable ? Color.green : Color.secondary.opacity(0.6))
+                            .fill(FoundationModelsTransformer.isAvailable ? NothingColor.ready : NothingColor.faint)
                             .frame(width: 6, height: 6)
                         Text(FoundationModelsTransformer.statusDescription)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(NothingFont.ui(11)).foregroundStyle(NothingColor.soft)
                 }
             }
             Spacer()
@@ -171,34 +171,34 @@ struct ModelsSettingsView: View {
     /// to shout over the model names.
     private func ratingLine(_ model: ModelInfo) -> some View {
         func tint(_ r: ModelInfo.Rating) -> Color {
-            switch r { case .high: .green; case .balanced: .secondary; case .low: .orange }
+            switch r { case .high: NothingColor.ready; case .balanced: NothingColor.soft; case .low: NothingColor.alert }
         }
         return HStack(spacing: 6) {
             Text(model.accuracyRating.accuracyLabel)
                 .foregroundStyle(tint(model.accuracyRating).opacity(0.55))
-            Text(",").foregroundStyle(.quaternary)
+            Text(",").foregroundStyle(NothingColor.faint)
             Text(model.speedRating.speedLabel)
                 .foregroundStyle(tint(model.speedRating).opacity(0.55))
             if model.recommended {
-                Text(",").foregroundStyle(.quaternary)
-                Text("Recommended").foregroundStyle(Color.accentColor.opacity(0.6))
+                Text(",").foregroundStyle(NothingColor.faint)
+                Text("Recommended").foregroundStyle(NothingColor.ink)
             }
         }
-        .font(.caption2)
+        .font(NothingFont.mono(10))
         .padding(.top, 1)
     }
 
     @ViewBuilder
     private func stateControl(_ model: ModelInfo) -> some View {
         if model.isBuiltIn {
-            Text("Built-in").font(.caption).foregroundStyle(.secondary)
+            Text("Built-in").font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
         } else if state.models.downloads.isBundled(model) {
             Menu {
                 Button("Show in Finder") { revealModel(model) }
             } label: {
                 HStack(spacing: 4) {
-                    StatusPill(text: String(localized: "Included"), tint: .accentColor)
-                    Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(.secondary)
+                    StatusPill(text: String(localized: "Included"), tint: NothingColor.ink)
+                    Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(NothingColor.faint)
                 }
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -210,7 +210,7 @@ struct ModelsSettingsView: View {
                     Button("Remove download", role: .destructive) { state.models.downloads.delete(model) }
                 } label: {
                     HStack(spacing: 4) {
-                        StatusPill(text: String(localized: "Installed"), tint: .green)
+                        StatusPill(text: String(localized: "Installed"), tint: NothingColor.ready)
                         Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(.secondary)
                     }
                 }
@@ -219,12 +219,12 @@ struct ModelsSettingsView: View {
                 HStack(spacing: 6) {
                     ProgressView(value: progress).frame(width: 70)
                     Button { state.models.downloads.cancel(model) } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
                 }
             case .failed(let message):
                 VStack(alignment: .trailing, spacing: 2) {
-                    Button("Retry") { state.models.downloads.download(model) }.buttonStyle(.solidSecondary).controlSize(.small)
-                    Text(message).font(.caption2).foregroundStyle(.red).lineLimit(1)
+                    Button("Retry") { state.models.downloads.download(model) }.buttonStyle(FlatSmallButtonStyle())
+                    Text(message).font(NothingFont.mono(10)).foregroundStyle(NothingColor.alert).lineLimit(1)
                 }
             case .notInstalled:
                 // Icon only: the size already lives in the row's meta line on the left, so the
@@ -234,8 +234,7 @@ struct ModelsSettingsView: View {
                 } label: {
                     Image(systemName: "arrow.down.circle")
                 }
-                .buttonStyle(.solidSecondary)
-                .controlSize(.small)
+                .buttonStyle(FlatSmallButtonStyle())
                 .help("Download \(model.displayName) (\(model.sizeDescription))").accessibilityLabel("Download \(model.displayName) (\(model.sizeDescription))")
             }
         }
@@ -265,8 +264,8 @@ struct ModelsSettingsView: View {
     /// has never heard of Whisper still knows which row does what.
     private func roleLabel(_ title: String, _ subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.caption.weight(.semibold))
-            Text(subtitle).font(.caption2).foregroundStyle(.secondary)
+            Text(title).font(NothingFont.ui(12.5, weight: .semibold)).foregroundStyle(NothingColor.ink)
+            Text(subtitle).font(NothingFont.ui(11)).foregroundStyle(NothingColor.faint)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -276,7 +275,7 @@ struct ModelsSettingsView: View {
             ForEach(0..<5, id: \.self) { i in
                 Image(systemName: i < count ? "star.fill" : "star")
                     .font(.system(size: 7))
-                    .foregroundStyle(lit ? Color.accentColor : .secondary)
+                    .foregroundStyle(lit ? NothingColor.ink : NothingColor.faint)
             }
         }
         .contentShape(Rectangle())

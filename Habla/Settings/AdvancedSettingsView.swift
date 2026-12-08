@@ -56,7 +56,7 @@ struct AdvancedSettingsView: View {
                                     : "The dictated text stays on the clipboard so you can paste it again.")
                         }
                     } else {
-                        LinkCaption("Insert text automatically is off, so each dictation is copied to the clipboard. Turn it on from the [Dictation page](yap://dictation).")
+                        LinkCaption("Insert text automatically is off, so each dictation is copied to the clipboard. Turn it on in [General settings](yap://dictation).")
                     }
                     if settings.autoInsert {
                         appMethodOverrides
@@ -67,7 +67,7 @@ struct AdvancedSettingsView: View {
                 SubOptions {
                     Caption("So back-to-back dictations don't run together. History keeps the text without the extra space.")
                 }
-                LinkCaption("App-wide defaults; each mode can override the method and trimming in its Output section. Whether text inserts at all, and how it adapts to the text around the cursor, is on the [Dictation page](yap://dictation).")
+                LinkCaption("App-wide defaults; each mode can override the method and trimming in its Output section. Whether text inserts at all, and how it adapts to the text around the cursor, is in [General settings](yap://dictation).")
             }
 
             PerAppModesSection()
@@ -131,8 +131,8 @@ struct AdvancedSettingsView: View {
                            message: String(localized: "Everything you've configured: modes, dictionaries, commands, AI actions, and settings. History is never included."))
                     Spacer()
                     VStack(spacing: 6) {
-                        Button("Export Preset…") { PresetPorter.export() }.buttonStyle(.solidSecondary).controlSize(.small)
-                        Button("Import Preset…") { PresetPorter.importPreset() }.buttonStyle(.solidSecondary).controlSize(.small)
+                        Button("Export Preset…") { PresetPorter.export() }.buttonStyle(FlatSmallButtonStyle())
+                        Button("Import Preset…") { PresetPorter.importPreset() }.buttonStyle(FlatSmallButtonStyle())
                     }
                 }
             }
@@ -145,9 +145,9 @@ struct AdvancedSettingsView: View {
                                : String(localized: "Defaults restored. Undo brings back exactly what you had, until you quit."))
                     Spacer()
                     if settings.restoreUndo != nil {
-                        Button("Undo") { settings.undoRestore() }.buttonStyle(.solidSecondary).controlSize(.small)
+                        Button("Undo") { settings.undoRestore() }.buttonStyle(FlatSmallButtonStyle())
                     }
-                    Button("Restore Defaults\u{2026}") { confirmRestore = true }.buttonStyle(.solidSecondary).controlSize(.small)
+                    Button("Restore Defaults\u{2026}") { confirmRestore = true }.buttonStyle(FlatSmallButtonStyle())
                 }
             }
             .confirmationDialog("Restore all settings to their defaults?", isPresented: $confirmRestore, titleVisibility: .visible) {
@@ -162,7 +162,7 @@ struct AdvancedSettingsView: View {
                     TipRow(icon: "trash", title: String(localized: "Erase all data and start from scratch"),
                            message: String(localized: "Every setting, mode, dictionary, command, and AI action, plus your whole history and saved audio. The app relaunches at its welcome screen."))
                     Spacer()
-                    Button("Erase All Data\u{2026}") { confirmErase = true }.buttonStyle(.solidSecondary).controlSize(.small)
+                    Button("Erase All Data\u{2026}") { confirmErase = true }.buttonStyle(FlatSmallButtonStyle())
                 }
             }
             .confirmationDialog("Erase everything and start over?", isPresented: $confirmErase, titleVisibility: .visible) {
@@ -173,6 +173,7 @@ struct AdvancedSettingsView: View {
                 Text("This cannot be undone. Settings, modes, dictionaries, commands, AI actions, history, and saved audio are deleted, and the app relaunches at its welcome screen. Downloaded models are kept unless you choose to erase them too. Permissions granted in System Settings stay.")
             }
 
+            QuickEditSections()
         }
         .navigationTitle("Advanced")
     }
@@ -182,12 +183,12 @@ struct AdvancedSettingsView: View {
     private var appMethodOverrides: some View {
         @Bindable var settings = state.settings
         return VStack(alignment: .leading, spacing: 6) {
-            Text("Per-app method").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text("Per-app method").font(NothingFont.ui(12, weight: .semibold)).foregroundStyle(NothingColor.soft)
             Caption("Pin paste or type for apps that reject the default; the pin wins for that app.")
             ForEach(settings.appInsertionOverrides.keys.sorted(), id: \.self) { bundleID in
                 HStack(spacing: 8) {
                     AppIconView(bundleID: bundleID)
-                    Text(AppCatalog.name(for: bundleID)).lineLimit(1)
+                    Text(AppCatalog.name(for: bundleID)).font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).lineLimit(1)
                     Spacer()
                     Picker("", selection: Binding(
                         get: { settings.appInsertionOverrides[bundleID] ?? .paste },
@@ -199,7 +200,7 @@ struct AdvancedSettingsView: View {
                     .accessibilityLabel(String(localized: "Insertion method for \(AppCatalog.name(for: bundleID))"))
                     Button {
                         settings.appInsertionOverrides.removeValue(forKey: bundleID)
-                    } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                    } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Remove this override").accessibilityLabel("Remove this override")
                 }
             }
@@ -212,14 +213,14 @@ struct AdvancedSettingsView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
 
-            Divider().padding(.vertical, 4)
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 4)
 
-            Text("After a dictation lands").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text("After a dictation lands").font(NothingFont.ui(12, weight: .semibold)).foregroundStyle(NothingColor.soft)
             Caption("Press the app's send key as soon as your words are inserted, so a dictated message goes out on its own. Return in most chat and assistant apps, \u{2318}Return in a few.")
             ForEach(settings.appAfterInsert.keys.sorted(), id: \.self) { bundleID in
                 HStack(spacing: 8) {
                     AppIconView(bundleID: bundleID)
-                    Text(AppCatalog.name(for: bundleID)).lineLimit(1)
+                    Text(AppCatalog.name(for: bundleID)).font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).lineLimit(1)
                     Spacer()
                     Picker("", selection: Binding(
                         get: { settings.appAfterInsert[bundleID] ?? .none },
@@ -231,7 +232,7 @@ struct AdvancedSettingsView: View {
                     .accessibilityLabel(String(localized: "Key pressed after inserting into \(AppCatalog.name(for: bundleID))"))
                     Button {
                         settings.appAfterInsert.removeValue(forKey: bundleID)
-                    } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.secondary) }
+                    } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Stop pressing a key in this app").accessibilityLabel("Stop pressing a key in this app")
                 }
             }

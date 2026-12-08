@@ -1,19 +1,18 @@
 import SwiftUI
 
-/// The dedicated "Dictation" page: the general dictation controls in one place -
-/// trigger keys, cancel behavior, microphone conditioning, and how finished text is
-/// delivered. Deeper or rarely-touched options stay in Settings.
-struct DictationPage: View {
+/// The dictation controls, folded into Settings > General (Engine diff):
+/// trigger keys, cancel behavior, microphone conditioning, and how finished
+/// text is delivered. Deeper or rarely-touched options stay in Advanced.
+struct DictationSections: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
         @Bindable var settings = state.settings
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
+        VStack(alignment: .leading, spacing: Space.l) {
                 CardSection("Keys") {
                     AdaptiveRow {
                         HStack(spacing: 8) {
-                            Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                            Image(systemName: "mic.fill").font(.system(size: 11)).foregroundStyle(NothingColor.soft).frame(width: 16)
                             Text("Dictation key")
                             Picker("Dictation key", selection: $settings.rightCommandTrigger) {
                                 ForEach(ModifierTrigger.allCases) { Text($0.label).tag($0) }
@@ -117,7 +116,7 @@ struct DictationPage: View {
                                 }
                                 .onChange(of: settings.panelPosition) { forgetPanelDrag(settings) }
                                 Button("Show pop-up") { AppDelegate.shared?.previewRecordingPanel() }
-                                    .buttonStyle(.solidSecondary).controlSize(.small)
+                                    .buttonStyle(FlatSmallButtonStyle())
                             }
                             Toggle("Snap back to this position", isOn: $settings.panelSnapsBack)
                                 .toggleStyle(.switch).controlSize(.small)
@@ -126,21 +125,14 @@ struct DictationPage: View {
                                     : "The pop-up stays wherever you drag it, across dictations and launches.")
                             if !settings.panelSnapsBack, settings.panelDraggedX != nil {
                                 Button("Reset position") { forgetPanelDrag(settings) }
-                                    .buttonStyle(.solidSecondary).controlSize(.small)
+                                    .buttonStyle(FlatSmallButtonStyle())
                             }
                             Caption("The panel has pause, stop, and cancel buttons while you dictate.")
                         }
                     }
                 }
 
-                LinkCaption("Every remaining option - insertion method, input device, sounds, backup shortcuts - lives in [Settings](yap://settings).")
-                .padding(.horizontal, 4)
-            }
-            .padding(Space.l)
-            .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Dictation")
     }
 
     private func forgetPanelDrag(_ settings: AppSettings) {
@@ -165,9 +157,9 @@ struct SettingSlider: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(title)
+                Text(title).font(NothingFont.ui(13.5)).foregroundStyle(NothingColor.ink)
                 Spacer()
-                Text(display).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                Text(display).font(NothingFont.mono(11)).foregroundStyle(NothingColor.soft).monospacedDigit()
             }
             Slider(value: $value, in: range, step: step)
                 .accessibilityLabel(title)
@@ -177,7 +169,7 @@ struct SettingSlider: View {
 }
 
 
-/// Shown on the Dictation page when the measured microphone signal is meaningfully worse than
+/// Shown in the Microphone card when the measured microphone signal is meaningfully worse than
 /// this machine's own history. Silent when the input is healthy, which is almost always.
 struct InputHealthNotice: View {
     @State private var diagnosis: InputHealth.Diagnosis?
@@ -188,8 +180,8 @@ struct InputHealthNotice: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "waveform.badge.exclamationmark")
-                            .foregroundStyle(.orange)
-                        Text(d.headline).font(.callout.weight(.medium))
+                            .foregroundStyle(NothingColor.alert)
+                        Text(d.headline).font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Caption(verbatim: d.detail)
@@ -231,7 +223,7 @@ struct IntelligentInsertPerApp: View {
             ForEach(offRows) { row in
                 HStack(spacing: 8) {
                     AppIconView(bundleID: row.bundleID)
-                    Text(AppCatalog.name(for: row.bundleID)).font(.callout).lineLimit(1)
+                    Text(AppCatalog.name(for: row.bundleID)).font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).lineLimit(1)
                     Spacer(minLength: 8)
                     Button {
                         // Turning a built-in back on needs an explicit yes; a user's own entry
@@ -239,14 +231,14 @@ struct IntelligentInsertPerApp: View {
                         if row.isBuiltIn { settings.appAdaptOverrides[row.bundleID] = true }
                         else { settings.appAdaptOverrides.removeValue(forKey: row.bundleID) }
                     } label: {
-                        Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help("Turn Intelligent Insert back on in \(AppCatalog.name(for: row.bundleID))").accessibilityLabel("Turn Intelligent Insert back on in \(AppCatalog.name(for: row.bundleID))")
                 }
             }
             if offRows.isEmpty {
-                Caption("It is on everywhere.").foregroundStyle(.tertiary)
+                Caption("It is on everywhere.")
             }
             Menu {
                 ForEach(AppCatalog.runningApps().filter { candidate in !offRows.contains { $0.bundleID == candidate.bundleID } }, id: \.bundleID) { app in
