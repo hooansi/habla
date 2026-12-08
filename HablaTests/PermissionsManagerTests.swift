@@ -9,8 +9,8 @@ final class PermissionsManagerTests: XCTestCase {
     /// A real prompt would hang this await until a human clicks.
     func testRequestMicrophoneNeverPromptsInTestHost() async {
         XCTAssertTrue(PermissionsManager.isRunningTests)
-        let pm = PermissionsManager()
-        let granted = await pm.requestMicrophone()
+        let manager = PermissionsManager()
+        let granted = await manager.requestMicrophone()
         XCTAssertEqual(granted, AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
     }
 

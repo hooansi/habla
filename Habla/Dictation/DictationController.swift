@@ -1643,13 +1643,12 @@ final class DictationController {
     /// the live inputs. The recorded audio stays real. See FakeMicFeed.
     private(set) var fakeMic: FakeMicFeed?
 
-    func setFakeMic(active: Bool, energy: Double = 1) {
+    func setFakeMic(active: Bool) {
         if active {
             let feed = fakeMic ?? FakeMicFeed()
-            feed.energy = min(max(energy, 0.1), 1)
             fakeMic = feed
             feed.start()
-            yapdiag(String(format: "fakemic: on energy=%.2f", feed.energy))
+            yapdiag("fakemic: on")
         } else {
             fakeMic?.stop()
             fakeMic = nil

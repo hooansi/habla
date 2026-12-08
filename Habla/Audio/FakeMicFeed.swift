@@ -6,13 +6,12 @@ import Foundation
 /// `DictationController` publishes `spectrum` and `level` in place of the
 /// recorder values while the feed runs. The recorded audio stays real.
 /// For machines with no working microphone, such as the Tart VMs.
-/// Post the hook with object `on`, `on|0.5` (energy), or `off`.
+/// Post the hook with object `on` or `off`.
 /// Debug builds only. Release has no feed.
 @MainActor
 final class FakeMicFeed {
     private(set) var spectrum: SpectrumBands = .zero(26)
     private(set) var level: Float = 0
-    var energy: Double = 1   // 0.1 soft voice ... 1 full voice
 
     private let analyzer = SpectrumAnalyzer(bandCount: 26)
     private var task: Task<Void, Never>?
@@ -111,8 +110,7 @@ final class FakeMicFeed {
 
     private func beginSyllable() {
         let roll = rand(0, 1)
-        var peak = roll < 0.28 ? rand(0.18, 0.45) : roll < 0.8 ? rand(0.5, 0.85) : rand(0.85, 1.1)
-        peak *= 0.25 + 0.75 * min(max(energy, 0.1), 1)
+        let peak = roll < 0.28 ? rand(0.18, 0.45) : roll < 0.8 ? rand(0.5, 0.85) : rand(0.85, 1.1)
         mode = .syllable(start: clock, duration: rand(0.22, 0.42), peak: peak)
         fundamental = rand(95, 165)
         let vowels: [(Double, Double)] = [(730, 1090), (530, 1840), (270, 2290), (300, 870), (640, 1190), (440, 1800)]

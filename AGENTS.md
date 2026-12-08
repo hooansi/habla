@@ -73,7 +73,7 @@ Procedure:
    `deliverImmediately: true`. `notifyutil` does not reach it.
    Post `yap.debug.marketing on` first: it stops settings writes.
    For a dictation with live-looking audio, post `yap.debug.fakemic`
-   with object `on` (or `on|0.5` for energy), then `yap.debug.toggle`.
+   with object `on`, then `yap.debug.toggle`.
    The fake feed drives the spectrum and the level only. The recorded
    audio stays real. Post `yap.debug.fakemic` with object `off` at the
    end. Debug builds only. Never play speech aloud to feed a guest

@@ -42,15 +42,5 @@ final class FakeMicFeedTests: XCTestCase {
         XCTAssertTrue(feed.spectrum.raw.allSatisfy { $0 == 0 })
         XCTAssertFalse(feed.isRunning)
     }
-
-    /// Low energy speaks more softly than full energy on the same seed.
-    func testEnergyScalesLoudness() {
-        func peak(_ energy: Double) -> Float {
-            let feed = FakeMicFeed(seed: 5)
-            feed.energy = energy
-            return (0..<140).reduce(Float(0)) { best, _ in feed.nextChunk(); return max(best, feed.level) }
-        }
-        XCTAssertLessThan(peak(0.2), peak(1.0))
-    }
 }
 #endif

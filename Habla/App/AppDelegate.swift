@@ -508,18 +508,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.state.controller.toggle()
         }
         // Fake microphone: synthesized speech drives the spectrum and level
-        // while a real session runs. Object: "on", "on|0.5" (energy), "off".
-        // Use on machines with no working mic (the Tart VMs). See FakeMicFeed.
+        // while a real session runs. Object: "on" or "off". See FakeMicFeed.
         dnc.addObserver(forName: .init("yap.debug.fakemic"), object: nil, queue: .main) { [weak self] note in
-            guard let self else { return }
-            let raw = (note.object as? String) ?? "on"
-            if raw == "off" {
-                self.state.controller.setFakeMic(active: false)
-            } else {
-                let parts = raw.split(separator: "|")
-                let energy = parts.count > 1 ? (Double(parts[1]) ?? 1) : 1
-                self.state.controller.setFakeMic(active: true, energy: energy)
-            }
+            self?.state.controller.setFakeMic(active: (note.object as? String) != "off")
         }
         dnc.addObserver(forName: .init("yap.debug.pauseoff"), object: nil, queue: .main) { [weak self] _ in
             self?.state.settings.pauseMediaDuringDictation = false
