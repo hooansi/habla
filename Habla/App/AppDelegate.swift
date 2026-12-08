@@ -1940,7 +1940,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.settings.menuBarIconStyle == .waveform {
             let controller = state.controller
             let target = MenuBarIcon.dotWaveTargets(
-                spectrum: controller.visualData.rawSpectrum,
+                spectrum: controller.visualData.bands.raw,
                 level: controller.visualData.level,
                 recording: controller.isRecording && !controller.isPaused)
             if dotWaveAmps.count != target.count {

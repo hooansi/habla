@@ -21,7 +21,7 @@ enum PreviewSpeech {
             let ripple = 0.55 + 0.45 * sin(t * 7.0 + u * 11.0)
             bands[i] = Float(max(0.0, 0.12 * shape + burst * shape * ripple))
         }
-        data.spectrum = bands
+        data.bands.whitened = bands
     }
 }
 

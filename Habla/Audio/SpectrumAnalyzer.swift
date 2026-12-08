@@ -15,17 +15,9 @@ struct SpectrumBands {
 }
 
 final class AudioVisualData: @unchecked Sendable {
-    var spectrum: [Float]
-    var rawSpectrum: [Float]
+    var bands: SpectrumBands
     var level: Float = 0
-    init(bands: Int) {
-        spectrum = Array(repeating: 0, count: bands)
-        rawSpectrum = Array(repeating: 0, count: bands)
-    }
-    func publish(_ bands: SpectrumBands) {
-        spectrum = bands.whitened
-        rawSpectrum = bands.raw
-    }
+    init(bands: Int) { self.bands = .zero(bands) }
 }
 
 /// Turns a block of mono audio into a set of frequency-band magnitudes via an FFT, so the

@@ -822,7 +822,7 @@ private struct PipelineDemoView: View {
         for f in 0..<frames {
             guard !Task.isCancelled else { return }
             let t = Double(wordSeed) * 0.9 + Double(f) * 0.2
-            demoData.spectrum = (0..<26).map { b in
+            demoData.bands.whitened = (0..<26).map { b in
                 let u = Double(b) / 25.0
                 let hump1 = exp(-pow((u - (0.25 + 0.15 * sin(t))) * 4.5, 2))
                 let hump2 = 0.6 * exp(-pow((u - (0.65 + 0.12 * cos(t * 1.3))) * 5.0, 2))
@@ -838,11 +838,11 @@ private struct PipelineDemoView: View {
     private func settleWave(frames: Int) async {
         for _ in 0..<frames {
             guard !Task.isCancelled else { return }
-            demoData.spectrum = demoData.spectrum.map { $0 * 0.6 }
+            demoData.bands.whitened = demoData.bands.whitened.map { $0 * 0.6 }
             demoData.level *= 0.6
             try? await Task.sleep(nanoseconds: 60_000_000)
         }
-        demoData.spectrum = Array(repeating: 0, count: 26)
+        demoData.bands.whitened = Array(repeating: 0, count: 26)
         demoData.level = 0
     }
 }

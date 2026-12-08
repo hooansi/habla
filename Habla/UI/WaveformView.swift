@@ -433,7 +433,7 @@ struct WaveformView: View {
     }
 
     private func draw(_ context: GraphicsContext, _ size: CGSize, now: Double, suck: Double = 0, suckSpin: Double = 0) {
-        let count = data.spectrum.count
+        let count = data.bands.whitened.count
         guard count > 1 else { return }
         // A session just started: reset to the canonical pose so the wave always opens the
         // same way up (see WaveMotion.reset).
@@ -451,9 +451,9 @@ struct WaveformView: View {
             // While sucking, the un-swallowed material keeps DANCING (idle sway + the
             // env floor below) instead of freezing - the line is alive until consumed.
             if isActive {
-                motion.lastLiveSpectrum = data.spectrum
+                motion.lastLiveSpectrum = data.bands.whitened
                 motion.lastLiveLevel = Double(data.level)
-                motion.step(target: data.spectrum, level: Double(data.level), now: now)
+                motion.step(target: data.bands.whitened, level: Double(data.level), now: now)
             } else if sucking, motion.lastLiveSpectrum.count == count {
                 // Transition: ease the TARGET from the last live spectrum toward idle,
                 // instead of snapping it in one frame (that snap was the visible blip).

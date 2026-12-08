@@ -480,7 +480,7 @@ final class DictationController {
         // style keeps the analysis on even with the panel hidden.
         if scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle == .waveform {
             recorder.onSpectrum = { [weak self] bands in
-                self?.visualData.publish(bands)
+                self?.visualData.bands = bands
             }
         } else {
             recorder.onSpectrum = nil
