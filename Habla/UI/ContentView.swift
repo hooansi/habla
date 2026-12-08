@@ -167,7 +167,20 @@ struct ContentView: View {
             destination = .settings
         }
         .onReceive(publisher(.yapShowDestination)) { note in
-            if let raw = note.object as? String, let dest = AppDestination(rawValue: raw) { destination = dest }
+            if let raw = note.object as? String, let dest = AppDestination(rawValue: raw) {
+                // Folded pages (Engine diff) land on their Settings tab.
+                // Setting the tab here, not in a .task on the destination
+                // branch: SettingsView keeps its identity across those
+                // branches, so .task would not rerun.
+                switch dest {
+                case .dictation: settingsTab = .general
+                case .quickEdit: settingsTab = .advanced
+                case .models: settingsTab = .models
+                case .energy: settingsTab = .energy
+                default: break
+                }
+                destination = dest
+            }
         }
         .onReceive(publisher(.yapNewMode)) { _ in newMode() }
     }
@@ -311,18 +324,14 @@ struct ContentView: View {
             // Folded into Settings tabs (Engine diff): the old standalone
             // pages redirect to their tab so deep links keep working.
             SettingsView(tab: $settingsTab)
-                .task { settingsTab = .general }
         case .quickEdit:
             SettingsView(tab: $settingsTab)
-                .task { settingsTab = .advanced }
         case .utility:
             UtilityView()
         case .models:
             SettingsView(tab: $settingsTab)
-                .task { settingsTab = .models }
         case .energy:
             SettingsView(tab: $settingsTab)
-                .task { settingsTab = .energy }
         case .modes:
             ModesView(path: $modePath)
         case .actions:
