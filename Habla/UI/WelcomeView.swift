@@ -106,7 +106,7 @@ struct WelcomeView: View {
                     .transition(.opacity)
                     .id(step)
                     .padding(.horizontal, 44)
-                    .padding(.top, 54)
+                    .padding(.top, 46)
                     .padding(.bottom, 142)
             }
         }
@@ -310,7 +310,7 @@ struct WelcomeView: View {
                         }
                         .font(NothingFont.ui(13, weight: .medium))
                         .foregroundStyle(NothingColor.ink)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
                         .innerWell(radius: NothingRadius.button)
                         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                     }
@@ -638,7 +638,7 @@ struct WelcomeView: View {
     /// Left-aligned step layout: STEP caption, serif title, soft subtitle, then content.
     private func stepScaffold<C: View>(step: Step, title: Text, subtitle: String,
                                        @ViewBuilder body: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             stepCaption(step)
             VStack(alignment: .leading, spacing: 10) {
                 title
@@ -706,7 +706,7 @@ struct WelcomeView: View {
                 }
             }
         }
-        .padding(13)
+        .padding(11)
         .flatCardSurface()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title): \(granted ? String(localized: "Granted") : String(localized: "Not granted"))")
