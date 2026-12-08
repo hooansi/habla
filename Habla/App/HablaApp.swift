@@ -225,35 +225,63 @@ enum MenuBarIcon {
         amps.map { min(dotWaveMaxHalf, Int((($0.isFinite ? min(max($0, 0), 1) : 0) * Float(dotWaveMaxHalf)).rounded())) }
     }
 
-    /// Dot matrix from eased column amplitudes. One flat row unless
-    /// recording. A template image, so the dots take the menu bar label
-    /// color at full strength in every state: never red, never grey.
+    /// Eased amplitudes: exponential move to target over elapsed time.
+    /// Fast attack, slow release, step clamped to one frame; zero
+    /// targets snap once they render flat.
+    static func easedDotWaveLevels(current: [Float], target: [Float], elapsed: Double) -> [Float] {
+        func clamped(_ value: Float) -> Float { value.isFinite ? min(max(value, 0), 1) : 0 }
+        let step = elapsed.isFinite ? min(max(elapsed, 0), 1.0 / 30.0) : 0
+        return target.indices.map { index in
+            let goal = clamped(target[index])
+            let start = index < current.count ? clamped(current[index]) : 0
+            let next = start + (goal - start) * Float(1 - exp(-step / (goal > start ? 0.065 : 0.16)))
+            return goal == 0 && next < 0.5 / Float(dotWaveMaxHalf) ? 0 : clamped(next)
+        }
+    }
+
+    /// Dot matrix from eased amplitudes. The caller decays amplitudes
+    /// to zero after stop, so the wave settles over several frames.
+    /// Processing phases also trace the loading sine (three dots per
+    /// column, emerging as voice levels decay under it). Template
+    /// image: dots take the label color at full strength, never tinted.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
-        let processing = phase == .transcribing || phase == .transforming
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
             NSColor.labelColor.setFill()
-            // Gate on phase, not amplitudes: stale values must never freeze a shape.
-            let heights = dotHalfHeights(phase == .recording && !levels.isEmpty
-                                          ? levels : [Float](repeating: 0, count: dotWaveColumns))
+            let base = levels.isEmpty ? [Float](repeating: 0, count: dotWaveColumns) : levels
+            let heights = dotHalfHeights(base)
+            // Loading sine: fractional rows within one row of centre,
+            // 1.75 periods, fast phase travels right (spin is its clock).
+            let steps = 2 * Double.pi * 1.75 / Double(base.count)
+            let curve: [Double]? = switch phase {
+            case .transcribing, .transforming: (0..<base.count).map {
+                sin(Double($0) * steps - (spin.isFinite ? spin : 0) * 3.75)
+            }
+            default: nil
+            }
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
             let path = NSBezierPath()
+            func dot(centerX: CGFloat, row: Double) {
+                let centerY = rect.midY + pitch * CGFloat(row)
+                path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
+                                                        y: ((centerY - side / 2) * 2).rounded() / 2,
+                                                        width: side, height: side)))
+            }
             for (col, half) in heights.enumerated() {
                 let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
-                for row in -half...half {
-                    let centerY = rect.midY + pitch * CGFloat(row)
-                    path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
-                                                            y: ((centerY - side / 2) * 2).rounded() / 2,
-                                                            width: side, height: side)))
+                // Voice rows unless the column is flat under a curve: the
+                // curve replaces the centre dot and emerges as levels decay.
+                if half > 0 || curve == nil {
+                    for row in -half...half { dot(centerX: centerX, row: Double(row)) }
+                }
+                if let curve {
+                    for delta in [-1.0, 0.0, 1.0] { dot(centerX: centerX, row: curve[col] + delta) }
                 }
             }
             path.fill()
-            if processing {
-                drawSpinner(in: NSRect(x: rect.width - 13, y: rect.height - 13, width: 16, height: 16), spin: spin)
-            }
             return true
         }
-        image.isTemplate = !processing
+        image.isTemplate = true
         image.accessibilityDescription = "Habla"
         return image
     }

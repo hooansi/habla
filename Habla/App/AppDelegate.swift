@@ -1902,6 +1902,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refreshStatusIcon()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in self?.rescueHiddenStatusItemIfNeeded() }
         } else if let item = statusItem {
+            dotWaveSettleTask?.cancel()
+            dotWaveSettleTask = nil
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
         }
@@ -1935,28 +1937,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
     }
 
-    /// Eased dot waveform amplitudes. Each 30 fps refresh moves them toward
-    /// the live targets: fast attack, slow release.
+    /// Eased dot waveform state. A settle loop keeps refreshes coming
+    /// after stop until amplitudes reach flat.
     private var dotWaveAmps: [Float] = []
+    private var dotWaveLastRefresh = Date.distantPast
+    private var dotWaveSettleTask: Task<Void, Never>?
+    private var dotWaveSettled: Bool { dotWaveAmps.allSatisfy { $0 == 0 } }
 
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
         var levels: [Float] = []
         if state.settings.menuBarIconStyle == .waveform {
             let controller = state.controller
-            let target = MenuBarIcon.dotWaveTargets(
-                spectrum: controller.visualData.bands.raw,
-                level: controller.visualData.level,
-                recording: controller.isRecording && !controller.isPaused)
-            if dotWaveAmps.count != target.count {
-                dotWaveAmps = [Float](repeating: 0, count: target.count)
-            }
-            for index in target.indices {
-                let rate: Float = target[index] > dotWaveAmps[index] ? 0.55 : 0.18
-                dotWaveAmps[index] += (target[index] - dotWaveAmps[index]) * rate
-                if target[index] == 0, dotWaveAmps[index] < 0.004 { dotWaveAmps[index] = 0 }
-            }
+            let recording = controller.isRecording && !controller.isPaused
+            let target = MenuBarIcon.dotWaveTargets(spectrum: controller.visualData.bands.raw,
+                                                    level: controller.visualData.level, recording: recording)
+            let now = Date()
+            let elapsed = now.timeIntervalSince(dotWaveLastRefresh)
+            dotWaveLastRefresh = now
+            dotWaveAmps = MenuBarIcon.easedDotWaveLevels(current: dotWaveAmps, target: target, elapsed: elapsed)
             levels = dotWaveAmps
+            // Settle loop: refresh at 30 fps until flat. No loop while
+            // recording (the pulse loop drives refreshes).
+            if !recording, dotWaveSettleTask == nil, !dotWaveSettled {
+                dotWaveSettleTask = Task { @MainActor [weak self] in
+                    while let self, !Task.isCancelled, !self.dotWaveSettled,
+                          !(self.state.controller.isRecording && !self.state.controller.isPaused) {
+                        try? await Task.sleep(nanoseconds: 33_000_000)
+                        self.refreshStatusIcon()
+                    }
+                    self?.dotWaveSettleTask = nil
+                }
+            }
+        } else {
+            dotWaveAmps = []
+            dotWaveLastRefresh = .distantPast
+            dotWaveSettleTask?.cancel()
+            dotWaveSettleTask = nil
         }
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
