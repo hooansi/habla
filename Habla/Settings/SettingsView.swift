@@ -31,31 +31,36 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             // One link per hidden page. Remove this index in the Engine diff.
             if let onOpenPage {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("More pages")
                         .font(NothingFont.mono(10, weight: .medium))
+                        .textCase(.uppercase)
                         .tracking(1)
                         .foregroundStyle(NothingColor.faint)
                         .padding(.horizontal, 4)
-                        .padding(.bottom, 4)
-                    ForEach(ContentView.moreDestinations) { dest in
-                        Button { onOpenPage(dest) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: dest.icon).font(.system(size: 14)).frame(width: 18)
-                                Text(dest.label).font(NothingFont.ui(13.5, weight: .medium))
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(NothingColor.faint)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 2) {
+                        ForEach(ContentView.moreDestinations) { dest in
+                            Button { onOpenPage(dest) } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: dest.icon).font(.system(size: 14)).frame(width: 18)
+                                    Text(dest.label).font(NothingFont.ui(13.5, weight: .medium)).lineLimit(1)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(NothingColor.faint)
+                                }
+                                .foregroundStyle(NothingColor.ink)
+                                .padding(.horizontal, 10)
+                                .frame(height: 34)
+                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(NothingColor.ink)
-                            .padding(.horizontal, 10)
-                            .frame(height: 36)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(dest.label)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(dest.label)
                     }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.cardAlt))
+                    .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
                 }
                 .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)

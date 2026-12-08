@@ -73,10 +73,10 @@ enum AppDestination: String, Hashable, CaseIterable, Identifiable {
         case .home: return "house"
         case .dictation: return "mic"
         case .quickEdit: return "pencil.line"
-        case .utility: return "square.grid.2x2"
+        case .utility: return "wrench.and.screwdriver"
         case .models: return "cpu"
         case .energy: return "bolt.badge.clock"
-        case .modes: return "slider.horizontal.3"
+        case .modes: return "square.grid.2x2"
         case .actions: return "wand.and.rays"
         case .dictionaries: return "character.book.closed"
         case .commands: return "text.badge.plus"
@@ -96,14 +96,12 @@ struct ContentView: View {
     @State private var settingsTab: SettingsView.SettingsTab = .general
     // History search opens from the rail box. The full palette is a later diff.
     @State private var showWhatsNew = false
-    /// Bound so the split view offers its sidebar toggle and can hide the column
-    /// entirely in a narrow window instead of starving the detail pane.
-    @State private var sidebarVisibility: NavigationSplitViewVisibility = .doubleColumn
-
     var body: some View {
-        NavigationSplitView(columnVisibility: $sidebarVisibility) {
+        // One flush rail plus detail. Use no system split view.
+        // The system sidebar floats as an inset panel on this OS.
+        HStack(spacing: 0) {
             sidebar
-        } detail: {
+            detail
             detail
                 // Fade content out under the navigation title as it scrolls up, so a section
                 // name like "Commands" never collides with the page content. The fade must span
@@ -119,6 +117,7 @@ struct ContentView: View {
                     }
                     .ignoresSafeArea()
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // No focusEffectDisabled here: Full Keyboard Access users need the focus ring to
         // see where Tab has taken them.
@@ -220,8 +219,10 @@ struct ContentView: View {
                     Text("Search history").font(NothingFont.ui(12.5))
                     Spacer()
                     Text("⌘K")
-                        .font(NothingFont.mono(10))
+                        .font(NothingFont.mono(10, weight: .medium))
+                        .foregroundStyle(NothingColor.soft)
                         .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(NothingColor.card))
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(NothingColor.line, lineWidth: 1))
                 }
                 .foregroundStyle(NothingColor.faint)
@@ -234,8 +235,8 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Search history")
 
-            HStack(spacing: 8) {
-                Circle().fill(NothingColor.ink).frame(width: 7, height: 7)
+            HStack(alignment: .top, spacing: 8) {
+                Circle().fill(NothingColor.ink).frame(width: 7, height: 7).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("On-device").font(NothingFont.ui(11.5)).foregroundStyle(NothingColor.soft)
                     Text("Nothing leaves this Mac").font(NothingFont.ui(10.5)).foregroundStyle(NothingColor.faint)
@@ -243,17 +244,19 @@ struct ContentView: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.cardAlt))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
             .padding(.top, 10)
             .accessibilityElement(children: .combine)
         }
         .padding(.horizontal, 10)
-        .padding(.top, 14)
+        // Clear the traffic lights. The flush rail runs full height.
+        .padding(.top, 30)
         .padding(.bottom, 12)
+        .frame(width: 200)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(NothingColor.panelAlt)
         .navigationTitle("Habla")
-        .navigationSplitViewColumnWidth(min: 184, ideal: 200, max: 260)
         .overlay(alignment: .trailing) {
             Rectangle()
                 .fill(NothingColor.lineSoft)
