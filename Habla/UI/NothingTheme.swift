@@ -207,6 +207,6 @@ struct NothingSpecimenView: View {
         // Ground, not panel: the panel swatch must lift off the sheet.
         .background(NothingColor.ground)
         // Pin the sheet size. A bare ScrollView collapses in a plain window.
-        .frame(width: 720, height: 680)
+        .frame(width: 720, height: 720)
     }
 }
