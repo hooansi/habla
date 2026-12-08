@@ -478,9 +478,17 @@ final class DictationController {
         // purpose: the tap captures the callback by value, so a mid-session change couldn't take
         // effect anyway. The menu bar dot waveform reads the spectrum too, so the waveform icon
         // style keeps the analysis on even with the panel hidden.
-        if scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle == .waveform {
+        var wantSpectrum = scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle == .waveform
+        #if DEBUG
+        wantSpectrum = wantSpectrum || fakeMic != nil
+        #endif
+        if wantSpectrum {
             recorder.onSpectrum = { [weak self] bands in
-                self?.visualData.bands = bands
+                guard let self else { return }
+                #if DEBUG
+                if let fake = self.fakeMic { self.visualData.bands = fake.spectrum; return }
+                #endif
+                self.visualData.bands = bands
             }
         } else {
             recorder.onSpectrum = nil
@@ -570,7 +578,10 @@ final class DictationController {
                 guard let self, !self.isPaused else { return }   // ignore any late tap that lands after pause()
                 // Publish-time NaN/Inf guard: `level` is @Observable state read by several views;
                 // a non-finite value here becomes a bogus CGFloat in the view graph.
-                let level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
+                var level = rawLevel.isFinite ? min(max(rawLevel, 0), 1) : 0
+                #if DEBUG
+                if let fake = self.fakeMic { level = fake.level }
+                #endif
                 if level > self.sessionPeakLevel { self.sessionPeakLevel = level }
                 self.level = level
                 self.visualData.level = level
@@ -1626,6 +1637,24 @@ final class DictationController {
 
     #if DEBUG
     func debugSimulateStall() { recorder.debugSimulateStall() }
+
+    /// Fake microphone feed (debug hook `yap.debug.fakemic`). While a feed
+    /// exists, the recorder callbacks publish its bands and level instead of
+    /// the live inputs. The recorded audio stays real. See FakeMicFeed.
+    private(set) var fakeMic: FakeMicFeed?
+
+    func setFakeMic(active: Bool) {
+        if active {
+            let feed = fakeMic ?? FakeMicFeed()
+            fakeMic = feed
+            feed.start()
+            yapdiag("fakemic: on")
+        } else {
+            fakeMic?.stop()
+            fakeMic = nil
+            yapdiag("fakemic: off")
+        }
+    }
     #endif
 
     func togglePause() {
@@ -1843,6 +1872,8 @@ final class DictationController {
     }
 
     func prewarmAudioInput() {
+        // Test hosts never open the microphone (see PermissionsManager.isRunningTests).
+        guard !PermissionsManager.isRunningTests else { return }
         // The prewarm engine MUST match the session's voice-processing state: arm() toggling
         // it later on the running warm engine fails (-10849) and leaves the route dead - the
         // "app is deaf for 2 seconds after launch" bug (0 buffers for 1s, then a 1.6s fresh-

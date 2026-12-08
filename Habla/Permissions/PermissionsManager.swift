@@ -22,12 +22,22 @@ final class PermissionsManager {
 
     var allGranted: Bool { microphoneGranted && accessibilityGranted }
 
+    /// True while the app runs as an XCTest host (`xcodebuild test` on a dev
+    /// machine). Test launches must never surface TCC dialogs on the host:
+    /// no permission request, no microphone prewarm. Tests that need audio
+    /// use files or the fake mic feed (Debug), never the real device.
+    nonisolated static var isRunningTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
     @discardableResult
     func requestMicrophone() async -> Bool {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
             microphoneGranted = true
             return true
         }
+        // Never prompt from a test host: report the current (denied) state.
+        guard !Self.isRunningTests else { return false }
         let granted = await AVCaptureDevice.requestAccess(for: .audio)
         microphoneGranted = granted
         return granted
@@ -36,6 +46,7 @@ final class PermissionsManager {
     /// Shows the system Accessibility prompt (only if not already trusted) and opens the pane.
     /// The user must flip the switch themselves; it cannot be granted programmatically.
     func promptAccessibility() {
+        guard !Self.isRunningTests else { return }   // no TCC dialogs from a test host
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         let options = [key: true] as CFDictionary
         accessibilityGranted = AXIsProcessTrustedWithOptions(options)

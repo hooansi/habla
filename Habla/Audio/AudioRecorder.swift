@@ -625,6 +625,8 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     func prewarmRoute(withVoiceProcessing: Bool = false) {
+        // Test hosts never open the microphone (see PermissionsManager.isRunningTests).
+        guard !PermissionsManager.isRunningTests else { return }
         guard engineMayOpenInput else { yapdiag("recorder: prewarm skipped - chosen input is not the system default"); return }
         guard !isRunning, !prewarmActive else { return }
         idlePowerDown?.cancel()

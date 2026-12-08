@@ -98,6 +98,8 @@ final class SystemMuffle {
     /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
     /// so the caller can hold the microphone for the lead time before it opens.
     func engageIfNeeded() -> Bool {
+        // Test hosts never build audio taps: no TCC dialogs, no chain on the host.
+        guard !PermissionsManager.isRunningTests else { return false }
         switch phase {
         case .engaged:
             return true
@@ -144,6 +146,7 @@ final class SystemMuffle {
     }
 
     func prewarmIfNeeded() {
+        guard !PermissionsManager.isRunningTests else { return }
         guard warmWanted, phase == .off,
               let output = Self.defaultOutput(), output.isBluetooth,
               ensureChain(output: output) else { return }

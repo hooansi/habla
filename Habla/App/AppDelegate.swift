@@ -507,6 +507,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.toggle"), object: nil, queue: .main) { [weak self] _ in
             self?.state.controller.toggle()
         }
+        // Fake microphone: synthesized speech drives the spectrum and level
+        // while a real session runs. Object: "on" or "off". See FakeMicFeed.
+        dnc.addObserver(forName: .init("yap.debug.fakemic"), object: nil, queue: .main) { [weak self] note in
+            self?.state.controller.setFakeMic(active: (note.object as? String) != "off")
+        }
         dnc.addObserver(forName: .init("yap.debug.pauseoff"), object: nil, queue: .main) { [weak self] _ in
             self?.state.settings.pauseMediaDuringDictation = false
             muffleNote("debug hook: pause off for muffle test")

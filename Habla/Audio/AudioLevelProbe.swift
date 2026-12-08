@@ -33,6 +33,8 @@ final class AudioLevelProbe {
     private init() {}
 
     func start() {
+        // Test hosts never build audio taps (see PermissionsManager.isRunningTests).
+        guard !PermissionsManager.isRunningTests else { return }
         guard !running else { return }
         let ownProcess = SystemMuffle.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
         let exclude = ownProcess.map { [$0] } ?? []
