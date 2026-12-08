@@ -296,6 +296,7 @@ struct MenuBarView: View {
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
                     .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(stamp) · \(record.modeName) · \(words) words")
                     .font(NothingFont.mono(11))
