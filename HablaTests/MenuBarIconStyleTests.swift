@@ -159,8 +159,8 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 0)), Self.opaquePixels(frame(.recording, 0)))
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 1)))
         XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
-        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
-                             "processing must show the loading wave even at zero voice levels")
+        XCTAssertEqual(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
+                       "processing must show the S curve at zero voice levels (curve dots replace centre dots)")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }

@@ -297,10 +297,15 @@ enum MenuBarIcon {
             }
             for (col, half) in heights.enumerated() {
                 let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
-                for row in -half...half { dot(centerX: centerX, row: row) }
-                // The loading curve dot rides on the voice column. It
-                // emerges smoothly as the voice levels decay under it.
-                if col < offsets.count { dot(centerX: centerX, row: offsets[col]) }
+                let curveRow = col < offsets.count ? offsets[col] : nil
+                // At zero voice height the curve dot replaces the centre
+                // dot, so the S stands alone off the flat row. The curve
+                // dot emerges per column as voice levels decay under it.
+                let replacesCentre = half == 0 && curveRow != nil && curveRow != 0
+                if !replacesCentre {
+                    for row in -half...half { dot(centerX: centerX, row: row) }
+                }
+                if let curveRow { dot(centerX: centerX, row: curveRow) }
             }
             path.fill()
             return true
