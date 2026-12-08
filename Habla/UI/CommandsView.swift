@@ -35,6 +35,9 @@ struct CommandsView: View {
                 Spacer()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Any category change clears the search (chips, suggestion taps),
+            // so a query never hides the rows of the new category.
+            .onChange(of: category) { searchText = "" }
 
             SearchField(text: $searchText, prompt: String(localized: "Search \(category.label.lowercased()) commands"))
 

@@ -41,17 +41,16 @@ struct AppWindowBackground: View {
 }
 
 extension View {
-    /// THE colored-icon treatment. A tinted SF Symbol is NEVER a flat 100% solid block of color:
-    /// every colored icon carries a little transparency so it reads as a layered, glassy mark. This
-    /// is an app-wide rule; it pairs with
-    /// the global `.symbolRenderingMode(.hierarchical)`. Transparency only - never a gradient. Use
-    /// this in place of `.foregroundStyle(color)` on any colored icon.
+    /// The colored-icon treatment: a tint at reduced opacity, so icons sit
+    /// a step below solid text. Pairs with the global
+    /// `.symbolRenderingMode(.hierarchical)`. Use this in place of
+    /// `.foregroundStyle(color)` on any colored icon.
     func iconTint(_ color: Color, opacity: Double = 0.85) -> some View {
         foregroundStyle(color.opacity(opacity))
     }
 }
 
-/// A tinted SF Symbol on a glass squircle - translucent layered ink, never a solid block of color.
+/// A tinted SF Symbol on a flat inner well (see `innerWell`).
 struct IconBadge: View {
     let symbol: String
     var tint: Color = .accentColor
@@ -167,7 +166,9 @@ struct SettingsPage<Content: View>: View {
             if headerFade {
                 // Starts at the true window top (under the back button + title) and dissolves
                 // on a smooth ease-out - many stops, no visible band edge.
-                Rectangle().fill(NothingColor.panel)
+                // Ground, not panel: content dissolves into the window color,
+                // so no light-mode slab shows against the off-white ground.
+                Rectangle().fill(NothingColor.ground)
                     .mask(LinearGradient(stops: [.init(color: .black, location: 0),
                                                  .init(color: .black.opacity(0.98), location: 0.35),
                                                  .init(color: .black.opacity(0.85), location: 0.55),
@@ -256,7 +257,8 @@ struct Caption: View {
     /// A computed string is shown as it is.
     init<S: StringProtocol>(verbatim text: S) { self.text = Text(text) }
     var body: some View {
-        text.font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
+        // soft, not faint: captions are body text and must keep near-secondary contrast.
+        text.font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -272,7 +274,7 @@ struct LinkCaption: View {
     init(verbatim markdown: String) { self.markdown = markdown }
     var body: some View {
         Text(attributed)
-            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
+            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.openURL, OpenURLAction { url in
                 guard url.scheme == "yap", let page = url.host, !page.isEmpty else { return .systemAction }

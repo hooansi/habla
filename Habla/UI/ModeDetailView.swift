@@ -527,7 +527,7 @@ struct ModeDetailView: View {
     private var aiActionsSection: some View {
         CardSection("AI Actions", subtitle: "One-shot rewrites for text you select in any app.") {
             HStack {
-                Text("\(state.actions.actions.count) actions")
+                Text(state.actions.actions.count == 1 ? String(localized: "1 action") : "\(state.actions.actions.count) actions")
                     .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                 Spacer()
                 Button("Open AI Actions") { openDestination(.actions) }
@@ -539,7 +539,7 @@ struct ModeDetailView: View {
     private var voiceCommandsSection: some View {
         CardSection("Voice commands", subtitle: "Say a trigger phrase and Habla inserts your text, punctuation, or emoji.") {
             HStack {
-                Text("\(state.commands.commands.count) commands")
+                Text(state.commands.commands.count == 1 ? String(localized: "1 command") : "\(state.commands.commands.count) commands")
                     .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                 Spacer()
                 Button("Open Voice Commands") { openDestination(.commands) }
