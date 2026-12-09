@@ -200,12 +200,15 @@ struct ContentView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                AnimatedMark(size: 30, tint: NothingColor.ink)
-                    .frame(width: 30, height: 30)
+                StaticMark(size: 30, tint: NothingColor.ink)
                 Text("HABLA")
                     .font(NothingFont.dot(15))
                     .tracking(2)
                     .foregroundStyle(NothingColor.ink)
+                    .frame(height: 30)
+                    // The dot face sits high in its line box. Drop the
+                    // caps so their optical center meets the mark center.
+                    .offset(y: 2)
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 10)
