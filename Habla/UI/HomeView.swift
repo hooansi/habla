@@ -412,6 +412,16 @@ struct HomeView: View {
                     Button(String(localized: "View in \(app)")) { viewDelivery(record) }
                         .buttonStyle(.solid)
                 }
+                Button { bannerDismissedID = record.id.uuidString } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(NothingColor.soft)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(String(localized: "Dismiss"))
+                .accessibilityLabel(String(localized: "Dismiss notification"))
             }
         }
     }
