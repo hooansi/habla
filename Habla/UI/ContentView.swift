@@ -258,8 +258,9 @@ struct ContentView: View {
             .accessibilityElement(children: .combine)
         }
         .padding(.horizontal, 10)
-        // Clear the traffic lights. The flush rail runs full height.
-        .padding(.top, 30)
+        // The titlebar row above already reserves the traffic-light height.
+        // Keep only a small breathing gap so the wordmark sits near the top.
+        .padding(.top, 8)
         .padding(.bottom, 12)
         .frame(width: 200)
         .frame(maxHeight: .infinity, alignment: .top)
