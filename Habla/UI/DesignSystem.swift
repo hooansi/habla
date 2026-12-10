@@ -751,11 +751,23 @@ struct FlatChip: View {
     var action: (() -> Void)?
 
     var body: some View {
-        let content = HStack(spacing: 5) {
-            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
-            if let icon { Image(systemName: icon).font(.system(size: 11)) }
+        // The checkmark owns no space until selected: its width and the
+        // gap after it animate 0 -> 12 (+5), so the chip expands and the
+        // label glides instead of jumping, and unselected chips carry no
+        // empty notch where the check will sit.
+        let content = HStack(spacing: 0) {
+            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
+                .frame(width: selected ? 12 : 0)
+                .opacity(selected ? 1 : 0)
+                .clipped()
+                .padding(.trailing, selected ? 5 : 0)
+            if let icon {
+                Image(systemName: icon).font(.system(size: 11))
+                    .padding(.trailing, 5)
+            }
             Text(label)
         }
+        .animation(.easeOut(duration: 0.2), value: selected)
         .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
         .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
         .padding(.horizontal, 10)
