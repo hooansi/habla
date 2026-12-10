@@ -261,7 +261,8 @@ struct RecordingPanelView: View {
                          style: settings.waveStyle,
                          freeze: miniCondensed,
                          sucking: miniCondensed,
-                         birthAt: waveBirthAt)
+                         birthAt: waveBirthAt,
+                         dotsMaxHalf: 2)
                 .frame(maxWidth: .infinity)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
             stateRow
@@ -432,7 +433,8 @@ struct RecordingPanelView: View {
                      style: settings.waveStyle,
                      freeze: miniCondensed,
                      sucking: miniCondensed,
-                     birthAt: waveBirthAt)
+                     birthAt: waveBirthAt,
+                     dotsMaxHalf: 2)
             // Hover: the wave steps WAY back so the revealed buttons own the stage.
             // Processing: the wave SHRINKS toward the center as it fades, so the pill collapse
             // reads as one morph - the wave folds inward while the whirlwind spins up in its
@@ -617,7 +619,8 @@ struct RecordingPanelView: View {
                          style: settings.waveStyle,
                          freeze: miniCondensed,
                          sucking: miniCondensed,
-                         birthAt: waveBirthAt)
+                         birthAt: waveBirthAt,
+                         dotsMaxHalf: 1)
                 .frame(maxWidth: .infinity)
                 // The signature open: the lines fire outward from the center - the same
                 // shoot-out the mini has always had, now on every layout.

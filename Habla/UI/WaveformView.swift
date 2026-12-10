@@ -82,6 +82,14 @@ struct WaveformView: View {
     /// FLAT to the left and right first, and the wave blooms out of them - identical on
     /// a cold mic and a hot one. nil = no damping (steady state).
     var birthAt: Date? = nil
+    /// Dot-matrix rendering (the status-bar dot wave at panel scale): when set, the shared
+    /// envelope is drawn as columns of dots lit up to this many rows each way from the
+    /// centre row, instead of ribbons. nil (the default) keeps ribbons, so the welcome,
+    /// utility, and quick-edit waves are unchanged. The recording panel sets 2 for its
+    /// expanded and mini layouts and 1 for compact. While sucking, the dots spiral into
+    /// the centre vortex in place of the ribbon ring; while not recording, they draw
+    /// white, the processing state.
+    var dotsMaxHalf: Int? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var motion = WaveMotion()
 
@@ -228,7 +236,7 @@ struct WaveformView: View {
                 ctx.translateBy(x: bleedX, y: bleedY)
                 let inner = CGSize(width: size.width - 2 * bleedX,
                                    height: size.height - 2 * bleedY)
-                draw(ctx, inner,
+                draw(&ctx, inner,
                      now: Self.frameClock ?? ((live || sucking) ? timeline.date.timeIntervalSinceReferenceDate : 0),
                      suck: suckF, suckSpin: suckSpin)
             }
@@ -432,7 +440,79 @@ struct WaveformView: View {
         }
     }
 
-    private func draw(_ context: GraphicsContext, _ size: CGSize, now: Double, suck: Double = 0, suckSpin: Double = 0) {
+    /// Lit half-height for one dot column: the envelope value, shaped by the same
+    /// amplitude scale the ribbons use, quantized to whole rows. Zero lights only the
+    /// centre row. Non-finite input reads as silence, never as full height.
+    static func dotHalfHeight(env value: Double, ampScale: Double, maxHalf: Int) -> Int {
+        let envValue = value.isFinite ? max(0, value) : 0
+        let amp = ampScale.isFinite ? max(0, ampScale) : 0
+        let frac = pow(min(1, envValue * amp * 1.6), 0.72)
+        return min(maxHalf, Int((frac * Double(maxHalf)).rounded()))
+    }
+
+    /// The dot matrix: one column per pitch across the canvas, each column lit from the
+    /// centre row out to its envelope half-height (the status-bar readout's rule: centre
+    /// row always on, outer rows fade with distance). Live dots take the wave tint (the
+    /// accent yellow by default); not recording draws white, the processing state. While
+    /// sucking, every dot spirals toward the centre and keeps swirling there, so the
+    /// condense reads as dots pouring into a vortex instead of ribbons winding a ring.
+    private func drawDots(in context: inout GraphicsContext, env: [Double], steps: Int,
+                          size: CGSize, midY: Double, ampScale: Double, maxHalf: Int,
+                          suck: Double, suckSpin: Double, rgbPhase: Double) {
+        let pitch = 7.0 * Double(scale)
+        let dotSide = pitch * 0.45
+        let columns = max(4, Int(Double(size.width) / pitch))
+        let gridWidth = Double(columns) * pitch
+        let originX = (Double(size.width) - gridWidth) / 2
+        let centreX = Double(size.width) / 2
+        let maxRadius = max(1.0, hypot(centreX, Double(maxHalf) * pitch))
+        for column in 0..<columns {
+            let across = (Double(column) + 0.5) / Double(columns)
+            let sample = env[min(steps, Int(across * Double(steps)))]
+            let half = Self.dotHalfHeight(env: sample, ampScale: ampScale, maxHalf: maxHalf)
+            let baseX = originX + (Double(column) + 0.5) * pitch
+            let dotColor: Color
+            if !isActive {
+                dotColor = .white
+            } else if style.rainbow {
+                let hue = (rgbPhase + across * 0.25).truncatingRemainder(dividingBy: 1)
+                dotColor = Self.vivid(Color(hue: hue < 0 ? hue + 1 : hue, saturation: 0.85, brightness: 1),
+                                      style.strength)
+            } else if let tint = style.tint {
+                dotColor = style.strength >= 0.999 ? tint : Self.vivid(tint, style.strength)
+            } else {
+                dotColor = NothingColor.accent
+            }
+            for row in -maxHalf...maxHalf where abs(row) <= half {
+                let distance = abs(row)
+                let local = row == 0
+                    ? max(0.35, 1 - 0.3 * min(1, sample * ampScale))
+                    : 1 - Double(distance) * 0.22
+                let opacity = max(0, local * (suck > 0 ? 0.55 + 0.45 * suck : ((isActive || sucking) ? 1.0 : 0.55)))
+                var dotX = baseX
+                var dotY = midY + Double(row) * pitch
+                if suck > 0 {
+                    let dx = dotX - centreX
+                    let dy = dotY - midY
+                    let radius = hypot(dx, dy)
+                    let fall = radius / maxRadius
+                    let shrink = 1 - 0.88 * suck * (0.3 + 0.7 * fall)
+                    let angle = suck * 3.0 * (1.2 - fall) + max(0, suckSpin - 0.65) * 2.2 * (1.2 - fall)
+                    let cosA = cos(angle)
+                    let sinA = sin(angle)
+                    let rx = dx * shrink
+                    let ry = dy * shrink
+                    dotX = centreX + rx * cosA - ry * sinA
+                    dotY = midY + rx * sinA + ry * cosA
+                }
+                guard dotX.isFinite, dotY.isFinite, opacity > 0 else { continue }
+                let rect = CGRect(x: dotX - dotSide / 2, y: dotY - dotSide / 2, width: dotSide, height: dotSide)
+                context.fill(Path(ellipseIn: rect), with: .color(dotColor.opacity(opacity)))
+            }
+        }
+    }
+
+    private func draw(_ context: inout GraphicsContext, _ size: CGSize, now: Double, suck: Double = 0, suckSpin: Double = 0) {
         let count = data.bands.whitened.count
         guard count > 1 else { return }
         // A session just started: reset to the canonical pose so the wave always opens the
@@ -546,6 +626,14 @@ struct WaveformView: View {
         // per-view: a per-view phase restarted at red on every layout switch, and two waves
         // visible at once (panel + settings preview) drifted to different colors.
         let rgbPhase = now > 0 ? WaveRGBClock.advance(to: now, speed: style.rgbSpeed) : WaveRGBClock.phase
+
+        // Dot mode: the same envelope, drawn as a dot matrix instead of ribbons.
+        if let maxHalf = dotsMaxHalf {
+            drawDots(in: &context, env: env, steps: steps, size: size, midY: midY,
+                     ampScale: ampScale, maxHalf: maxHalf, suck: suck, suckSpin: suckSpin,
+                     rgbPhase: rgbPhase)
+            return
+        }
 
         // Stroke weight follows the same canonical rule as the geometry above: while the
         // wave winds into the ring it eases from this view's own scale to the mini's 1.0,
