@@ -88,6 +88,9 @@ struct ModesView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Breathing room under the last row; row insets alone left it
+            // flush with the window edge.
+            .contentMargins(.bottom, 24, for: .scrollContent)
             // Yellow accent: on-state switches read yellow, thumb right.
             .tint(NothingColor.accent)
             .navigationTitle("Modes")
