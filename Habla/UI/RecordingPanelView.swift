@@ -102,7 +102,7 @@ struct RecordingPanelView: View {
             }
         }
         .padding(settings.panelStyle == .expanded ? 11 * scale : settings.panelStyle == .mini ? 7 * scale : 10 * scale)
-        .frame(width: settings.panelStyle == .mini ? width * 0.42 : width)
+        .frame(width: settings.panelStyle == .mini && !miniProcessing ? width * 0.42 : width)
         // The CONTENT never narrows during the condense: the canvas is invisible, and
         // shrinking it raced the material (clipping wave tips early in the collapse and
         // the ring's halo at the end). Only the GLASS shrinks - it tracks the material's
@@ -187,18 +187,14 @@ struct RecordingPanelView: View {
                 pendingCardSize = nil
                 onCardSize?(CGSize(width: width * 0.42, height: 40))
             }
-            // COMPACT and EXPANDED both condense through the same display-link glass
-            // shrink the mini uses - the glass hugs the winding material down to the
-            // mini's own 44x40 ring pill. (The mini triggers this from its own layout.)
+            // COMPACT and EXPANDED both settle into the processing pill through the
+            // same display-link glass shrink the mini uses. (The mini triggers this
+            // from its own layout.)
             if condensed, settings.panelStyle == .compact {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 50_000_000)
                     guard miniCondensed, settings.panelStyle == .compact else { return }
-                    // The ring STAYS where the wave is; the pill's right side sweeps in
-                    // to meet it. The wave keeps its width (controls only fade), so the
-                    // ring's spot is left of the pill center by half the trailing block.
-                    let slide = CGSize(width: -(compactTrailingWidth + 8) / 2, height: 0)
-                    onCondenseShrink?(CGSize(width: 44, height: 40), 0.5, slide)
+                    onCondenseShrink?(processingPillSize, 0.5, .zero)
                 }
             }
             // EXPANDED: the whole card collapses UPWARD onto the ring as the wave winds
@@ -208,7 +204,7 @@ struct RecordingPanelView: View {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 50_000_000)
                     guard miniCondensed, settings.panelStyle == .expanded else { return }
-                    onCondenseShrink?(CGSize(width: 44, height: 40), 0.5, expandedRingSlide)
+                    onCondenseShrink?(processingPillSize, 0.5, expandedRingSlide)
                 }
             }
         }
@@ -246,6 +242,9 @@ struct RecordingPanelView: View {
     /// Dictation over, results pending: transcription/cleanup/insert in flight.
     private var isProcessing: Bool { controller.isBusy && !controller.isRecording }
 
+    /// Processing: the wide pill of travelling white dots - the compact row's size,
+    /// reached from every layout when recording stops.
+    private var processingPillSize: CGSize { CGSize(width: width, height: 54) }
 
     /// Big layout: the wave is the hero, full width at the top; live transcript beneath; ONE
     /// compact bottom bar with everything else (no separate header row = no wasted space).
@@ -262,7 +261,8 @@ struct RecordingPanelView: View {
                          freeze: miniCondensed,
                          sucking: miniCondensed,
                          birthAt: waveBirthAt,
-                         dotsMaxHalf: 2)
+                         dotsMaxHalf: 2,
+                         levels: controller.levelHistory)
                 .frame(maxWidth: .infinity)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
             stateRow
@@ -278,10 +278,9 @@ struct RecordingPanelView: View {
                 .opacity(controller.panelIsClosing || miniCondensed ? 0 : 1)
                 .animation(.easeOut(duration: 0.12), value: controller.panelIsClosing)
                 .animation(.easeOut(duration: 0.12), value: miniCondensed)
-            // One condensed bottom row: transport controls, the mode selectors (scrollable),
-            // then the panel options - no separate mode row.
-            HStack(spacing: 8 * scale) {
-                controls
+            // Mode chips wrap full-width above the transport row: controls left,
+            // panel options and jump-to-app right.
+            VStack(alignment: .leading, spacing: 6 * scale) {
                 // Modes do nothing while post-transcription analysis is off (everything is raw),
                 // so gray the chips out and make them inert - no misleading "pick a mode" here.
                 modeChips
@@ -289,8 +288,12 @@ struct RecordingPanelView: View {
                     .disabled(!controller.analysisEnabled)
                     .help(controller.analysisEnabled ? "Switch how your words get formatted"
                                                      : "Post-transcription analysis is off - modes won't run")
-                optionsMenu
-                jumpToAppButton
+                HStack(spacing: 8 * scale) {
+                    controls
+                    Spacer()
+                    optionsMenu
+                    jumpToAppButton
+                }
             }
             .opacity(controller.panelIsClosing || miniCondensed ? 0 : 1)
             // Invisible is not inert: for the whole 0.66s close these buttons still took
@@ -310,7 +313,7 @@ struct RecordingPanelView: View {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard miniCondensed, settings.panelStyle == .expanded else { return }
-                onCondenseShrink?(CGSize(width: 44, height: 40), 0.5, expandedRingSlide)
+                onCondenseShrink?(processingPillSize, 0.5, expandedRingSlide)
             }
         }
     }
@@ -321,18 +324,19 @@ struct RecordingPanelView: View {
     /// the ring used to land misaligned.
     private var expandedRingSlide: CGSize {
         let ringFromTop = 11 * scale + (44 * scale * 0.82) / 2
-        return CGSize(width: 0, height: ringFromTop - lastExpandedHeight / 2)
+        return CGSize(width: 0, height: ringFromTop - lastExpandedHeight / 2 - 10 * scale)
     }
 
     /// Post-processor picker: each engaged mode gets a number; press that digit while dictating
-    /// (or click) and the finished transcript is fed through that mode's AI prompt. Fills the space
-    /// between the transport controls and the panel options, scrolling horizontally, and glides to
-    /// the selected mode whenever it changes (e.g. pressing 6 for a chip that's off-screen).
+    /// (or click) and the finished transcript is fed through that mode's AI prompt. Chips wrap
+    /// four-to-a-row full width, so every mode stays visible; no scrolling.
     private var modeChips: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
+        let indexed = Array(controller.switchableModes.prefix(9).enumerated())
+        let rowStarts = Array(stride(from: 0, to: indexed.count, by: 4))
+        return VStack(alignment: .leading, spacing: 5 * scale) {
+            ForEach(rowStarts, id: \.self) { start in
                 HStack(spacing: 5 * scale) {
-                    ForEach(Array(controller.switchableModes.prefix(9).enumerated()), id: \.element.id) { index, mode in
+                    ForEach(indexed[start..<min(start + 4, indexed.count)], id: \.element.id) { index, mode in
                         let isCurrent = mode.id == controller.activeMode.id
                         HStack(spacing: 4 * scale) {
                             Text("\(index + 1)")
@@ -350,7 +354,6 @@ struct RecordingPanelView: View {
                                     in: Capsule())
                         .overlay(Capsule().stroke(isCurrent ? Color.clear : NothingColor.line, lineWidth: 1))
                         .contentShape(Capsule())
-                        .id(mode.id)   // scroll target
                         .onTapGesture { controller.switchMode(mode) }
                         .help("Press \(index + 1) while dictating")
                         .accessibilityElement(children: .combine)
@@ -358,15 +361,6 @@ struct RecordingPanelView: View {
                         .accessibilityAction { controller.switchMode(mode) }
                     }
                 }
-                .padding(.horizontal, 1)   // keep the current chip's stroke from clipping at the edge
-                .padding(.vertical, 2 * scale)   // capsules were getting their tops/bottoms shaved
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 26 * scale)
-            .onChange(of: controller.activeMode.id) { _, id in
-                // Elastic glide: a spring with a little overshoot so 5 -> 4 settles with a soft
-                // bounce instead of a flat ease.
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.6)) { proxy.scrollTo(id, anchor: .center) }
             }
         }
     }
@@ -434,7 +428,8 @@ struct RecordingPanelView: View {
                      freeze: miniCondensed,
                      sucking: miniCondensed,
                      birthAt: waveBirthAt,
-                     dotsMaxHalf: 2)
+                     dotsMaxHalf: 2,
+                     levels: controller.levelHistory)
             // Hover: the wave steps WAY back so the revealed buttons own the stage.
             // Processing: the wave SHRINKS toward the center as it fades, so the pill collapse
             // reads as one morph - the wave folds inward while the whirlwind spins up in its
@@ -475,7 +470,7 @@ struct RecordingPanelView: View {
                         try? await Task.sleep(nanoseconds: 50_000_000)
                         guard miniCondensed else { return }
                         wavePulledIn = true
-                        onCondenseShrink?(CGSize(width: 44, height: 40), 0.5, .zero)
+                        onCondenseShrink?(processingPillSize, 0.5, .zero)
                     }
                 } else {
                     // Reset for the next entrance AFTER the fade has finished - never on screen.
@@ -543,7 +538,7 @@ struct RecordingPanelView: View {
                     Task { @MainActor in
                         try? await Task.sleep(nanoseconds: 50_000_000)
                         guard miniCondensed, settings.panelStyle == .mini else { return }
-                        onCondenseShrink?(CGSize(width: 44, height: 40), 0.5, .zero)
+                        onCondenseShrink?(processingPillSize, 0.5, .zero)
                     }
                 }
             }
@@ -607,12 +602,10 @@ struct RecordingPanelView: View {
         AppDelegate.shared?.refreshPanelSize()
     }
 
-    /// Compact: a single row - waveform + transport, and NO transcript. The mini player is meant to
-    /// stay one clean line; the live text belongs to the expanded layout only.
+    /// Compact: a single row - dots, elapsed clock, stop - and NO transcript. The
+    /// pill stays wide and mostly empty; the live text belongs to the expanded layout.
     private var compactLayout: some View {
         HStack(spacing: 8) {
-            // The wave itself condenses into the spinning ring - the same gate
-            // choreography as the mini, here as the in-place loader.
             WaveformView(data: controller.visualData,
                          isActive: controller.isRecording && !controller.isPaused,
                          scale: scale,
@@ -620,22 +613,22 @@ struct RecordingPanelView: View {
                          freeze: miniCondensed,
                          sucking: miniCondensed,
                          birthAt: waveBirthAt,
-                         dotsMaxHalf: 1)
-                .frame(maxWidth: .infinity)
-                // The signature open: the lines fire outward from the center - the same
-                // shoot-out the mini has always had, now on every layout.
+                         dotsMaxHalf: 1,
+                         levels: controller.levelHistory)
+                .frame(width: 90 * scale)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
-            // On stop the right side FADES fast but KEEPS ITS SPACE: the wave must not
-            // re-center (the ring stays exactly where the wave was), and the glass then
-            // slides left over it - the right edge travels the long way in.
+            // Clock + stop pack left after the dots; fade out on stop (processing
+            // shows dots only) and on close, keeping their space while fading.
             HStack(spacing: 8) {
-                controls
-                optionsMenu
-                jumpToAppButton
+                if controller.isRecording || controller.isPaused {
+                    TimelineView(.periodic(from: .now, by: 0.25), content: { _ in
+                        Text(ShellStatusBar.clock(controller.recordingElapsed))
+                            .font(NothingFont.dot(15 * scale))
+                            .foregroundStyle(NothingColor.ink)
+                    })
+                }
+                controlButton("stop.fill", String(localized: "Stop and insert"), NothingColor.ink, ring: true) { controller.stop() }
             }
-            // Fade on the CLOSE too, not just the processing condense - on cancel these
-            // buttons (expand, open app) hung on screen after everything else had gone,
-            // caught only by the glass's late fade. Same 0.12s lead the expanded row uses.
             .opacity(controller.panelIsClosing || miniCondensed ? 0 : 1)
             .animation(.easeOut(duration: 0.12), value: controller.panelIsClosing)
             .animation(.easeOut(duration: 0.16), value: miniCondensed)
@@ -656,8 +649,7 @@ struct RecordingPanelView: View {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 50_000_000)
                 guard miniCondensed, settings.panelStyle == .compact else { return }
-                onCondenseShrink?(CGSize(width: 44, height: 40), 0.5,
-                                  CGSize(width: -(compactTrailingWidth + 8) / 2, height: 0))
+                onCondenseShrink?(processingPillSize, 0.5, .zero)
             }
         }
     }
