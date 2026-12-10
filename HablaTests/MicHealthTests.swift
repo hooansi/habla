@@ -11,13 +11,12 @@ final class MicHealthTests: XCTestCase {
 
     func testRunningWithoutSignalIsUnknown() {
         XCTAssertEqual(MicHealth.from(snrDB: nil, isRunning: true), .unknown)
-        XCTAssertEqual(MicHealth.from(snrDB: nil), .unknown)
     }
 
     func testRunningThresholdsUnchanged() {
-        XCTAssertEqual(MicHealth.from(snrDB: 30), .excellent)
-        XCTAssertEqual(MicHealth.from(snrDB: 20), .good)
-        XCTAssertEqual(MicHealth.from(snrDB: 15), .fair)
-        XCTAssertEqual(MicHealth.from(snrDB: 5), .poor)
+        XCTAssertEqual(MicHealth.from(snrDB: 30, isRunning: true), .excellent)
+        XCTAssertEqual(MicHealth.from(snrDB: 20, isRunning: true), .good)
+        XCTAssertEqual(MicHealth.from(snrDB: 15, isRunning: true), .fair)
+        XCTAssertEqual(MicHealth.from(snrDB: 5, isRunning: true), .poor)
     }
 }

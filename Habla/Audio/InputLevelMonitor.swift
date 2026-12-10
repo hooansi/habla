@@ -55,11 +55,9 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
     func resume() { if wantsRunning { startEngine() } }
     /// The Input source changed: rebuild on the new device if the meter is on screen.
     func restart() { stopEngine(); if wantsRunning { startEngine() } }
-    /// Dictation is about to own the microphone: stop the tap but stay wanted,
-    /// so the meter comes back on its own when dictation ends. (stop() would
-    /// unwant it for good: the Settings card never re-appears to re-want it.)
-    func suspendForDictation() { stopEngine() }
-    func resumeAfterDictation() { if wantsRunning { startEngine() } }
+    // Dictation suspends through suspend()/resume() too: the tap stops but
+    // the meter stays wanted, so it comes back at idle on its own. (stop()
+    // would unwant it for good: the Settings card never re-appears.)
 
     /// One delayed restart after a failed start: a busy HAL or a device still
     /// settling after a route change usually clears within a beat. Never
@@ -179,7 +177,7 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
 enum MicHealth {
     case unavailable, unknown, excellent, good, fair, poor
 
-    static func from(snrDB: Float?, isRunning: Bool = true) -> MicHealth {
+    static func from(snrDB: Float?, isRunning: Bool) -> MicHealth {
         // A meter that never started must not masquerade as a silent room:
         // "Listening…" while flat forever reads as broken either way.
         guard isRunning else { return .unavailable }
