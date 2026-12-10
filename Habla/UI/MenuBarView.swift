@@ -23,6 +23,8 @@ struct MenuBarView: View {
         .frame(width: 340)
         .focusEffectDisabled()   // nothing pre-selected when the popover opens
         .yapWindowBackground()
+        // Same theme accent as the main window: on switches read yellow.
+        .tint(NothingColor.accent)
     }
 
     // MARK: Header (glyph, state, context, elapsed)
