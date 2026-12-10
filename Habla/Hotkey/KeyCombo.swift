@@ -37,8 +37,18 @@ struct KeyCombo: Codable, Equatable, Hashable {
         return out
     }
 
+    /// Spread out for reading: each key stands alone, joined by a padded
+    /// plus (⌃ + ⌥ + Space). The compact glyph run (⌃⌥Space) was cramped.
     var displayString: String {
-        KeyCombo.modifierPrefix(modifiers) + KeyCombo.keyName(for: keyCode)
+        var parts: [String] = []
+        if modifiers & KeyCombo.fn      != 0 { parts.append("🌐") }
+        if modifiers & KeyCombo.control != 0 { parts.append("⌃") }
+        if modifiers & KeyCombo.option  != 0 { parts.append("⌥") }
+        if modifiers & KeyCombo.shift   != 0 { parts.append("⇧") }
+        if modifiers & KeyCombo.cmd     != 0 { parts.append("⌘") }
+        let name = KeyCombo.keyName(for: keyCode)
+        if !name.isEmpty { parts.append(name) }
+        return parts.joined(separator: " + ")
     }
 
     static func keyName(for code: UInt32) -> String {

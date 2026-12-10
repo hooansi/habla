@@ -60,7 +60,7 @@ final class TriggerRecordingEndToEndTests: XCTestCase {
         XCTAssertEqual(before, .rightOption)
         XCTAssertEqual(before.label, "Right \u{2325}")
         XCTAssertEqual(after, .chord(keyCode: 49, modifiers: KeyCombo.option))
-        XCTAssertEqual(after.label, "\u{2325}Space")
+        XCTAssertEqual(after.label, "\u{2325} + Space")
         XCTAssertNotEqual(before, after)
 
         let suite = "com.whoansi.habla.tests.chord.\(UUID().uuidString)"
@@ -72,7 +72,7 @@ final class TriggerRecordingEndToEndTests: XCTestCase {
         settings.primaryTriggerKey = after
         let reloaded = AppSettings(defaults: defaults)
         XCTAssertEqual(reloaded.primaryTriggerKey, after)
-        XCTAssertEqual(reloaded.primaryTriggerKey.label, "\u{2325}Space")
+        XCTAssertEqual(reloaded.primaryTriggerKey.label, "\u{2325} + Space")
         XCTAssertEqual(reloaded.primaryTriggerKey.hotkeyCombo,
                        KeyCombo(keyCode: 49, modifiers: KeyCombo.option))
     }
@@ -88,7 +88,7 @@ final class TriggerRecordingEndToEndTests: XCTestCase {
         XCTAssertEqual(before, .custom(0))
         XCTAssertEqual(before.label, "A")
         XCTAssertEqual(after, .chord(keyCode: 0, modifiers: all))
-        XCTAssertEqual(after.label, "\u{2303}\u{2325}\u{21E7}\u{2318}A")
+        XCTAssertEqual(after.label, "\u{2303} + \u{2325} + \u{21E7} + \u{2318} + A")
         XCTAssertNotEqual(before, after)
     }
 
