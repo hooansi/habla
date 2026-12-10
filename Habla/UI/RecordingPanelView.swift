@@ -324,7 +324,7 @@ struct RecordingPanelView: View {
     /// the ring used to land misaligned.
     private var expandedRingSlide: CGSize {
         let ringFromTop = 11 * scale + (44 * scale * 0.82) / 2
-        return CGSize(width: 0, height: ringFromTop - lastExpandedHeight / 2 - 10 * scale)
+        return CGSize(width: 0, height: ringFromTop - lastExpandedHeight / 2)
     }
 
     /// Post-processor picker: each engaged mode gets a number; press that digit while dictating
