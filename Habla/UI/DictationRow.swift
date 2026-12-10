@@ -327,6 +327,19 @@ struct DictationRow: View {
         }
     }
 
+    /// The stored identifier reads en_US (or longer). Show at most
+    /// language-region: en-US. Script and variant drop away.
+    private var languageText: String {
+        let locale = Locale(identifier: record.localeIdentifier)
+        guard let code = locale.language.languageCode?.identifier, code != "und" else {
+            return record.localeIdentifier
+        }
+        if let region = locale.region?.identifier {
+            return "\(code)-\(region)"
+        }
+        return code
+    }
+
     private var factLine: String {
         var parts = [record.date.formatted(.dateTime.month().day().hour().minute())]
         if let outcome = record.outcome {
@@ -335,7 +348,7 @@ struct DictationRow: View {
         if let secs = record.processSeconds {
             parts.append(String(localized: "Stop to text: \(String(format: "%.1fs", secs))"))
         }
-        parts.append(String(localized: "Language: \(record.localeIdentifier)"))
+        parts.append(String(localized: "Language: \(languageText)"))
         return parts.joined(separator: " · ")
     }
 
