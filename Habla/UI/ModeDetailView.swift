@@ -45,6 +45,9 @@ struct ModeDetailView: View {
             voiceCommandsSection
             footerActions
         }
+        // Yellow accent: a switch reads on by its yellow track, thumb right.
+        // The system accent could render near-black and hide the state.
+        .tint(NothingColor.accent)
         .navigationTitle(draft.name.isEmpty ? String(localized: "Mode") : draft.name)
         .onChange(of: draft) {
             state.modeStore.update(draft)
