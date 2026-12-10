@@ -175,7 +175,6 @@ struct AdvancedSettingsView: View {
 
             QuickEditSections()
         }
-        .navigationTitle("Advanced")
     }
 
     /// Per-app insertion pins: some apps mishandle simulated paste (or typing) - the user can

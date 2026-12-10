@@ -38,7 +38,6 @@ struct StatsView: View {
                maxWidth: standalone ? nil : 780,
                minHeight: standalone ? nil : 400, idealHeight: standalone ? nil : 640,
                maxHeight: standalone ? nil : 900)
-        .navigationTitle("Statistics")
     }
 
     // MARK: Header

@@ -66,7 +66,6 @@ struct UtilityView: View {
                 withAnimation(.easeInOut(duration: 0.45)) { proxy.scrollTo(target, anchor: .center) }
             }
         }
-        .navigationTitle("Utility")
         .onAppear {
             if transformModeID == nil { transformModeID = aiModes.first?.id }
             if fileModeID == nil { fileModeID = (aiModes.first ?? controller.switchableModes.first)?.id }

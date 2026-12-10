@@ -60,7 +60,6 @@ struct EnergySettingsView: View {
             .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Energy")
     }
 
     /// The machine's real specifications, laid out as label/value pairs.

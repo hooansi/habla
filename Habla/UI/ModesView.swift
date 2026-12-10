@@ -91,7 +91,6 @@ struct ModesView: View {
             // Breathing room under the last row; row insets alone left it
             // flush with the window edge.
             .contentMargins(.bottom, 24, for: .scrollContent)
-            .navigationTitle("Modes")
             .navigationDestination(for: UUID.self) { id in
                 if let mode = state.modeStore.mode(withID: id) {
                     ModeDetailView(mode: mode, onSelect: { path = [$0] })
