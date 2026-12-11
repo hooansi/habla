@@ -757,10 +757,12 @@ struct FlatChip: View {
 
     var body: some View {
         // The checkmark owns no space until selected: its slot width and
-        // the gap after it animate 0 -> 12 (+5) in the same transaction
-        // as the whole chip, so the chip width, label position, and check
-        // fade move together. The glyph hugs the slot's leading edge, so
-        // it fades in place instead of sliding as the slot widens.
+        // the gap after it animate 0 -> 12 (+5), so the chip width, label
+        // position, and check fade move together. The glyph hugs the
+        // slot's leading edge, so it fades in place instead of sliding as
+        // the slot widens. The label weight stays constant: a weight swap
+        // would jump the text width instantly, so the deselected chip
+        // would snap narrower instead of gliding with the selected one.
         let content = HStack(spacing: 0) {
             Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
                 .frame(width: selected ? 12 : 0, alignment: .leading)
@@ -773,7 +775,7 @@ struct FlatChip: View {
             }
             Text(label)
         }
-        .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
+        .font(NothingFont.ui(12.5, weight: .medium))
         .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
         .padding(.horizontal, 10)
         .frame(height: 28)
@@ -782,13 +784,20 @@ struct FlatChip: View {
         .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
                 .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
-        // One transaction at the chip root: slot width, label weight,
-        // background, and check fade all ride the same curve.
+        // The press runs in an explicit transaction, so the chip that
+        // gains selection and the chip that loses it animate their
+        // widths in the same motion and the whole row shuffles
+        // together. The implicit animation at the root covers changes
+        // that arrive without a press here (menu labels).
         Group {
             if let action {
-                Button(action: action) { content }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? [.isSelected] : [])
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) { action() }
+                } label: {
+                    content
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
             } else {
                 content
             }
