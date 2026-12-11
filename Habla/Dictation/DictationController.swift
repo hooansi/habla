@@ -274,6 +274,11 @@ final class DictationController {
     private func setPhase(_ new: Phase) {
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { phase = new }
+        // Dictation over (or never started): hand the mic tap back to a
+        // wanted Settings meter. Preview instances must not touch it.
+        if new == .idle, !isPreviewInstance {
+            InputLevelMonitor.shared.resumeAfterDictation()
+        }
         // Keep any loading/status detail during the finishing pipeline; clear it everywhere else.
         switch new {
         case .transcribing, .transforming: break
@@ -379,7 +384,9 @@ final class DictationController {
         yapdiag("start: phase=\(phase.userFacingLabel)")
         guard phase == .idle || isErrorPhase else { yapdiag("start: BAILED (phase not idle)"); return }
         // Release the Settings input meter's mic tap so our recorder owns the input alone.
-        InputLevelMonitor.shared.stop()
+        // Suspend, not stop: the meter stays wanted and resumes at idle, or a
+        // dictation would kill it for the rest of the Settings visit.
+        InputLevelMonitor.shared.suspendForDictation()
         lastError = nil
         errorResetTask?.cancel()
         sessionID += 1
