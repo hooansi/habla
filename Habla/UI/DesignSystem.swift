@@ -756,13 +756,14 @@ struct FlatChip: View {
     var action: (() -> Void)?
 
     var body: some View {
-        // The checkmark owns no space until selected: its width and the
-        // gap after it animate 0 -> 12 (+5), so the chip expands and the
-        // label glides instead of jumping, and unselected chips carry no
-        // empty notch where the check will sit.
+        // The checkmark owns no space until selected: its slot width and
+        // the gap after it animate 0 -> 12 (+5) in the same transaction
+        // as the whole chip, so the chip width, label position, and check
+        // fade move together. The glyph hugs the slot's leading edge, so
+        // it fades in place instead of sliding as the slot widens.
         let content = HStack(spacing: 0) {
             Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold))
-                .frame(width: selected ? 12 : 0)
+                .frame(width: selected ? 12 : 0, alignment: .leading)
                 .opacity(selected ? 1 : 0)
                 .clipped()
                 .padding(.trailing, selected ? 5 : 0)
@@ -772,7 +773,6 @@ struct FlatChip: View {
             }
             Text(label)
         }
-        .animation(.easeOut(duration: 0.2), value: selected)
         .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
         .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
         .padding(.horizontal, 10)
@@ -782,13 +782,18 @@ struct FlatChip: View {
         .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
                 .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
-        if let action {
-            Button(action: action) { content }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? [.isSelected] : [])
-        } else {
-            content
+        // One transaction at the chip root: slot width, label weight,
+        // background, and check fade all ride the same curve.
+        Group {
+            if let action {
+                Button(action: action) { content }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? [.isSelected] : [])
+            } else {
+                content
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: selected)
     }
 }
 
