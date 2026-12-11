@@ -2418,6 +2418,30 @@ final class DictationController {
         return out
     }
 
+    /// Total cleanup budget across every chunk. Legit single-chunk runs
+    /// finish in seconds (worst seen: ~14s cold); 30s only ever fires on a
+    /// hang or a dictation long enough to chunk for over half a minute.
+    static let cleanupBudgetSeconds: Double = 30
+
+    /// Race work against a deadline. First finisher wins; a timeout or a
+    /// throw returns nil and the work runs on detached, result dropped.
+    /// Structured cancellation cannot be used here: the llama path awaits a
+    /// detached decode that ignores cancellation, so abandoning the await
+    /// is the only way the deadline can actually fire.
+    nonisolated static func budgeted<T: Sendable>(seconds: Double,
+                                                  work: @escaping @Sendable () async throws -> T) async -> T? {
+        let gate = ResumeGate<T>()
+        return await withCheckedContinuation { continuation in
+            Task.detached {
+                gate.resume(continuation, with: try? await work())
+            }
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                gate.resume(continuation, with: nil)
+            }
+        }
+    }
+
     private func runCleanup(_ text: String, mode: Mode, context: TransformContext) async -> String {
         guard let transformer = cleanupTransformer(for: mode) else { return text }
         // THE choke point for the name: whatever context a caller built (the live-session one
@@ -2430,8 +2454,19 @@ final class DictationController {
             sessionCleanupSeconds = Date().timeIntervalSince(stageClock)
             yapdiag(String(format: "stage: cleanup %.2fs (\(sessionCleanupModel ?? "?"))", Date().timeIntervalSince(stageClock)))
         }
-        guard let modelOutput = try? await transformer.transform(text, mode: mode, context: context),
-              !modelOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
+        // Cleanup has a hard budget. A generation that hangs (or runs chunk
+        // after chunk on a long dictation) must never pin the phase at
+        // Cleaning while the words wait: past the budget the raw transcript
+        // is the delivery. The abandoned work keeps running detached and
+        // finishes on its own; its result is dropped.
+        let modelOutput = await Self.budgeted(seconds: Self.cleanupBudgetSeconds) {
+            try await transformer.transform(text, mode: mode, context: context)
+        }
+        guard let modelOutput else {
+            yapdiag("cleanup: exceeded \(Int(Self.cleanupBudgetSeconds))s budget, using raw transcript")
+            return text
+        }
+        guard !modelOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
         // CENSOR guard (every mode): a model that bleeps a word the speaker said ("f**ked")
         // gets the spoken word back. Only tokens with asterisks that the raw transcript does
         // not contain are touched, matched by first letter, length, and visible ending.
@@ -2796,5 +2831,20 @@ final class DictationController {
 
     private static func message(for error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+}
+
+/// Resumes a continuation exactly once: the first caller wins, later
+/// calls (the losing side of a deadline race) are dropped.
+private final class ResumeGate<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var resumed = false
+
+    func resume(_ continuation: CheckedContinuation<Value?, Never>, with value: Value?) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !resumed else { return }
+        resumed = true
+        continuation.resume(returning: value)
     }
 }
