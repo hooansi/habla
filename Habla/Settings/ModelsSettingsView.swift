@@ -46,7 +46,7 @@ struct ModelsSettingsView: View {
                 .padding(.leading, 24)
                 .padding(.top, 2)
 
-                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 4)
+                FlatHairline().padding(.vertical, 4)
 
                 roleLabel(String(localized: "Cleanup model"), String(localized: "Turns those words into finished text"))
                 ForEach(state.models.languageModels.filter { state.models.downloads.isBundled($0) }) { modelRow($0) }

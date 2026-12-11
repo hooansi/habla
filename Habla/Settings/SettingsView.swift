@@ -34,7 +34,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 ForEach(SettingsTab.allCases) { settingsTab in
-                    tabChip(settingsTab)
+                    FlatChip(label: settingsTab.label, selected: tab == settingsTab) { tab = settingsTab }
                 }
                 Spacer()
             }
@@ -60,26 +60,4 @@ struct SettingsView: View {
         .navigationTitle("Settings")
     }
 
-    /// One flat tab chip: selected one filled one step up with a checkmark.
-    private func tabChip(_ settingsTab: SettingsTab) -> some View {
-        let selected = tab == settingsTab
-        return Button { tab = settingsTab } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
-                Text(settingsTab.label)
-            }
-            .font(NothingFont.ui(12.5, weight: selected ? .semibold : .regular))
-            .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
-                .fill(selected ? NothingColor.cardHover : NothingColor.cardAlt))
-            .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
-                .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(settingsTab.label)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
 }

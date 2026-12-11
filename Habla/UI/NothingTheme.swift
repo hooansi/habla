@@ -109,24 +109,30 @@ enum NothingFont {
 // Open it with the yap.debug.theme hook. Check dark and light by eye.
 struct NothingSpecimenView: View {
     // Name, colour, dark hex, light hex. The hex text proves close values.
-    private let swatches: [(String, Color, String, String)] = [
-        ("ground", NothingColor.ground, "121212", "F4F4F2"),
-        ("panel", NothingColor.panel, "1C1C1C", "FFFFFF"),
-        ("panelAlt", NothingColor.panelAlt, "181818", "FBFBFA"),
-        ("card", NothingColor.card, "292929", "F2F2EF"),
-        ("cardAlt", NothingColor.cardAlt, "232323", "F6F6F3"),
-        ("cardHover", NothingColor.cardHover, "2E2E2E", "EAEAE6"),
-        ("ink", NothingColor.ink, "F2F2F2", "1C1C1C"),
-        ("soft", NothingColor.soft, "9B9B9B", "6B6B68"),
-        ("faint", NothingColor.faint, "6E6E6E", "8F8F8A"),
-        ("line", NothingColor.line, "3A3A3A", "D9D9D6"),
-        ("lineSoft", NothingColor.lineSoft, "2C2C2C", "E4E4E1"),
-        ("accent", NothingColor.accent, "FFC700", "E0A800"),
-        ("accentText", NothingColor.accentText, "FFC700", "8A6D00"),
-        ("accentSoft", NothingColor.accentSoft, "FFC700/7", "E0A800/10"),
-        ("ready", NothingColor.ready, "8AA88A", "7BA05B"),
-        ("alert", NothingColor.alert, "FF9F0A", "E67700"),
-        ("chrome", NothingColor.chrome, "1E1E1E", "ECECEA"),
+    private struct Swatch {
+        var name: String
+        var color: Color
+        var darkHex: String
+        var lightHex: String
+    }
+    private let swatches: [Swatch] = [
+        Swatch(name: "ground", color: NothingColor.ground, darkHex: "121212", lightHex: "F4F4F2"),
+        Swatch(name: "panel", color: NothingColor.panel, darkHex: "1C1C1C", lightHex: "FFFFFF"),
+        Swatch(name: "panelAlt", color: NothingColor.panelAlt, darkHex: "181818", lightHex: "FBFBFA"),
+        Swatch(name: "card", color: NothingColor.card, darkHex: "292929", lightHex: "F2F2EF"),
+        Swatch(name: "cardAlt", color: NothingColor.cardAlt, darkHex: "232323", lightHex: "F6F6F3"),
+        Swatch(name: "cardHover", color: NothingColor.cardHover, darkHex: "2E2E2E", lightHex: "EAEAE6"),
+        Swatch(name: "ink", color: NothingColor.ink, darkHex: "F2F2F2", lightHex: "1C1C1C"),
+        Swatch(name: "soft", color: NothingColor.soft, darkHex: "9B9B9B", lightHex: "6B6B68"),
+        Swatch(name: "faint", color: NothingColor.faint, darkHex: "6E6E6E", lightHex: "8F8F8A"),
+        Swatch(name: "line", color: NothingColor.line, darkHex: "3A3A3A", lightHex: "D9D9D6"),
+        Swatch(name: "lineSoft", color: NothingColor.lineSoft, darkHex: "2C2C2C", lightHex: "E4E4E1"),
+        Swatch(name: "accent", color: NothingColor.accent, darkHex: "FFC700", lightHex: "E0A800"),
+        Swatch(name: "accentText", color: NothingColor.accentText, darkHex: "FFC700", lightHex: "8A6D00"),
+        Swatch(name: "accentSoft", color: NothingColor.accentSoft, darkHex: "FFC700/7", lightHex: "E0A800/10"),
+        Swatch(name: "ready", color: NothingColor.ready, darkHex: "8AA88A", lightHex: "7BA05B"),
+        Swatch(name: "alert", color: NothingColor.alert, darkHex: "FF9F0A", lightHex: "E67700"),
+        Swatch(name: "chrome", color: NothingColor.chrome, darkHex: "1E1E1E", lightHex: "ECECEA")
     ]
     @Environment(\.colorScheme) private var scheme
 
@@ -141,17 +147,17 @@ struct NothingSpecimenView: View {
                     .foregroundStyle(NothingColor.soft)
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                    ForEach(swatches, id: \.0) { name, color, darkHex, lightHex in
+                    ForEach(swatches, id: \.name) { swatch in
                         VStack(alignment: .leading, spacing: 4) {
                             RoundedRectangle(cornerRadius: NothingRadius.button)
-                                .fill(color)
+                                .fill(swatch.color)
                                 .frame(height: 36)
                                 .overlay(RoundedRectangle(cornerRadius: NothingRadius.button)
                                     .strokeBorder(NothingColor.line, lineWidth: 1))
-                            Text(name)
+                            Text(swatch.name)
                                 .font(NothingFont.mono(11))
                                 .foregroundStyle(NothingColor.soft)
-                            Text(scheme == .dark ? darkHex : lightHex)
+                            Text(scheme == .dark ? swatch.darkHex : swatch.lightHex)
                                 .font(NothingFont.mono(10))
                                 .foregroundStyle(NothingColor.faint)
                         }

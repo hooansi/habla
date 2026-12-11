@@ -48,10 +48,10 @@ struct HistorySettingsView: View {
         let results = computeResults()
         return VStack(spacing: 0) {
             filterBar(results: results)
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             content(results: results)
             deleteBanner
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            FlatHairline()
             actionBar(results: results)
         }
         .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
@@ -70,38 +70,10 @@ struct HistorySettingsView: View {
 
     private func filterBar(results: [DictationRecord]) -> some View {
         VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(NothingColor.faint)
-                    TextField("Search text, mode, or app", text: $query)
-                        .textFieldStyle(.plain)
-                        .font(NothingFont.ui(13))
-                        .foregroundStyle(NothingColor.ink)
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark").foregroundStyle(NothingColor.faint)
-                                .font(.system(size: 10, weight: .semibold))
-                        }.accessibilityLabel("Clear search")
-                            .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: NothingRadius.button).fill(NothingColor.cardAlt))
-                .overlay(RoundedRectangle(cornerRadius: NothingRadius.button)
-                    .strokeBorder(NothingColor.line, lineWidth: 1))
-                Spacer()
-                Text("\(results.count) of \(state.history.records.count)")
-                    .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint).monospacedDigit()
-                Button { showStats = true } label: {
-                    Image(systemName: "chart.bar.xaxis").font(.system(size: 12))
-                }
-                .buttonStyle(FlatSmallButtonStyle())
-                .help("Statistics and insights").accessibilityLabel("Statistics and insights")
-            }
+            searchRow(resultCount: results.count)
             HStack(spacing: 8) {
                 ForEach(DateFilter.allCases) { filter in
-                    flatChip(filter.label, selected: dateFilter == filter) { dateFilter = filter }
+                    FlatChip(label: filter.label, selected: dateFilter == filter) { dateFilter = filter }
                 }
 
                 Menu {
@@ -113,14 +85,14 @@ struct HistorySettingsView: View {
                         }
                     }
                 } label: {
-                    chipLabel(modeFilter ?? String(localized: "All modes"),
-                              selected: modeFilter != nil)
+                    FlatChip(label: modeFilter ?? String(localized: "All modes"),
+                             selected: modeFilter != nil)
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .accessibilityLabel(String(localized: "Filter by mode"))
                 .accessibilityValue(modeFilter ?? String(localized: "All modes"))
 
-                flatChip(String(localized: "AI only"), selected: aiOnly) { aiOnly.toggle() }
+                FlatChip(label: String(localized: "AI only"), selected: aiOnly) { aiOnly.toggle() }
 
                 Spacer()
 
@@ -135,27 +107,36 @@ struct HistorySettingsView: View {
         .padding(.vertical, 10)
     }
 
-    private func chipLabel(_ label: String, selected: Bool, icon: String? = nil) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
-            Text(label)
-            if let icon { Image(systemName: icon).font(.system(size: 8, weight: .semibold)) }
+    private func searchRow(resultCount: Int) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(NothingColor.soft)
+                TextField("Search text, mode, or app", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(NothingFont.ui(13))
+                    .foregroundStyle(NothingColor.ink)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark").foregroundStyle(NothingColor.soft)
+                            .font(.system(size: 10, weight: .semibold))
+                    }.accessibilityLabel("Clear search")
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.button).fill(NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.button)
+                .strokeBorder(NothingColor.line, lineWidth: 1))
+            Spacer()
+            Text("\(resultCount) of \(state.history.records.count)")
+                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
+            Button { showStats = true } label: {
+                Image(systemName: "chart.bar.xaxis").font(.system(size: 12))
+            }
+            .buttonStyle(FlatSmallButtonStyle())
+            .help("Statistics and insights").accessibilityLabel("Statistics and insights")
         }
-        .font(NothingFont.ui(12, weight: selected ? .semibold : .regular))
-        .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
-        .padding(.horizontal, 10)
-        .frame(height: 26)
-        .background(RoundedRectangle(cornerRadius: NothingRadius.button)
-            .fill(selected ? NothingColor.cardHover : NothingColor.cardAlt))
-        .overlay(RoundedRectangle(cornerRadius: NothingRadius.button)
-            .strokeBorder(selected ? NothingColor.line : NothingColor.lineSoft, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
-    }
-
-    private func flatChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { chipLabel(label, selected: selected) }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     // MARK: Content
@@ -181,10 +162,8 @@ struct HistorySettingsView: View {
                 List {
                     ForEach(results) { record in
                         DictationRow(record: record,
-                                     onDelete: { delete(record) },
-                                     showsExport: true,
-                                     showsFullMeta: true,
-                                     autoExpand: record.id == expandTargetID)
+                                     context: .history(onDelete: { delete(record) },
+                                                       expanded: record.id == expandTargetID))
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
                             .listRowBackground(Color.clear)
@@ -299,11 +278,11 @@ struct HistorySettingsView: View {
     // MARK: Filtering
 
     private func computeResults() -> [DictationRecord] {
-        var r = state.history.search(query)
-        if let cutoff = dateFilter.cutoff { r = r.filter { $0.date >= cutoff } }
-        if let mode = modeFilter { r = r.filter { $0.modeName == mode } }
-        if aiOnly { r = r.filter { $0.usedAI } }
-        return r
+        var results = state.history.search(query)
+        if let cutoff = dateFilter.cutoff { results = results.filter { $0.date >= cutoff } }
+        if let mode = modeFilter { results = results.filter { $0.modeName == mode } }
+        if aiOnly { results = results.filter { $0.usedAI } }
+        return results
     }
 
     private var distinctModes: [String] {

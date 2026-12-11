@@ -44,7 +44,7 @@ struct EnergySettingsView: View {
                                       plugged: $settings.speechModelPluggedID,
                                       battery: $settings.speechModelBatteryID)
 
-                        Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 2)
+                        FlatHairline().padding(.vertical, 2)
 
                         adaptiveGroup(title: String(localized: "Cleanup model"),
                                       subtitle: String(localized: "Turns those words into finished text"),

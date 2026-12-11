@@ -213,7 +213,7 @@ struct AdvancedSettingsView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
 
-            Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 4)
+            FlatHairline().padding(.vertical, 4)
 
             Text("After a dictation lands").font(NothingFont.ui(12, weight: .semibold)).foregroundStyle(NothingColor.soft)
             Caption("Press the app's send key as soon as your words are inserted, so a dictated message goes out on its own. Return in most chat and assistant apps, \u{2318}Return in a few.")
