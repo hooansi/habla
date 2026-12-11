@@ -58,7 +58,8 @@ struct DictationRow: View {
         .background(RoundedRectangle(cornerRadius: NothingRadius.card)
             .fill(hovering || focused ? NothingColor.cardHover : NothingColor.card))
         .overlay(RoundedRectangle(cornerRadius: NothingRadius.card)
-            .strokeBorder(justUpdated ? NothingColor.ready : NothingColor.lineSoft, lineWidth: 1))
+            .strokeBorder(justUpdated ? NothingColor.ready
+                        : (hovering || focused ? NothingColor.line : NothingColor.lineSoft), lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
         .focusable()
         .focused($focused)
@@ -76,6 +77,7 @@ struct DictationRow: View {
             if expand { showDetails = true }
         }
         .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
         .animation(.easeOut(duration: 0.18), value: showDetails)
         .animation(.easeInOut(duration: 0.3), value: justUpdated)
         .accessibilityElement(children: .contain)
@@ -150,15 +152,26 @@ struct DictationRow: View {
                 }
                 .font(NothingFont.ui(11.5, weight: .medium))
                 .foregroundStyle(NothingColor.ready)
-            } else if hovering || focused || showsFullMeta {
-                Button(String(localized: "Copy")) { copy() }
-                    .buttonStyle(FlatSmallButtonStyle())
-                    .help(String(localized: "Copy to the clipboard"))
-                Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
-                    .buttonStyle(FlatSmallButtonStyle())
-                    .help(String(localized: "Insert into the previous app"))
+            } else {
+                // Always present (Home rows included) so hover never changes
+                // row height; visibility only fades them in place. History
+                // rows keep them shown (showsFullMeta).
+                let buttonsVisible = showsFullMeta || hovering || focused
+                HStack(spacing: 8) {
+                    Button(String(localized: "Copy")) { copy() }
+                        .buttonStyle(FlatSmallButtonStyle())
+                        .help(String(localized: "Copy to the clipboard"))
+                    Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
+                        .buttonStyle(FlatSmallButtonStyle())
+                        .help(String(localized: "Insert into the previous app"))
+                }
+                .opacity(buttonsVisible ? 1 : 0)
+                .disabled(!buttonsVisible)
+                .allowsHitTesting(buttonsVisible)
+                .accessibilityHidden(!buttonsVisible)
             }
         }
+        .frame(height: 26)
         .font(NothingFont.mono(10.5))
         .foregroundStyle(NothingColor.soft)
     }
