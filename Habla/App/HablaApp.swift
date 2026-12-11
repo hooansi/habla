@@ -28,7 +28,7 @@ struct HablaApp: App {
                 .frame(minWidth: 680, minHeight: 480)
         }
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1020, height: 720)
+        .defaultSize(width: 920, height: 640)
         .commands { AppCommands(state: appDelegate.state) }
 
         // Onboarding in its own window, sized for the flow instead of for the app behind it.

@@ -61,7 +61,7 @@ enum AppDestination: String, Hashable, CaseIterable, Identifiable {
         case .energy: return String(localized: "Energy")
         case .modes: return String(localized: "Modes")
         case .actions: return String(localized: "AI Actions")
-        case .dictionaries: return String(localized: "Dictionaries")
+        case .dictionaries: return String(localized: "Words")
         case .commands: return String(localized: "Commands")
         case .history: return String(localized: "History")
         case .stats: return String(localized: "Statistics")
@@ -73,10 +73,10 @@ enum AppDestination: String, Hashable, CaseIterable, Identifiable {
         case .home: return "house"
         case .dictation: return "mic"
         case .quickEdit: return "pencil.line"
-        case .utility: return "square.grid.2x2"
+        case .utility: return "wrench.and.screwdriver"
         case .models: return "cpu"
         case .energy: return "bolt.badge.clock"
-        case .modes: return "slider.horizontal.3"
+        case .modes: return "square.grid.2x2"
         case .actions: return "wand.and.rays"
         case .dictionaries: return "character.book.closed"
         case .commands: return "text.badge.plus"
@@ -94,16 +94,14 @@ struct ContentView: View {
     @State private var destination: AppDestination = .home
     @State private var modePath: [UUID] = []
     @State private var settingsTab: SettingsView.SettingsTab = .general
-    @State private var sidebarQuery = ""
+    // History search opens from the rail box. The full palette is a later diff.
     @State private var showWhatsNew = false
-    /// Bound so the split view offers its sidebar toggle and can hide the column
-    /// entirely in a narrow window instead of starving the detail pane.
-    @State private var sidebarVisibility: NavigationSplitViewVisibility = .doubleColumn
-
+    @State private var hoveredRail: AppDestination?
     var body: some View {
-        NavigationSplitView(columnVisibility: $sidebarVisibility) {
+        // One flush rail plus detail. Use no system split view.
+        // The system sidebar floats as an inset panel on this OS.
+        HStack(spacing: 0) {
             sidebar
-        } detail: {
             detail
                 // Fade content out under the navigation title as it scrolls up, so a section
                 // name like "Commands" never collides with the page content. The fade must span
@@ -119,6 +117,7 @@ struct ContentView: View {
                     }
                     .ignoresSafeArea()
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         // No focusEffectDisabled here: Full Keyboard Access users need the focus ring to
         // see where Tab has taken them.
@@ -182,210 +181,167 @@ struct ContentView: View {
         NotificationCenter.default.publisher(for: name)
     }
 
-    // MARK: Sidebar (pathways)
+    // MARK: Rail (five places)
+
+    /// The five rail places, in mock order. Show one job per place.
+    private static let railDestinations: [AppDestination] = [.home, .history, .modes, .dictionaries, .settings]
+    /// Pages with no rail item. Keep each one link in Settings.
+    static let moreDestinations: [AppDestination] = [.dictation, .quickEdit, .actions, .commands, .models, .energy, .utility, .stats]
 
     private var sidebar: some View {
-        VStack(spacing: 0) {
-            StatusStrip(controller: state.controller)
-            sidebarSearchField
-            List(selection: sidebarSelection) {
-                if sidebarQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                    Section {
-                        ForEach(AppDestination.allCases) { dest in
-                            Label(dest.label, systemImage: dest.icon)
-                                .padding(.vertical, 4)
-                                .tag(dest)
-                        }
-                    } header: {
-                        Color.clear.frame(height: 4)   // breathing room so Home isn't jammed at the top
-                    }
-                } else {
-                    Section("Results") {
-                        let hits = searchResults
-                        if hits.isEmpty {
-                            Text("No matches.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(hits) { hit in
-                                Button { open(hit) } label: {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Label(hit.title, systemImage: hit.icon)
-                                        Text(hit.subtitle).font(.caption2).foregroundStyle(.secondary)
-                                            .padding(.leading, 25)
-                                    }
-                                    .padding(.vertical, 3)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                AnimatedMark(size: 30, tint: NothingColor.ink)
+                    .frame(width: 30, height: 30)
+                Text("HABLA")
+                    .font(NothingFont.dot(15))
+                    .tracking(2)
+                    .foregroundStyle(NothingColor.ink)
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 10)
+            .accessibilityHidden(true)
+
+            railStatus
+                .padding(.horizontal, 8)
+                .padding(.bottom, 10)
+
+            ForEach(Self.railDestinations) { dest in
+                railItem(dest)
+            }
+
+            Spacer(minLength: 12)
+
+            // Open History search. Build the full palette in a later diff.
+            Button { destination = .history } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12))
+                    Text("Search history").font(NothingFont.ui(12.5))
+                    Spacer()
+                    Text("⌘K")
+                        .font(NothingFont.mono(10, weight: .medium))
+                        .foregroundStyle(NothingColor.soft)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(NothingColor.card))
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(NothingColor.line, lineWidth: 1))
+                }
+                .foregroundStyle(NothingColor.faint)
+                .padding(.horizontal, 10)
+                .frame(height: 38)
+                .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.cardAlt))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Search history")
+
+            HStack(alignment: .top, spacing: 8) {
+                Circle().fill(NothingColor.ink).frame(width: 7, height: 7).padding(.top, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("On-device").font(NothingFont.ui(11.5)).foregroundStyle(NothingColor.soft)
+                    Text("Nothing leaves this Mac").font(NothingFont.ui(10.5)).foregroundStyle(NothingColor.faint)
                 }
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 36)
-            sidebarFooter
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
+            .padding(.top, 10)
+            .accessibilityElement(children: .combine)
         }
+        .padding(.horizontal, 10)
+        // Clear the traffic lights. The flush rail runs full height.
+        .padding(.top, 30)
+        .padding(.bottom, 12)
+        .frame(width: 200)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(NothingColor.panelAlt)
         .navigationTitle("Habla")
-        // A width range the user can drag, not a fixed 248 pt claim: at the window
-        // minimum the sidebar gives back almost 60 pt to the detail pane.
-        .navigationSplitViewColumnWidth(min: 190, ideal: 232, max: 300)
-        // A crisp hairline down the sidebar's trailing edge, so the vertical menu reads as its own
-        // defined panel.
         .overlay(alignment: .trailing) {
             Rectangle()
-                .fill(Color.primary.opacity(0.08))
+                .fill(NothingColor.lineSoft)
                 .frame(width: 1)
                 .ignoresSafeArea()
         }
     }
 
-    private var sidebarSelection: Binding<AppDestination?> {
-        Binding(get: { destination }, set: { if let d = $0 { destination = d } })
-    }
-
-    // MARK: Sidebar search (find any page or setting by name)
-
-    /// One place a setting or page can be found from. `tab` routes inside Settings.
-    private struct SearchHit: Identifiable {
-        let id = UUID()
-        let title: String
-        let subtitle: String
-        let icon: String
-        let keywords: String
-        var destination: AppDestination?
-        var tab: SettingsView.SettingsTab?
-    }
-
-    private var sidebarSearchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.caption)
-            TextField("Search settings & pages", text: $sidebarQuery)
-                .textFieldStyle(.plain).font(.callout)
-            if !sidebarQuery.isEmpty {
-                Button { sidebarQuery = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+    /// One status line in the rail. Keep transport while recording.
+    /// Replace this row with the main-pane strip in the next diff.
+    private var railStatus: some View {
+        let controller = state.controller
+        let dotColor: Color = controller.isRecording && !controller.isPaused
+            ? NothingColor.accent : (controller.isBusy || controller.isPaused ? NothingColor.soft : NothingColor.ready)
+        return HStack(spacing: 8) {
+            Circle().fill(dotColor).frame(width: 8, height: 8)
+            Text(controller.isPaused ? String(localized: "Paused") : controller.statusText)
+                .font(NothingFont.ui(12.5, weight: .semibold))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(1)
+            Text(controller.activeMode.name)
+                .font(NothingFont.mono(10.5))
+                .foregroundStyle(NothingColor.faint)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if controller.isRecording {
+                Button { controller.togglePause() } label: {
+                    Image(systemName: controller.isPaused ? "play.fill" : "pause.fill").font(.system(size: 10, weight: .semibold))
                 }
-                .buttonStyle(.plain).accessibilityLabel("Clear search")
+                .buttonStyle(.plain)
+                .foregroundStyle(NothingColor.soft)
+                .accessibilityLabel(controller.isPaused ? "Resume dictation" : "Pause dictation")
+                Button { controller.toggle() } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 10, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(NothingColor.soft)
+                .accessibilityLabel("Stop dictation")
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .innerWell(radius: Metrics.innerRadius)
-        .padding(.horizontal, 12)
-        .padding(.top, 10)
-        .accessibilityLabel("Search settings and pages")
+        .accessibilityElement(children: .contain)
+        .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.statusText)
     }
 
-    /// The searchable index: every page plus the individual settings people actually hunt for.
-    private static let searchIndex: [SearchHit] = [
-        // Pages
-        SearchHit(title: String(localized: "Statistics"), subtitle: String(localized: "Charts, streaks, and insights"), icon: "chart.bar.xaxis",
-                  keywords: "stats statistics insights charts streak words per minute", destination: .stats),
-        SearchHit(title: String(localized: "Home"), subtitle: String(localized: "Welcome, quick controls, setup"), icon: "house",
-                  keywords: "home start welcome quick controls", destination: .home),
-        SearchHit(title: String(localized: "Dictation"), subtitle: String(localized: "Keys, microphone, delivery, pop-up"), icon: "mic",
-                  keywords: "dictation key microphone delivery insert pop-up panel", destination: .dictation),
-        SearchHit(title: String(localized: "Quick Edit"), subtitle: String(localized: "Edit selected text by voice"), icon: "pencil.line",
-                  keywords: "quick edit key position pop-up model rewrite selection", destination: .quickEdit),
-        SearchHit(title: String(localized: "Utility"), subtitle: String(localized: "Dictate, transform, transcribe in-app"), icon: "square.grid.2x2",
-                  keywords: "utility scratchpad transform transcribe file workbench", destination: .utility),
-        SearchHit(title: String(localized: "AI Models"), subtitle: String(localized: "Speech & cleanup models, downloads"), icon: "cpu",
-                  keywords: "models whisper apple intelligence download energy battery accuracy language engine", destination: .models),
-        SearchHit(title: String(localized: "Modes"), subtitle: String(localized: "How your words get formatted"), icon: "slider.horizontal.3",
-                  keywords: "modes email note message code raw prompt instructions", destination: .modes),
-        SearchHit(title: String(localized: "AI Actions"), subtitle: String(localized: "Rewrite selected text anywhere"), icon: "wand.and.rays",
-                  keywords: "actions rewrite improve grammar summarize translate selection", destination: .actions),
-        SearchHit(title: String(localized: "Dictionaries"), subtitle: String(localized: "Fix names and spellings"), icon: "character.book.closed",
-                  keywords: "dictionaries vocabulary replacements words spelling names jargon", destination: .dictionaries),
-        SearchHit(title: String(localized: "Commands"), subtitle: String(localized: "Spoken symbols and emoji"), icon: "text.badge.plus",
-                  keywords: "commands spoken emoji symbols punctuation", destination: .commands),
-        SearchHit(title: String(localized: "History"), subtitle: String(localized: "Every past dictation"), icon: "clock.arrow.circlepath",
-                  keywords: "history past dictations search export audio", destination: .history),
-        SearchHit(title: String(localized: "Settings"), subtitle: String(localized: "General preferences"), icon: "gearshape",
-                  keywords: "settings preferences general", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Advanced"), subtitle: String(localized: "Output, history, backups"), icon: "gearshape.2",
-                  keywords: "advanced output history retention backup preset per app", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "Input source"), subtitle: String(localized: "Settings > General"), icon: "mic.badge.plus",
-                  keywords: "input source microphone device headset select mic", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Your name"), subtitle: String(localized: "Settings > Advanced"), icon: "person",
-                  keywords: "name sign signature email personalize", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "About"), subtitle: String(localized: "Version, story, links"), icon: "info.circle",
-                  keywords: "about version credits", destination: .settings, tab: .about),
-        // Individual settings (all live in Settings > General unless noted)
-        SearchHit(title: String(localized: "Keyboard shortcut"), subtitle: String(localized: "Settings > General"), icon: "keyboard",
-                  keywords: "shortcut hotkey start stop key combo record", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Dictation key"), subtitle: String(localized: "Dictation > Keys"), icon: "command",
-                  keywords: "right command dictation key tap toggle hold push to talk trigger escape twice", destination: .dictation),
-        SearchHit(title: String(localized: "Esc cancels dictation"), subtitle: String(localized: "Settings > General"), icon: "escape",
-                  keywords: "escape cancel discard", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Recording pop-up"), subtitle: String(localized: "Dictation > Pop-up"), icon: "rectangle.on.rectangle",
-                  keywords: "panel popup position size big small compact hud snap back drag stay layout", destination: .dictation),
-        SearchHit(title: String(localized: "Quick Edit position"), subtitle: String(localized: "Quick Edit > Position"), icon: "rectangle.bottomthird.inset.filled",
-                  keywords: "quick edit popup position snap back drag stay show preview", destination: .quickEdit),
-        SearchHit(title: String(localized: "Corrections by voice"), subtitle: String(localized: "Quick Edit > Corrections by voice"), icon: "arrow.uturn.backward",
-                  keywords: "scratch that replace with undo correction fix dictation voice quick edits", destination: .quickEdit),
-        SearchHit(title: String(localized: "Sounds"), subtitle: String(localized: "Settings > General"), icon: "speaker.wave.2",
-                  keywords: "sounds start stop chime feedback", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Microphone input"), subtitle: String(localized: "Settings > General"), icon: "mic",
-                  keywords: "microphone gain boost input level meter amplify", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Auto-stop"), subtitle: String(localized: "Dictation > Recording"), icon: "timer",
-                  keywords: "auto stop silence timeout maximum length recording pause music video", destination: .dictation),
-        SearchHit(title: String(localized: "Noise reduction"), subtitle: String(localized: "Dictation > Microphone"), icon: "waveform.badge.minus",
-                  keywords: "noise reduce background amplify quiet whisper volume", destination: .dictation),
-        SearchHit(title: String(localized: "Keep models in memory"), subtitle: String(localized: "Energy > Memory"), icon: "memorychip",
-                  keywords: "memory unload cooldown models energy ram", destination: .energy),
-        SearchHit(title: String(localized: "Erase all data"), subtitle: String(localized: "Settings > Advanced"), icon: "trash",
-                  keywords: "erase delete wipe reset all data start over fresh onboarding welcome", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "Insertion method"), subtitle: String(localized: "Settings > Advanced"), icon: "text.cursor",
-                  keywords: "insert paste type clipboard cursor deliver output", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "History retention"), subtitle: String(localized: "Settings > Advanced"), icon: "clock.badge.xmark",
-                  keywords: "retention delete days save audio privacy history", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "Launch at login"), subtitle: String(localized: "Settings > General"), icon: "power",
-                  keywords: "launch login startup boot", destination: .settings, tab: .general),
-        SearchHit(title: String(localized: "Menu bar icon"), subtitle: String(localized: "Home > Icons"), icon: "menubar.rectangle",
-                  keywords: "menu bar icon habla hide show", destination: .home),
-        SearchHit(title: String(localized: "Dock icon"), subtitle: String(localized: "Home > Icons"), icon: "dock.rectangle",
-                  keywords: "dock icon hide show", destination: .home),
-        SearchHit(title: String(localized: "Permissions"), subtitle: String(localized: "Home > Get set up"), icon: "lock.shield",
-                  keywords: "permissions microphone accessibility grant privacy", destination: .home),
-        SearchHit(title: String(localized: "Export / import preset"), subtitle: String(localized: "Settings > Advanced"), icon: "square.and.arrow.up",
-                  keywords: "export import preset backup share setup", destination: .settings, tab: .advanced),
-        SearchHit(title: String(localized: "Per-app modes"), subtitle: String(localized: "Settings > Advanced"), icon: "app.badge",
-                  keywords: "per app modes override automatic application", destination: .settings, tab: .advanced),
-    ]
-
-    private var searchResults: [SearchHit] {
-        let q = sidebarQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return [] }
-        let terms = q.split(separator: " ").map(String.init)
-        return Self.searchIndex.filter { hit in
-            let haystack = "\(hit.title) \(hit.subtitle) \(hit.keywords)".lowercased()
-            return terms.allSatisfy { haystack.contains($0) }
-        }
-    }
-
-    private func open(_ hit: SearchHit) {
-        sidebarQuery = ""
-        if let tab = hit.tab { settingsTab = tab }
-        if let dest = hit.destination { destination = dest }
-    }
-
-    private var sidebarFooter: some View {
-        HStack(spacing: 10) {
-            Spacer()
-            Button { HelpWindowController.shared.show(state: state) } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "questionmark.circle").font(.system(size: 11))
-                    Text("Help").font(.caption)
+    private func railItem(_ dest: AppDestination) -> some View {
+        // Mark Settings active on each hidden page. The user came from there.
+        let active = destination == dest || (dest == .settings && !Self.railDestinations.contains(destination))
+        return Button { destination = dest } label: {
+            HStack(spacing: 10) {
+                Image(systemName: dest.icon)
+                    .font(.system(size: 15))
+                    .frame(width: 18)
+                Text(dest.label).font(NothingFont.ui(13.5, weight: .medium))
+                Spacer()
+                if let count = railCount(for: dest) {
+                    Text("\(count)")
+                        .font(NothingFont.mono(10.5))
+                        .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
                 }
-                .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Help")
-            Spacer()
+            .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
+            .padding(.horizontal, 10)
+            .frame(height: 38)
+            .background(RoundedRectangle(cornerRadius: 8)
+                .fill(active ? NothingColor.card : (hoveredRail == dest ? NothingColor.cardHover : Color.clear)))
+            .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .buttonStyle(.plain)
+        .onHover { hoveredRail = $0 ? dest : nil }
+        .accessibilityLabel(dest.label)
+        .accessibilityValue(railCount(for: dest).map { "\($0)" } ?? "")
+        .accessibilityAddTraits(active ? [.isSelected] : [])
+    }
+
+    /// The count at the rail edge. Hide a zero count.
+    private func railCount(for dest: AppDestination) -> Int? {
+        let count: Int
+        switch dest {
+        case .history: count = state.history.records.count
+        case .modes: count = state.modeStore.modes.count
+        case .dictionaries:
+            count = state.vocabulary.dictionaries.reduce(0) { $0 + $1.replacements.count } + state.vocabulary.learned.count
+        default: return nil
+        }
+        return count > 0 ? count : nil
     }
 
     // MARK: Detail (middle)
@@ -419,7 +375,7 @@ struct ContentView: View {
         case .stats:
             StatsView(standalone: true)
         case .settings:
-            SettingsView(tab: $settingsTab)
+            SettingsView(tab: $settingsTab, onOpenPage: { destination = $0 })
         }
     }
 
