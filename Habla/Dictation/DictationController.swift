@@ -1951,7 +1951,9 @@ final class DictationController {
                         appName: String(localized: "Recovered after a crash"), appBundleID: nil,
                         localeIdentifier: marker.localeIdentifier,
                         usedAI: mode.usesAI && FoundationModelsTransformer.isAvailable,
-                        audioFileName: keep ? marker.audioFileName : nil))
+                        audioFileName: keep ? marker.audioFileName : nil,
+                        outcome: "recovered",
+                        deliveredAt: Date()))
                 }
                 if !keep { AudioStore.delete(marker.audioFileName) }
                 TextInserter.setClipboard(text)
@@ -2067,6 +2069,21 @@ final class DictationController {
         TextInserter.deleteBackward(count: last.text.count)
         TextInserter.typeLive(newText)
         lastInsert = (text: newText, date: Date(), pid: last.pid)
+        return true
+    }
+
+    /// Undo what the last dictation put on screen: bring the target app back,
+    /// backspace the insert. True when something was removed. Same plumbing as
+    /// the voice "scratch that", driven here by the delivered banner's Undo.
+    func undoLastInsert() async -> Bool {
+        guard let last = lastInsert, !last.text.isEmpty, last.text.count <= 600,
+              Date().timeIntervalSince(last.date) < 300, AXIsProcessTrusted() else { return false }
+        if let pid = last.pid, let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated {
+            app.activate(options: [.activateIgnoringOtherApps])
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        TextInserter.deleteBackward(count: last.text.count)
+        lastInsert = nil
         return true
     }
 

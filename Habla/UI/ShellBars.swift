@@ -67,23 +67,16 @@ struct ShellStatusBar: View {
                     .foregroundStyle(controller.isPaused ? NothingColor.soft : NothingColor.accentText)
             }
             transportButton(controller.isPaused ? String(localized: "Resume") : String(localized: "Pause")) { controller.togglePause() }
-            transportButton(String(localized: "Stop")) { controller.toggle() }
-            transportButton(String(localized: "Cancel")) { controller.cancel() }
+            // Listening reads Pause / Stop / Cancel. Paused reads Resume /
+            // Finish / Discard: Finish inserts what you have, Discard drops it.
+            transportButton(controller.isPaused ? String(localized: "Finish") : String(localized: "Stop")) { controller.toggle() }
+            transportButton(controller.isPaused ? String(localized: "Discard") : String(localized: "Cancel")) { controller.cancel() }
         } else if controller.isBusy {
             DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
                 .frame(width: 150, height: 27)
-        } else if let fresh = freshRecord {
-            // Two ticks only: now, and the instant the line must clear.
-            TimelineView(.explicit([Date(), Self.deliveryInstant(of: fresh) + 7.1])) { timeline in
-                if let ending = ending(at: timeline.date) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
-                        Text(ending).font(NothingFont.ui(12.5))
-                    }
-                    .foregroundStyle(NothingColor.soft)
-                }
-            }
         }
+        // At rest the strip stays clean: the delivery banner below it carries
+        // the ending while it is fresh.
     }
 
     private func transportButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -126,12 +119,22 @@ struct ShellStatusBar: View {
         // The controller detail can name a past session mode. Do not show it at rest.
         let mode = String(localized: "\(modeName) mode")
         if controller.phase == .idle {
+            // A fresh delivery rewrites the context, as in the mock: landed
+            // names the landing, a fallback names why it fell back.
+            if let fresh = freshRecord {
+                if fresh.outcome?.contains("copied") == true {
+                    return String(localized: "Insert wasn't available in that app")
+                }
+                if Self.endingText(for: fresh, at: Date()) != nil {
+                    return String(localized: "Last dictation landed · \(mode)")
+                }
+            }
             if let mic = micName { return "\(mode) · \(mic)" }
             return mode
         }
         // While work runs, the detail carries warnings. Show it.
         if let detail = controller.statusDetail { return detail }
-        if controller.isPaused { return String(localized: "at \(Self.clock(controller.recordingElapsed))") }
+        if controller.isPaused { return String(localized: "\(mode) · your words so far are kept") }
         return mode
     }
 
@@ -148,20 +151,13 @@ struct ShellStatusBar: View {
         return last
     }
 
-    /// The fresh ending line. Show it for seven seconds after delivery.
-    /// The record date is the session start. Add the speak time and the
-    /// process time to reach the delivery instant.
-    private func ending(at now: Date) -> String? {
-        guard controller.phase == .idle, let last = state.history.records.first else { return nil }
-        return Self.endingText(for: last, at: now)
-    }
-
-    /// Map one record to its ending line. Keep this pure. Tests pin it.
+    /// Map one record to its ending line. Keep this pure. Tests pin it. The
+    /// Home delivery banner titles itself from this while it is fresh.
     static func endingText(for record: DictationRecord, at now: Date) -> String? {
         guard let outcome = record.outcome else { return nil }
         guard (0..<7).contains(now.timeIntervalSince(deliveryInstant(of: record))) else { return nil }
         // Match the outcome strings the controller writes.
-        if outcome.contains("copied") { return String(localized: "Copied — paste anywhere") }
+        if outcome.contains("copied") { return String(localized: "Copied, paste anywhere") }
         if outcome == "pasted" || outcome == "typed" || outcome == "live-typed" {
             if let app = record.appName, !app.isEmpty { return String(localized: "Pasted into \(app)") }
             return String(localized: "Pasted")
@@ -178,7 +174,8 @@ struct ShellStatusBar: View {
     private var accessibilityText: String {
         var parts = [Self.stateWord(controller), contextText]
         if controller.isRecording { parts.append(Self.clock(controller.recordingElapsed)) }
-        if let ending = ending(at: Date()) { parts.append(ending) }
+        if controller.phase == .idle, let last = state.history.records.first,
+           let ending = Self.endingText(for: last, at: Date()) { parts.append(ending) }
         return parts.joined(separator: ", ")
     }
 
@@ -196,7 +193,12 @@ struct DictateStrip: View {
     var modeName: String
 
     var body: some View {
-        Button { if !controller.isBusy || controller.isRecording { controller.toggle() } } label: {
+        // Paused taps resume; the mock reads PAUSED · TAP TO RESUME.
+        // Finishing stays on the shell bar's Stop, not on the strip.
+        Button {
+            if controller.isPaused { controller.togglePause() }
+            else if !controller.isBusy || controller.isRecording { controller.toggle() }
+        } label: {
             HStack(spacing: 10) {
                 leading
                 Spacer(minLength: 8)
@@ -216,7 +218,12 @@ struct DictateStrip: View {
         }
         .buttonStyle(.plain)
         .disabled(controller.isBusy && !controller.isRecording)
-        .accessibilityLabel(controller.isRecording ? String(localized: "Stop dictation") : String(localized: "Tap to talk"))
+        .accessibilityLabel({
+            if controller.isPaused { return String(localized: "Resume dictation") }
+            if controller.isRecording { return String(localized: "Stop dictation") }
+            if controller.isBusy { return ShellStatusBar.stateWord(controller) }
+            return String(localized: "Tap to talk")
+        }())
         .accessibilityValue(ShellStatusBar.stateWord(controller))
     }
 

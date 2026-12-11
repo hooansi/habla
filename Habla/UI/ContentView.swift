@@ -40,6 +40,8 @@ extension Notification.Name {
     static let yapHighlightShortcuts = Notification.Name("yapHighlightShortcuts")
     static let yapNewMode = Notification.Name("yapNewMode")
     static let yapTranscribeFile = Notification.Name("yapTranscribeFile")
+    /// Start Quick Edit on the last dictation, as the Quick Edit key does.
+    static let yapQuickEditLast = Notification.Name("yapQuickEditLast")
     /// Jump to any sidebar destination (object: AppDestination.rawValue). Used by Home's quick tips.
     static let yapShowDestination = Notification.Name("yapShowDestination")
 }
@@ -106,28 +108,9 @@ struct ContentView: View {
             sidebar
             VStack(spacing: 0) {
                 ShellStatusBar(state: state, modeName: modeName)
-                // Interim strip placement, outside the scroll-fade mask below.
-                // The Home rebuild folds it into its card.
-                if destination == .home {
-                    DictateStrip(controller: state.controller, modeName: modeName)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 14)
-                }
+                // No scroll-fade mask. The status bar caps the pane now,
+                // so content cuts clean at its hairline.
                 detail
-                // Fade content out under the navigation title as it scrolls up, so a section
-                // name like "Commands" never collides with the page content. The fade must span
-                // the whole title-bar band (not just the very top), so it's a tall, soft ramp.
-                .mask(
-                    VStack(spacing: 0) {
-                        LinearGradient(stops: [.init(color: .clear, location: 0),
-                                               .init(color: .black.opacity(0.35), location: 0.45),
-                                               .init(color: .black, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 76)
-                        Rectangle().fill(.black)
-                    }
-                    .ignoresSafeArea()
-                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -164,7 +147,7 @@ struct ContentView: View {
             get: { state.analysisOffPromptVisible },
             set: { state.analysisOffPromptVisible = $0 })) {
             Button("Turn It On") { state.settings.aiCleanupEnabled = true }
-            Button("Open Settings") { destination = .home }
+            Button("Open Settings") { destination = .modes }
             Button("Not Now", role: .cancel) { }
         } message: {
             Text("Modes, Auto formatting, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
@@ -322,8 +305,7 @@ struct ContentView: View {
     private var detail: some View {
         switch destination {
         case .home:
-            HomeView(onStartDictation: { state.controller.toggle() },
-                     onNewMode: { newMode() })
+            HomeView(modeName: state.controller.activeMode.name)
         case .dictation:
             DictationPage()
         case .quickEdit:
