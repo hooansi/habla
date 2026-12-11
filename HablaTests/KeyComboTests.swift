@@ -3,13 +3,19 @@ import XCTest
 
 final class KeyComboTests: XCTestCase {
     func testDefaultDisplayString() {
-        XCTAssertEqual(KeyCombo.default.displayString, "⌃⌥Space")
+        XCTAssertEqual(KeyCombo.default.displayString, "⌃ + ⌥ + Space")
     }
 
     func testGlyphOrderIsStableRegardlessOfOrValueOrder() {
         let combo = KeyCombo(keyCode: 0,
                              modifiers: KeyCombo.cmd | KeyCombo.shift | KeyCombo.option | KeyCombo.control)
-        XCTAssertEqual(combo.displayString, "⌃⌥⇧⌘A")
+        XCTAssertEqual(combo.displayString, "⌃ + ⌥ + ⇧ + ⌘ + A")
+    }
+
+    func testBareModifierAndBareKey() {
+        XCTAssertEqual(KeyCombo(keyCode: 63, modifiers: KeyCombo.fn).displayString, "🌐")
+        XCTAssertEqual(KeyCombo(keyCode: 49, modifiers: 0).displayString, "Space")
+        XCTAssertEqual(KeyCombo(keyCode: 49, modifiers: KeyCombo.option).displayString, "⌥ + Space")
     }
 
     func testKeyNames() {
@@ -51,7 +57,7 @@ final class TriggerChordCaptureTests: XCTestCase {
         let committed = capture.handleKeyDown(keyCode: 0, carbonModifiers: fourModifiers)
         XCTAssertEqual(committed, .commit(.chord(keyCode: 0, modifiers: fourModifiers)))
         if case .commit(let key) = committed {
-            XCTAssertEqual(key.label, "\u{2303}\u{2325}\u{21E7}\u{2318}A")
+            XCTAssertEqual(key.label, "\u{2303} + \u{2325} + \u{21E7} + \u{2318} + A")
         }
     }
 
@@ -83,7 +89,7 @@ final class TriggerChordCaptureTests: XCTestCase {
         let data = try JSONEncoder().encode(key)
         let decoded = try JSONDecoder().decode(PrimaryTriggerKey.self, from: data)
         XCTAssertEqual(decoded, key)
-        XCTAssertEqual(decoded.label, "\u{2325}Space")
+        XCTAssertEqual(decoded.label, "\u{2325} + Space")
         XCTAssertEqual(PrimaryTriggerKey.rightCommand.hotkeyCombo, nil)
         XCTAssertFalse(key.watchesThroughAccessibility)
     }
