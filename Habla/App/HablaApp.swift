@@ -34,12 +34,12 @@ struct HablaApp: App {
         // Onboarding in its own window, sized for the flow instead of for the app behind it.
         // It used to be a full-window overlay, so first run inherited the main window's
         // large default size and could never be smaller than the app itself.
-        Window("Welcome to Habla", id: HablaWindow.welcome) {
+        Window("Habla · Setup", id: HablaWindow.welcome) {
             WelcomeWindowRoot()
                 .environment(appDelegate.state)
         }
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 760, height: 600)
+        .defaultSize(width: 920, height: 640)
 
         // The menu bar item is a MANUAL NSStatusItem owned by AppDelegate, NOT a MenuBarExtra:
         // a MenuBarExtra label is a SwiftUI graph living inside the system's glass menu bar, and

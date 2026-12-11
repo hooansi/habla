@@ -40,25 +40,37 @@ struct WelcomeWindowRoot: View {
 }
 
 /// First-run welcome: an animated, interactive setup shown once (gated by
-/// `settings.hasCompletedOnboarding`, replayable from About). Real Liquid Glass throughout. The
+/// `settings.hasCompletedOnboarding`, replayable from About). Flat throughout. The
 /// centerpiece is a LIVE demo - a working replica of the dictation panel that plays the whole
 /// pipeline so a new user sees it run before ever pressing the key themselves.
 struct WelcomeView: View {
     @Environment(AppState.self) private var state
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.controlActiveState) private var activeState
     @Binding var isPresented: Bool
 
     enum Step: Int, CaseIterable, Identifiable {
         case welcome, permissions, controls, demo, quickEdit, appearance, privacy, ready
         var id: Int { rawValue }
+        /// Right-hand tag on the primary strip button.
+        var tag: String {
+            switch self {
+            case .welcome: return String(localized: "Welcome")
+            case .permissions: return String(localized: "Permissions")
+            case .controls: return String(localized: "Controls")
+            case .demo: return String(localized: "Demo")
+            case .quickEdit: return String(localized: "Quick Edit")
+            case .appearance: return String(localized: "Appearance")
+            case .privacy: return String(localized: "Privacy")
+            case .ready: return String(localized: "Ready")
+            }
+        }
+        /// Caption word in the STEP line.
+        var captionName: String { tag }
     }
 
     @State private var step: Step = .welcome
     /// Debug-only: jump to a step by name (yap.debug.welcome <step>) for screenshots.
     private let debugStep = NotificationCenter.default.publisher(for: .init("yapDebugWelcomeStep"))
     @State private var forward = true
-    @Environment(\.colorScheme) private var scheme
 
     // Choices made during setup.
     @State private var pushToTalk = false
@@ -75,80 +87,136 @@ struct WelcomeView: View {
     }
 
     private var bodyContent: some View {
-        ZStack {
-            // A firmer ground under the aurora. The window material lets the desktop
-            // through, and over a bright wallpaper the whole welcome went pale and the
-            // text lost its contrast. A solid shade first, then the aurora on top of it.
-            // Keep the welcome ground near the cards in light mode. At 0.34 each glass row
-            // read as a highlighted item. Text keeps full contrast at 0.10.
-            Color.black.opacity(scheme == .dark ? 0.48 : 0.10).ignoresSafeArea()
-            AuroraBackground(reduceMotion: reduceMotion)
-
-            // The page content, vertically centered when it fits and scrollable when it does
-            // not, clear of the bottom chrome. The fixed Spacer sandwich this replaces clipped
-            // the tall steps (controls, demo) against the Continue button in a short window.
-            GeometryReader { geo in
-                // Below this height the tall steps shrink their hero elements instead of
-                // relying on the scroll alone, so a laptop-height window still shows a
-                // whole step at a glance.
-                let compact = geo.size.height < 560
-                ScrollView(.vertical, showsIndicators: false) {
-                    stepContent(compact: compact)
-                        .frame(maxWidth: 580)
-                        .frame(maxWidth: .infinity, minHeight: geo.size.height - 148, alignment: .center)
-                        // A plain crossfade, NOT a slide: sliding content of differing heights animates
-                        // an AppKit view-tree relayout (_layoutSubtreeWithOldSize) while glass renders,
-                        // which is a confirmed trigger for the macOS 26.5 DesignLibrary glass crash.
-                        // Opacity-only changes no geometry, so the relayout animation never runs.
-                        .transition(.opacity)
-                        .id(step)
-                        .padding(.horizontal, 44)
-                        .padding(.top, 30)
-                        .padding(.bottom, 118)
-                }
-            }
-
-        }
-        // Back and Skip sit in the true bottom corners, each an EQUAL inset (32) from both edges.
-        // The primary action is centered above the page dots at the bottom center.
-        .overlay(alignment: .bottomLeading) {
-            if step != .welcome {
-                Button { goBack() } label: {
-                    Label("Back", systemImage: "chevron.left").labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
-                .padding(32)
+        // Flat ground (AppWindowBackground below). The page content is vertically
+        // centered when it fits and scrollable when it does not, clear of the bottom
+        // chrome. The fixed Spacer sandwich this replaces clipped the tall steps
+        // (controls, demo) against the Continue button in a short window.
+        GeometryReader { geo in
+            // Below this height the tall steps shrink their hero elements instead of
+            // relying on the scroll alone, so a laptop-height window still shows a
+            // whole step at a glance.
+            let compact = geo.size.height < 560
+            ScrollView(.vertical, showsIndicators: false) {
+                stepContent(compact: compact)
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height - 170, alignment: .center)
+                    // A plain crossfade, NOT a slide: sliding content of differing heights
+                    // animates an AppKit view-tree relayout (_layoutSubtreeWithOldSize).
+                    // Opacity-only changes no geometry, so the relayout animation never runs.
+                    .transition(.opacity)
+                    .id(step)
+                    .padding(.horizontal, 44)
+                    .padding(.top, 46)
+                    .padding(.bottom, 142)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if step != .ready {
-                Button("Skip setup") { finish() }
-                    .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
-                    .padding(32)
+        .overlay(alignment: .topTrailing) {
+            // Step counter in the title bar, in the dot font.
+            Text(String(format: "%02d / %02d", step.rawValue + 1, Step.allCases.count))
+                .font(NothingFont.dot(14))
+                .foregroundStyle(NothingColor.soft)
+                .padding(.top, 8)
+                .padding(.trailing, 16)
+        }
+        .overlay(alignment: .top) {
+            // Progress hairline under the title bar: a soft track, accent fill.
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(NothingColor.lineSoft).frame(height: 2)
+                    Rectangle().fill(NothingColor.accent)
+                        .frame(width: proxy.size.width * CGFloat(step.rawValue + 1) / CGFloat(Step.allCases.count), height: 2)
+                }
+                .frame(height: 2)
+                .padding(.top, 28)
             }
         }
         .overlay(alignment: .bottom) {
-            VStack(spacing: 12) { primaryButton; pageDots }.padding(.bottom, 30)
+            VStack(spacing: 12) {
+                primaryButton
+                pageDots
+                footerBar
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppWindowBackground())
         .onAppear { state.permissions.refresh() }
     }
 
+    /// Bottom bar: Back at the left, the first-run mark centered, Skip at the right.
+    private var footerBar: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+            HStack(spacing: 0) {
+                Group {
+                    if step != .welcome {
+                        Button { goBack() } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.left").font(.system(size: 9, weight: .semibold))
+                                Text(String(localized: "Back").uppercased())
+                            }
+                            .font(NothingFont.mono(11, weight: .medium)).tracking(1.2)
+                            .foregroundStyle(NothingColor.ink)
+                        }
+                        .buttonStyle(.plain)
+                        .help(String(localized: "Back"))
+                    }
+                }
+                .frame(width: 160, alignment: .leading)
+                Spacer()
+                Text("HABLA · FIRST RUN")
+                    .font(NothingFont.mono(10, weight: .medium)).tracking(1.6)
+                    .foregroundStyle(NothingColor.soft)
+                Spacer()
+                Group {
+                    if step != .ready {
+                        Button { finish() } label: {
+                            Text(String(localized: "Skip setup").uppercased())
+                                .font(NothingFont.mono(11, weight: .medium)).tracking(1.2)
+                                .foregroundStyle(NothingColor.ink)
+                        }
+                        .buttonStyle(.plain)
+                        .help(String(localized: "Skip setup"))
+                    }
+                }
+                .frame(width: 160, alignment: .trailing)
+            }
+            .padding(.horizontal, 28)
+            .frame(height: 44)
+            .background(NothingColor.panelAlt)
+        }
+    }
+
     // MARK: Bottom chrome
 
-    /// The primary action, in real (tinted, interactive) Liquid Glass.
+    /// The primary action: a wide flat strip like the dictate strip.
+    /// Hollow square, dot-font label, then the step tag past a divider.
     private var primaryButton: some View {
         Button { advance() } label: {
-            Text(continueTitle)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.yapOnProminent)
-                .frame(minWidth: 168)
-                .padding(.vertical, 11).padding(.horizontal, 22)
-                .contentShape(Capsule())   // the WHOLE capsule is clickable, not just the text
+            HStack(spacing: 10) {
+                Rectangle()
+                    .strokeBorder(NothingColor.accentText, lineWidth: 1.5)
+                    .frame(width: 9, height: 9)
+                Text(continueTitle.uppercased())
+                    .font(NothingFont.dot(17))
+                    .tracking(2)
+                    .foregroundStyle(NothingColor.accentText)
+                Spacer(minLength: 8)
+                Text(step.tag.uppercased())
+                    .font(NothingFont.mono(10, weight: .medium))
+                    .tracking(1)
+                    .foregroundStyle(NothingColor.soft)
+                    .padding(.leading, 12)
+                    .overlay(Rectangle().fill(NothingColor.line).frame(width: 1).padding(.vertical, 2), alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 54)
+            .frame(width: 460)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.strip, style: .continuous).fill(NothingColor.accentSoft))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.strip, style: .continuous)
+                .strokeBorder(NothingColor.accentText.opacity(0.85), lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.strip, style: .continuous))
         }
         .buttonStyle(.plain)
-        .yapGlassProminent(in: Capsule())
         .keyboardShortcut(.defaultAction)
     }
 
@@ -156,11 +224,12 @@ struct WelcomeView: View {
         HStack(spacing: 6) {
             ForEach(Step.allCases) { s in
                 Capsule()
-                    .fill(s == step ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.3)))
+                    .fill(s == step ? AnyShapeStyle(NothingColor.accent) : AnyShapeStyle(NothingColor.soft.opacity(0.35)))
                     .frame(width: s == step ? 22 : 7, height: 7)
                     .animation(.spring(duration: 0.35), value: step)
             }
         }
+        .accessibilityHidden(true)
     }
 
     private var continueTitle: String {
@@ -189,63 +258,93 @@ struct WelcomeView: View {
     // Page 1 - just the alive mark (no disc), the name, and the pitch.
     private func welcomeStep(compact: Bool) -> some View {
         VStack(spacing: compact ? 14 : 22) {
-            AnimatedMark(size: compact ? 88 : 132, tint: .accentColor)
-                .shadow(color: .accentColor.opacity(0.25), radius: 22, y: 4)
-            VStack(spacing: 12) {
-                Text("Welcome to Habla").font(.largeTitle.weight(.bold))
-                Text("A free, open-source accessibility tool. Talk anywhere on your Mac and your words appear right where your cursor is, fully on device.")
-                    .font(.title3).foregroundStyle(.secondary)
+            AnimatedMark(size: compact ? 88 : 132, tint: NothingColor.ink)
+            VStack(spacing: 14) {
+                Text("Welcome to Habla")
+                    .font(NothingFont.display(compact ? 40 : 52))
+                    .foregroundStyle(NothingColor.ink)
+                    .multilineTextAlignment(.center)
+                Text("A free, open-source dictation tool for your Mac. Talk anywhere. Your words appear right where your cursor is, in whatever app you\u{2019}re using. Everything runs fully on device.")
+                    .font(NothingFont.ui(15))
+                    .foregroundStyle(NothingColor.soft)
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 500)
+                    .frame(maxWidth: 560)
             }
+            HStack(spacing: 8) {
+                ForEach(["Free · Open Source", "Talk Anywhere", "Fully on Device"], id: \.self) { chip in
+                    Text(chip.uppercased())
+                        .font(NothingFont.mono(10, weight: .medium)).tracking(1)
+                        .foregroundStyle(NothingColor.soft)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .overlay(Capsule().stroke(NothingColor.line, lineWidth: 1))
+                }
+            }
+            .accessibilityHidden(true)
         }
     }
 
     // Page 2 - permissions.
     private var permissionsStep: some View {
-        stepScaffold(icon: nil, title: String(localized: "A couple of permissions"),
-                     subtitle: String(localized: "Microphone so it can hear you; Accessibility so your words can be pasted into other apps and the Right Command key works everywhere.")) {
+        stepScaffold(step: .permissions,
+                     title: serifTitle("Two permissions,\nthen you\u{2019}re ", italic: "set."),
+                     subtitle: String(localized: "Habla needs to hear you, and it needs permission to put text where your cursor is. Nothing else.")) {
             VStack(spacing: 12) {
                 permissionCard(icon: "mic.fill", title: String(localized: "Microphone"), required: false,
                                granted: state.permissions.microphoneGranted,
-                               detail: String(localized: "Recommended, so the app can hear your voice."),
+                               detail: String(localized: "So Habla can hear you. No microphone, no dictation. The audio is processed on this Mac and never uploaded."),
                                grant: { Task { await state.permissions.requestMicrophone() } })
-                permissionCard(icon: "accessibility", title: String(localized: "Accessibility"), required: false,
+                permissionCard(icon: "accessibility", title: String(localized: "Accessibility"), required: true,
                                granted: state.permissions.accessibilityGranted,
-                               detail: String(localized: "Required to paste your dictations into other apps, and for the global shortcuts. Without it, text is copied to the clipboard."),
+                               detail: String(localized: "Required to paste into other apps and for the global shortcuts. Without it, Habla can\u{2019}t insert text. Your words are copied to the clipboard instead, and you paste them yourself."),
                                grant: { state.permissions.promptAccessibility() })
                 // Re-read the live grant state and re-arm the key readers, so flipping a switch in
                 // System Settings updates here (and starts working) without relaunching the app.
-                Button {
-                    state.permissions.refresh()
-                    AppDelegate.shared?.reloadRightCommandTrigger()
-                } label: {
-                    Label("Recheck permissions", systemImage: "arrow.clockwise").font(.caption)
+                HStack {
+                    Button {
+                        state.permissions.refresh()
+                        AppDelegate.shared?.reloadRightCommandTrigger()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                            Text(String(localized: "Recheck permissions"))
+                        }
+                        .font(NothingFont.ui(13, weight: .medium))
+                        .foregroundStyle(NothingColor.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .innerWell(radius: NothingRadius.button)
+                        .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help(String(localized: "Recheck permissions"))
+                    Spacer()
                 }
-                .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                 .padding(.top, 2)
             }
-            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity)
         }
     }
 
     // Page 3 - the live demo, in one cohesive glass card.
     private var demoStep: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 8) {
-                Text("Watch it work").font(.title.weight(.bold))
-                Text("Speak once; a mode is the recipe that formats your words as an email, a note, a message, or your own. Tap 1, 2, or 3 to switch the recipe mid-demo.")
-                    .font(.body).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 470)
+        VStack(alignment: .leading, spacing: 14) {
+            stepCaption(.demo)
+            VStack(alignment: .leading, spacing: 10) {
+                serifTitle("Watch it ", italic: "work.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("This is the real pipeline, live: listen, transcribe, clean up, insert. Try a mode mid-demo, the result changes.")
+                    .font(NothingFont.ui(14.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 620, alignment: .leading)
             }
-            PipelineDemoView().frame(maxWidth: 460)
+            PipelineDemoView().frame(maxWidth: .infinity)
                 .opacity(state.settings.aiCleanupEnabled ? 1 : 0.4)
-            analysisChoiceRow.frame(maxWidth: 460)
-            autoModeRow.frame(maxWidth: 460)
+            analysisChoiceRow.frame(maxWidth: .infinity)
+            autoModeRow.frame(maxWidth: .infinity)
                 .opacity(state.settings.aiCleanupEnabled ? 1 : 0.4)
                 .disabled(!state.settings.aiCleanupEnabled)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The master choice, presented right as modes are introduced: keep the analysis stage on
@@ -255,12 +354,12 @@ struct WelcomeView: View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles")
                 .font(.system(size: 15, weight: .semibold))
-                .iconTint(Color.accentColor)
+                .foregroundStyle(NothingColor.ink)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Post-transcription analysis").font(.callout.weight(.medium))
+                Text("Post-transcription analysis").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
                 Text("Runs the mode system after each dictation - formatting, cleanup, and Auto. Leave it on to use modes; turn it off any time for the fastest raw transcription.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -269,7 +368,7 @@ struct WelcomeView: View {
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         .padding(13)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     /// Auto mode opt-in, right where modes are introduced: let the app pick the recipe itself.
@@ -281,25 +380,25 @@ struct WelcomeView: View {
             if state.settings.autoContextMode,
                state.settings.userName.trimmingCharacters(in: .whitespaces).isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Sign emails as:").font(.caption).foregroundStyle(.secondary)
+                    Text("Sign emails as:").font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     NameCaptureField()   // draft-commit field: typing can't dismiss its own row
                 }
             }
         }
         .padding(13)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     private var autoModeToggleLine: some View {
         HStack(spacing: 12) {
             Image(systemName: "wand.and.sparkles")
                 .font(.system(size: 15, weight: .semibold))
-                .iconTint(Color.accentColor)
+                .foregroundStyle(NothingColor.ink)
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Auto mode").font(.callout.weight(.medium))
+                Text("Auto mode").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
                 Text("Let the app read each dictation and pick the right format by itself.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -313,21 +412,24 @@ struct WelcomeView: View {
     // the SELECTED option letterboxed directly underneath, so picking one instantly shows how it
     // behaves. The editable rows (Esc, custom shortcut) follow below.
     private func controlsStep(compact: Bool) -> some View {
-        VStack(spacing: compact ? 10 : 14) {
-            VStack(spacing: 6) {
-                Text("Your controls").font(.title.weight(.bold))
-                Text("Pick the key or shortcut that starts a dictation and how it responds. The demo below plays back your choice.")
-                    .font(.body).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 460)
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            stepCaption(.controls)
+            VStack(alignment: .leading, spacing: 10) {
+                serifTitle("Pick your\ndictation ", italic: "key.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("One key starts and stops dictation, from any app. Pick how it behaves, you can change it later in Settings.")
+                    .font(NothingFont.ui(14.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 620, alignment: .leading)
             }
             // One unit: the real dictation-key row (the same control the Dictation page uses)
             // with the live demo letterboxed beneath it.
             VStack(spacing: 12) {
                 AdaptiveRow {
                     HStack(spacing: 8) {
-                        Image(systemName: "mic.fill").font(.caption).iconTint(Color.accentColor).frame(width: 16)
-                        Text("Dictation key").font(.callout.weight(.medium))
+                        Image(systemName: "mic.fill").font(.caption).foregroundStyle(NothingColor.soft).frame(width: 16)
+                        Text("Dictation key").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
                         Picker("Dictation key", selection: Binding(
                             get: { pushToTalk ? ModifierTrigger.pushToTalk : .toggle },
                             set: { pushToTalk = $0 == .pushToTalk; useCustomDictation = false })) {
@@ -348,26 +450,26 @@ struct WelcomeView: View {
                      : pushToTalk
                      ? "Hold \(state.settings.primaryTriggerKey.label) while you speak; release to stop."
                      : "Tap \(state.settings.primaryTriggerKey.label) to start, tap again to stop.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 ControlsPopupDemo(pushToTalk: pushToTalk)
                     .frame(maxWidth: .infinity)
                     .frame(height: compact ? 190 : 250)
-                    .background(Color.secondary.opacity(0.05),
+                    .background(NothingColor.cardAlt,
                                 in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
-                        .stroke(Color.secondary.opacity(0.1), lineWidth: 0.5))
+                        .stroke(NothingColor.line, lineWidth: 1))
             }
             .padding(12)
-            .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-            .frame(maxWidth: 480)
+            .flatCardSurface()
+            .frame(maxWidth: .infinity)
 
             VStack(spacing: 10) {
                 escRow
                 customShortcut(on: $useCustomDictation, combo: $customDictation,
                                label: String(localized: "Use a custom shortcut instead of the dictation key"))
             }
-            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -376,161 +478,238 @@ struct WelcomeView: View {
         HStack(spacing: 12) {
             keycap("esc")
             VStack(alignment: .leading, spacing: 1) {
-                Text("Esc cancels dictation").font(.callout.weight(.medium))
+                Text("Esc cancels dictation").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
                 Text("Stops and discards it. Nothing is inserted or saved.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Toggle("Esc cancels dictation", isOn: $escCancel).labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
         .padding(13)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     private func keycap(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .foregroundStyle(.secondary)
+            .font(NothingFont.ui(12, weight: .semibold))
+            .foregroundStyle(NothingColor.soft)
             .frame(minWidth: 34, minHeight: 26)
-            .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.secondary.opacity(0.3), lineWidth: 0.5))
+            .background(NothingColor.cardAlt, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(NothingColor.line, lineWidth: 1))
     }
 
-    // Privacy / architecture: everything runs and stays on this Mac. Quiet surfaces (not stacked
-    // glass) so the slide reads clean and stays light on the glass renderer.
+    // Privacy / architecture: everything runs and stays on this Mac.
     private var quickEditStep: some View {
-        stepScaffold(icon: nil, title: String(localized: "The Quick Edit key"),
+        stepScaffold(step: .quickEdit,
+                     title: serifTitle(String(localized: "The Quick Edit key")),
                      subtitle: String(localized: "Fix text after it lands, by talking instead of typing.")) {
             QuickEditTutorial()
-                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
         }
     }
 
     private var appearanceStep: some View {
-        stepScaffold(icon: "rectangle.on.rectangle", title: String(localized: "Pop-up layout"),
+        stepScaffold(step: .appearance,
+                     title: serifTitle(String(localized: "Pop-up layout")),
                      subtitle: String(localized: "The dictation pop-up and the Quick Edit card, live. Pick layout and position. The theme is fixed: black pop-ups, grey wave.")) {
             AppearanceQuickPicker()
-                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
         }
     }
 
     private var privacyStep: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 8) {
-                Image(systemName: "lock.laptopcomputer")
-                    .font(.system(size: 40, weight: .semibold))
-                    .iconTint(Color.accentColor)
-                    .frame(width: 74, height: 74)
-                Text("Everything stays on your Mac").font(.title.weight(.bold)).multilineTextAlignment(.center)
-                Text("Habla is private by design: no account, no cloud, no tracking. It's yours, running entirely on your computer.")
-                    .font(.body).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 470)
+        stepScaffold(step: .privacy,
+                     title: serifTitle("Everything stays\non your ", italic: "Mac."),
+                     subtitle: String(localized: "Not a promise in small print. It\u{2019}s how the app is built.")) {
+            VStack(spacing: 0) {
+                privacyRow(String(localized: "On-device AI"),
+                           String(localized: "Transcription and cleanup run locally."),
+                           String(localized: " Your voice never leaves this Mac to be turned into text."))
+                hairline
+                privacyRow(String(localized: "Your data"),
+                           String(localized: "Transcripts, history and audio live only on this Mac,"),
+                           String(localized: " and you can delete any of it, any time."))
+                hairline
+                privacyRow(String(localized: "Offline"),
+                           String(localized: "Works offline."),
+                           String(localized: " Planes, trains, bad wifi, dictation keeps working."))
+                hairline
+                privacyRow(String(localized: "Nothing else"),
+                           String(localized: "No account. No cloud. No tracking."),
+                           String(localized: " There is nothing to sign up for and nothing phoning home."))
             }
-            VStack(spacing: 10) {
-                privacyRow("cpu", String(localized: "On-device AI"),
-                           String(localized: "Speech recognition and AI cleanup run entirely on this Mac, with models that ship inside the app. Your voice is turned into text right here."))
-                privacyRow("internaldrive", String(localized: "Your data stays put"),
-                           String(localized: "Transcripts, history, and audio live only on this Mac, in the app's own storage, and you can delete any of it anytime."))
-                privacyRow("wifi.slash", String(localized: "Works offline"),
-                           String(localized: "Dictation needs no network. Nothing is uploaded, and there are no servers to trust."))
-            }
-            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private func privacyRow(_ icon: String, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: icon, tint: .accentColor, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+    private var hairline: some View {
+        Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+    }
+
+    private func privacyRow(_ label: String, _ lead: String, _ rest: String) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            Text(label.uppercased())
+                .font(NothingFont.mono(11, weight: .medium)).tracking(1)
+                .foregroundStyle(NothingColor.accentText)
+                .frame(width: 130, alignment: .leading)
+                .padding(.top, 2)
+            (Text(lead).font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
+                + Text(rest).font(NothingFont.ui(14)).foregroundStyle(NothingColor.soft))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(13)
-        .background(Color.secondary.opacity(0.05),
-                    in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
-            .stroke(Color.secondary.opacity(0.1), lineWidth: 0.5))
+        .padding(.vertical, 11)
     }
 
     // Final page: you're set, the one gesture to remember, and a clearly-labeled name prompt.
     private var readyStep: some View {
         VStack(spacing: 22) {
+            AnimatedMark(size: 56, tint: NothingColor.ink)
             VStack(spacing: 12) {
-                Text("You're all set").font(.largeTitle.weight(.bold))
-                Text(readyLead)
-                    .font(.title3).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 460)
-                Text("And don't let all the panels overwhelm you. The app is ready exactly as it is. Dictate from day one; dive into modes, dictionaries, and commands whenever curiosity strikes.")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 440)
+                Text("You\u{2019}re all set")
+                    .font(NothingFont.display(52))
+                    .foregroundStyle(NothingColor.ink)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 8) {
+                    Text(readyVerb)
+                        .font(NothingFont.ui(16)).foregroundStyle(NothingColor.soft)
+                    keycap(readyKeyName)
+                    Text(readySuffix)
+                        .font(NothingFont.ui(16)).foregroundStyle(NothingColor.soft)
+                }
+                .multilineTextAlignment(.center)
             }
-            VStack(spacing: 8) {
-                Text("What should we call you?").font(.callout.weight(.semibold))
-                Text("Type your name below so AI modes can sign your emails for you instead of writing \u{201C}[Your Name]\u{201D}. It's optional, so feel free to skip it.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 420)
-                nameField.frame(maxWidth: 430)
+            VStack(alignment: .leading, spacing: 0) {
+                readyBullet(lead: String(localized: "Everything here can be changed later in Settings"),
+                            rest: String(localized: ": key, modes, layout, all of it."))
+                hairline
+                readyBullet(lead: String(localized: "Don\u{2019}t let the panels overwhelm you"),
+                            rest: String(localized: ", dictate from day one, and learn the rest as you go."))
             }
+            .frame(maxWidth: 440)
+            HStack(spacing: 14) {
+                Text("What should we call you?")
+                    .font(NothingFont.ui(14, weight: .semibold))
+                    .foregroundStyle(NothingColor.ink)
+                nameField
+                    .frame(width: 300)
+            }
+            .accessibilityLabel("What should we call you? Optional: signs your emails")
         }
+    }
+
+    private func readyBullet(lead: String, rest: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\u{2192}")
+                .font(NothingFont.ui(14)).foregroundStyle(NothingColor.soft)
+                .accessibilityHidden(true)
+            (Text(lead).font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
+                + Text(rest).font(NothingFont.ui(14)).foregroundStyle(NothingColor.soft))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
     }
 
     // MARK: Building blocks
 
-    private func stepScaffold<C: View>(icon: String?, title: String, subtitle: String,
-                                       @ViewBuilder body: () -> C) -> some View {
-        VStack(spacing: 16) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 34, weight: .semibold))
-                    .iconTint(Color.accentColor)
-                    .frame(width: 74, height: 74)
-                    .yapGlass(in: Circle())
-            }
-            VStack(spacing: 8) {
-                Text(title).font(.title.weight(.bold)).multilineTextAlignment(.center)
-                Text(subtitle).font(.body).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 460)
-            }
-            body().padding(.top, 4)
+    /// Serif display title with an optional italic tail, as in the mock headlines.
+    private func serifTitle(_ plain: String, italic: String? = nil, size: CGFloat = 34) -> Text {
+        var text = Text(plain).font(NothingFont.display(size)).foregroundStyle(NothingColor.ink)
+        if let italic {
+            text = text + Text(italic).font(NothingFont.display(size, italic: true)).foregroundStyle(NothingColor.ink)
         }
+        return text
+    }
+
+    /// The STEP caption line, with the small mark at the right edge.
+    private func stepCaption(_ step: Step) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("STEP \(String(format: "%02d", step.rawValue + 1)) · \(step.captionName.uppercased())")
+                .font(NothingFont.mono(11, weight: .medium)).tracking(1.6)
+                .foregroundStyle(NothingColor.soft)
+            Spacer()
+            AnimatedMark(size: 18, tint: NothingColor.soft)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Left-aligned step layout: STEP caption, serif title, soft subtitle, then content.
+    private func stepScaffold<C: View>(step: Step, title: Text, subtitle: String,
+                                       @ViewBuilder body: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            stepCaption(step)
+            VStack(alignment: .leading, spacing: 10) {
+                title
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(NothingFont.ui(14.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 620, alignment: .leading)
+            }
+            body().padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func permissionCard(icon: String, title: String, required: Bool, granted: Bool,
                                 detail: String, grant: @escaping () -> Void) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.title2).iconTint(Color.accentColor)
-                .frame(width: 40, height: 40).yapGlass(in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(title).fontWeight(.semibold)
-                    Text(required ? "Required" : "Recommended")
-                        .font(.caption2).foregroundStyle(.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .regular))
+                    .foregroundStyle(NothingColor.soft)
+                    .frame(width: 40, height: 40)
+                    .innerWell(radius: 9)
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(NothingFont.ui(14.5, weight: .semibold))
+                            .foregroundStyle(NothingColor.ink)
+                        Text((required ? "Required" : "Recommended").uppercased())
+                            .font(NothingFont.mono(9.5, weight: .medium)).tracking(0.8)
+                            .foregroundStyle(required ? NothingColor.accentText : NothingColor.soft)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .overlay(Capsule().stroke(required ? NothingColor.accentText : NothingColor.line, lineWidth: 1))
+                    }
+                    Text(detail)
+                        .font(NothingFont.ui(13))
+                        .foregroundStyle(NothingColor.soft)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if granted {
-                HStack(spacing: 5) {
-                    Circle().fill(.green).frame(width: 8, height: 8)
-                    Text("Granted").font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                VStack(alignment: .trailing, spacing: 8) {
+                    if granted {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.circle").font(.system(size: 13, weight: .semibold))
+                            Text(String(localized: "Granted").uppercased())
+                        }
+                        .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
+                        .foregroundStyle(NothingColor.accentText)
+                    } else {
+                        Text(String(localized: "Not granted").uppercased())
+                            .font(NothingFont.mono(10.5, weight: .medium)).tracking(1)
+                            .foregroundStyle(NothingColor.soft)
+                        Button { grant() } label: {
+                            Text(String(localized: "Grant access\u{2026}"))
+                                .font(NothingFont.ui(13, weight: .medium))
+                                .foregroundStyle(NothingColor.ink)
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .innerWell(radius: NothingRadius.button)
+                                .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .help(String(localized: "Grant access"))
+                    }
                 }
-            } else {
-                Button("Continue") { grant() }.buttonStyle(.solidSecondary).controlSize(.small)
             }
         }
-        .padding(14)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
+        .padding(11)
+        .flatCardSurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(title): \(granted ? String(localized: "Granted") : String(localized: "Not granted"))")
     }
 
     /// A selectable glass option card (radio-style) for the start-dictation behavior. Stretches to
@@ -539,33 +718,33 @@ struct WelcomeView: View {
     /// Optional name captured up front so AI modes (like Email) can sign off with it instead of a
     /// "[Your Name]" placeholder.
     private var nameField: some View {
-        HStack(spacing: 12) {
-            // A visibly recessed text box so it clearly reads as "type here", not a label.
-            TextField("Type your name here", text: Binding(
-                get: { state.settings.userName },
-                set: { state.settings.userName = $0 }))
-                .textFieldStyle(.plain)
-                .font(.body)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .innerWell(radius: Metrics.innerRadius)
-        }
-        .padding(13)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
+        // A visibly recessed text box so it clearly reads as "type here", not a label.
+        TextField(String(localized: "Optional: signs your emails"), text: Binding(
+            get: { state.settings.userName },
+            set: { state.settings.userName = $0 }))
+            .textFieldStyle(.plain)
+            .font(NothingFont.ui(14))
+            .foregroundStyle(NothingColor.ink)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .innerWell(radius: NothingRadius.button)
+            .accessibilityLabel(String(localized: "Your name, optional"))
     }
 
     private func customShortcut(on: Binding<Bool>, combo: Binding<KeyCombo?>, label: String) -> some View {
         VStack(spacing: 10) {
             Toggle(label, isOn: on).toggleStyle(.switch).controlSize(.small)
+                .font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
             if on.wrappedValue {
                 VStack(spacing: 6) {
                     HStack {
-                        Text("Press your keys now:").font(.callout).foregroundStyle(.secondary)
+                        Text("Press your keys now:").font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft)
                         Spacer()
                         HotkeyRecorderField(combo: combo, allowsEmpty: true, autoStart: true)
                             .frame(width: 156, height: 24)
                     }
                     Text(captionFor(combo.wrappedValue))
-                        .font(.caption).foregroundStyle(.tertiary)
+                        .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -603,15 +782,20 @@ struct WelcomeView: View {
     }
 
     /// The gesture the last page tells the user to remember. It names the shortcut they set.
-    private var readyLead: String {
-        if useCustomDictation, let combo = customDictation {
-            return String(localized: "Press \(combo.displayString) anywhere on your Mac and start talking. Everything's changeable later in Settings.")
-        }
-        let name = state.settings.primaryTriggerKey.label
-        if pushToTalk {
-            return String(localized: "Hold \(name) anywhere on your Mac while you talk. Everything's changeable later in Settings.")
-        }
-        return String(localized: "Tap \(name) anywhere on your Mac and start talking. Everything's changeable later in Settings.")
+    private var readyVerb: String {
+        if useCustomDictation, customDictation != nil { return String(localized: "Press") }
+        return pushToTalk ? String(localized: "Hold") : String(localized: "Tap")
+    }
+
+    private var readyKeyName: String {
+        if useCustomDictation, let combo = customDictation { return combo.displayString }
+        return state.settings.primaryTriggerKey.label
+    }
+
+    private var readySuffix: String {
+        pushToTalk && !useCustomDictation
+            ? String(localized: "anywhere while you talk. That\u{2019}s the whole app.")
+            : String(localized: "anywhere and talk. That\u{2019}s the whole app.")
     }
 
     private func finish() {
@@ -652,7 +836,7 @@ private struct ControlsPopupDemo: View {
     var body: some View {
         VStack(spacing: 6) {
             keycap
-            Image(systemName: "arrow.down").font(.caption2).foregroundStyle(.tertiary).opacity(0.55)
+            Image(systemName: "arrow.down").font(.caption2).foregroundStyle(NothingColor.soft).opacity(0.7)
             // THE panel, not a stand-in: the genuine recording pop-up in the user's layout and
             // colors, walked through listening and transcribing by the key above.
             DictationPopupPreview(settings: state.settings, demoPhase: phase)
@@ -665,13 +849,13 @@ private struct ControlsPopupDemo: View {
 
     private var keycap: some View {
         Text(state.settings.primaryTriggerKey.label)
-            .font(.system(size: 13, weight: .semibold, design: .rounded))
+            .font(NothingFont.ui(13, weight: .semibold))
+            .foregroundStyle(NothingColor.ink)
             .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Color.secondary.opacity(keyPressed ? 0.28 : 0.12),
+            .background(keyPressed ? NothingColor.chrome : NothingColor.cardAlt,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.secondary.opacity(0.3), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(NothingColor.line, lineWidth: 1))
             .scaleEffect(keyPressed ? 0.93 : 1)
-            .shadow(color: keyPressed ? Color.accentColor.opacity(0.4) : .clear, radius: 6)
             .animation(.easeOut(duration: 0.12), value: keyPressed)
     }
 
@@ -707,7 +891,7 @@ private struct ControlsPopupDemo: View {
 // MARK: - The live pipeline demo
 
 /// A working replica of the dictation panel that plays the whole pipeline on a loop, in ONE
-/// cohesive glass card: simulated speech animates the real WaveformView and types the raw
+/// cohesive flat card: simulated speech animates the real WaveformView and types the raw
 /// transcript, a number key visibly picks the post-processor, then the formatted result types out.
 private struct PipelineDemoView: View {
     @Environment(AppState.self) private var state
@@ -742,19 +926,19 @@ private struct PipelineDemoView: View {
                     .frame(maxWidth: .infinity)
                 Group {
                     if typedTarget.isEmpty {
-                        Text("Listening\u{2026}").foregroundStyle(.secondary)
+                        Text("Listening\u{2026}").foregroundStyle(NothingColor.soft)
                     } else {
                         TypewriterText(target: typedTarget, fontSize: 13).id("in-\(cycle)")
                     }
                 }
-                .font(.system(size: 13))
+                .font(NothingFont.ui(13))
                 .frame(height: 34, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 chips
             }
             .padding(14)
 
-            Divider().opacity(0.35)
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
 
             // Middle: what's happening.
             HStack(spacing: 6) {
@@ -766,16 +950,16 @@ private struct PipelineDemoView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .animation(.easeInOut(duration: 0.25), value: phase)
 
-            Divider().opacity(0.35)
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
 
             // Bottom: the formatted result.
             Group {
                 if outputTarget.isEmpty {
-                    Text("Your formatted text lands here.").font(.system(size: 13)).foregroundStyle(.tertiary)
+                    Text("Your formatted text lands here.").font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft)
                 } else {
                     TypewriterText(target: outputTarget, fontSize: 13).id("out-\(cycle)")
                 }
@@ -783,9 +967,7 @@ private struct PipelineDemoView: View {
             .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
             .padding(14)
         }
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-            .stroke(phase == .result ? Color.accentColor.opacity(0.4) : Color.secondary.opacity(0.12), lineWidth: 0.75))
+        .flatCardSurface()
         .animation(.easeInOut(duration: 0.3), value: phase)
         .task(id: selected) { await runLoop() }
         .focusable()
@@ -802,18 +984,18 @@ private struct PipelineDemoView: View {
                 let isCurrent = index == selected
                 let isPressed = pressedKey == index
                 Button { selected = index } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 4) {
                         Text("\(index + 1)")
-                            .font(.system(size: 9, weight: .bold).monospacedDigit())
-                            .foregroundStyle(isCurrent ? Color.yapOnProminent : Color.secondary)
-                            .frame(width: 13, height: 13)
-                            .background(isCurrent ? AnyShapeStyle(Color.yapProminentFill) : AnyShapeStyle(Color.secondary.opacity(0.15)), in: Circle())
-                        Text(proc.name).font(.system(size: 10, weight: isCurrent ? .semibold : .regular))
-                            .foregroundStyle(isCurrent ? .primary : .secondary)
+                            .font(NothingFont.ui(9, weight: .semibold))
+                            .foregroundStyle(isCurrent ? Color.black : NothingColor.soft)
+                            .frame(width: 14, height: 14)
+                            .background(isCurrent ? AnyShapeStyle(Color.black.opacity(0.16)) : AnyShapeStyle(NothingColor.chrome), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        Text(proc.name).font(NothingFont.ui(11, weight: isCurrent ? .semibold : .regular))
+                            .foregroundStyle(isCurrent ? Color.black : NothingColor.soft)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(isCurrent ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.06), in: Capsule())
-                    .overlay(Capsule().stroke(isCurrent ? Color.accentColor.opacity(0.5) : Color.secondary.opacity(0.12), lineWidth: 0.5))
+                    .background(isCurrent ? AnyShapeStyle(NothingColor.accent) : AnyShapeStyle(NothingColor.cardAlt), in: Capsule())
+                    .overlay(Capsule().stroke(isCurrent ? Color.clear : NothingColor.line, lineWidth: 1))
                     .scaleEffect(isPressed ? 0.86 : 1)
                     .animation(.spring(duration: 0.25), value: isPressed)
                 }
@@ -890,56 +1072,5 @@ private struct PipelineDemoView: View {
         }
         demoData.bands.whitened = Array(repeating: 0, count: 26)
         demoData.level = 0
-    }
-}
-
-// MARK: - Modes comparison demo
-
-// MARK: - Decorative background
-
-/// A living mesh-gradient aurora behind the welcome content; drifts slowly, holds still under
-/// Reduce Motion.
-private struct AuroraBackground: View {
-    @Environment(\.controlActiveState) private var activeState
-    var reduceMotion: Bool
-
-    private let colors: [Color] = [
-        Color.white.opacity(0.35), Color(white: 0.55).opacity(0.30), Color(white: 0.75).opacity(0.32),
-        Color(white: 0.55).opacity(0.30), Color.white.opacity(0.30), Color(white: 0.55).opacity(0.30),
-        Color(white: 0.75).opacity(0.28), Color.white.opacity(0.30), Color(white: 0.65).opacity(0.34),
-    ]
-
-    var body: some View {
-        // ~20fps, not every display frame: the aurora drifts slowly so this is visually identical,
-        // and it roughly 6x's fewer render transactions behind all the onboarding glass - easing the
-        // load on macOS 26.5's crash-prone DesignLibrary glass renderer.
-        TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: reduceMotion || activeState == .inactive)) { timeline in
-            let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            if #available(macOS 15.0, *), !CompatPreview.legacy {
-                MeshGradient(width: 3, height: 3, points: points(t), colors: colors)
-                    .opacity(0.55)
-                    .blur(radius: 60)
-                    .ignoresSafeArea()
-            } else {
-                // macOS 14: no MeshGradient - a soft static wash keeps the mood without the drift.
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(0.45)
-                    .blur(radius: 60)
-                    .ignoresSafeArea()
-            }
-        }
-    }
-
-    private func points(_ t: Double) -> [SIMD2<Float>] {
-        func wob(_ x: Float, _ y: Float, ax: Double, ay: Double, speed: Double, phase: Double) -> SIMD2<Float> {
-            SIMD2(x + Float(sin(t * speed + phase) * ax), y + Float(cos(t * speed * 1.3 + phase) * ay))
-        }
-        return [
-            SIMD2(0, 0), SIMD2(0.5, 0), SIMD2(1, 0),
-            wob(0, 0.5, ax: 0, ay: 0.10, speed: 0.35, phase: 0),
-            wob(0.5, 0.5, ax: 0.12, ay: 0.10, speed: 0.30, phase: 1.5),
-            wob(1, 0.5, ax: 0, ay: 0.10, speed: 0.40, phase: 3.0),
-            SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
-        ]
     }
 }
