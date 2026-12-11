@@ -39,13 +39,9 @@ struct KeyCombo: Codable, Equatable, Hashable {
 
     /// Spread out for reading: each key stands alone, joined by a padded
     /// plus (⌃ + ⌥ + Space). The compact glyph run (⌃⌥Space) was cramped.
+    /// Glyph order comes from modifierPrefix, the one source for it.
     var displayString: String {
-        var parts: [String] = []
-        if modifiers & KeyCombo.fn      != 0 { parts.append("🌐") }
-        if modifiers & KeyCombo.control != 0 { parts.append("⌃") }
-        if modifiers & KeyCombo.option  != 0 { parts.append("⌥") }
-        if modifiers & KeyCombo.shift   != 0 { parts.append("⇧") }
-        if modifiers & KeyCombo.cmd     != 0 { parts.append("⌘") }
+        var parts = KeyCombo.modifierPrefix(modifiers).map { String($0) }
         let name = KeyCombo.keyName(for: keyCode)
         if !name.isEmpty { parts.append(name) }
         return parts.joined(separator: " + ")

@@ -277,7 +277,7 @@ final class DictationController {
         // Dictation over (or never started): hand the mic tap back to a
         // wanted Settings meter. Preview instances must not touch it.
         if new == .idle, !isPreviewInstance {
-            InputLevelMonitor.shared.resumeAfterDictation()
+            InputLevelMonitor.shared.resume()
         }
         // Keep any loading/status detail during the finishing pipeline; clear it everywhere else.
         switch new {
@@ -386,7 +386,7 @@ final class DictationController {
         // Release the Settings input meter's mic tap so our recorder owns the input alone.
         // Suspend, not stop: the meter stays wanted and resumes at idle, or a
         // dictation would kill it for the rest of the Settings visit.
-        InputLevelMonitor.shared.suspendForDictation()
+        InputLevelMonitor.shared.suspend()
         lastError = nil
         errorResetTask?.cancel()
         sessionID += 1
