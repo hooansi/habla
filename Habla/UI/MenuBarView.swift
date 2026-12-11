@@ -30,7 +30,7 @@ struct MenuBarView: View {
     private var header: some View {
         let live = LiveState(controller)
         return HStack(spacing: 8) {
-            AnimatedMark(size: 20, tint: NothingColor.soft)
+            StaticMark(size: 20, tint: NothingColor.ink)
                 .accessibilityHidden(true)
             PulsingDot(color: live.dotColor, pulses: live.pulses)
             Text(live.word)

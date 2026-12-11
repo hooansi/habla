@@ -301,9 +301,9 @@ struct AnimatedMark: View {
     static let dotRadius: CGFloat = 0.01630 // fraction of width
 }
 
-/// The mark at rest: no timeline, no swell. Dots keep the fixed
-/// left-to-right falloff of the artwork at one tint, so a logo
-/// never pulses behind its wordmark.
+/// The mark at rest: no timeline, no swell, no fade. Every dot takes
+/// the one tint at full strength, so the logo reads as the same flat
+/// static mark everywhere it appears.
 struct StaticMark: View {
     var size: CGFloat = 30
     var tint: Color = .primary
@@ -314,12 +314,10 @@ struct StaticMark: View {
             let originX = (canvasSize.width - artW) / 2, originY = (canvasSize.height - artH) / 2
             let radius = AnimatedMark.dotRadius * artW
             for dot in AnimatedMark.dots {
-                ctx.opacity = 1 - 0.55 * dot.x
                 let center = CGPoint(x: originX + dot.x * artW, y: originY + dot.y * artH)
                 ctx.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)),
                          with: .color(tint))
             }
-            ctx.opacity = 1
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
