@@ -1,4 +1,6 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 /// One dictation, as a flat card. The text and meta are the copy target;
 /// clicks inside Details never copy. Hover or keyboard focus adds Copy
@@ -7,6 +9,17 @@ import SwiftUI
 /// Home shows the newest rows.
 struct DictationRow: View {
     var record: DictationRecord
+    /// Set on History rows: the Delete action appears in Details there.
+    /// Nil on Home, where rows never delete.
+    var onDelete: (() -> Void)? = nil
+    /// Set on History rows: Export text/audio/raw joins the Details actions.
+    var showsExport = false
+    /// Set on History rows: meta carries the full date and the AI marker,
+    /// Copy/Insert stay visible, and the text stays selectable. Home rows
+    /// (today only) keep the leaner meta from the mock.
+    var showsFullMeta = false
+    /// Debug hook: the page asks for this row's Details to open on appear.
+    var autoExpand = false
     @Environment(AppState.self) private var state
     @State private var hovering = false
     @FocusState private var focused: Bool
@@ -23,19 +36,7 @@ struct DictationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The copy target: text, meta, playback progress. Details sit
-            // outside it, so clicks on stage text or the editor never copy.
-            VStack(alignment: .leading, spacing: 8) {
-                Text(record.finalText)
-                    .font(NothingFont.ui(13.5))
-                    .foregroundStyle(NothingColor.ink)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                metaLine
-                if isPlaying { progressLine }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { copy() }
+            copyTarget
             detailsButton
             if showDetails { details }
         }
@@ -48,8 +49,17 @@ struct DictationRow: View {
         .focusable()
         .focused($focused)
         // Debug screenshot hook (yap.debug.historyexpand): open the first row.
+        // Inline publisher, not a stored one: stored publishers on a view
+        // struct do not deliver in practice (the goto hook works inline).
         .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
             if record.id == state.history.records.first?.id { showDetails = true }
+        }
+        // The History page sets this from its own page-level hook (a lazy
+        // List row may not exist yet when the note fires, or may already
+        // have appeared - cover both orderings).
+        .onAppear { if autoExpand { showDetails = true } }
+        .onChange(of: autoExpand) { _, expand in
+            if expand { showDetails = true }
         }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.18), value: showDetails)
@@ -63,14 +73,55 @@ struct DictationRow: View {
         }
     }
 
+    // The copy target: text, meta, playback progress. Details sit
+    // outside it, so clicks on stage text or the editor never copy.
+    private var copyTarget: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            recordText
+            metaLine
+            if isPlaying { progressLine }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { copy() }
+    }
+
+    /// History rows keep the text selectable (as the old History row did);
+    /// Home rows leave the tap-to-copy target plain.
+    @ViewBuilder
+    private var recordText: some View {
+        if showsFullMeta {
+            Text(record.finalText)
+                .font(NothingFont.ui(13.5))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(2)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Text(record.finalText)
+                .font(NothingFont.ui(13.5))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// History spans days, so its meta carries the date; Home is today.
+    private var dateText: String {
+        if showsFullMeta {
+            return record.date.formatted(.dateTime.month().day().hour().minute())
+        }
+        return record.date.formatted(.dateTime.hour().minute())
+    }
+
     private var metaLine: some View {
         HStack(spacing: 8) {
-            Text(record.date.formatted(.dateTime.hour().minute()))
+            Text(dateText)
             Text(record.modeName)
                 .padding(.horizontal, 8).padding(.vertical, 1)
                 .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
             Text(String(localized: "\(words) words"))
             Text(ShellStatusBar.clock(record.durationSeconds))
+            if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
             // Recovery records carry a sentence as their app name. Do not show it as a target.
             if record.outcome == "recovered" {
                 Text(String(localized: "Recovered")).lineLimit(1)
@@ -85,7 +136,7 @@ struct DictationRow: View {
                 }
                 .font(NothingFont.ui(11.5, weight: .medium))
                 .foregroundStyle(NothingColor.ready)
-            } else if hovering || focused {
+            } else if hovering || focused || showsFullMeta {
                 Button(String(localized: "Copy")) { copy() }
                     .buttonStyle(FlatSmallButtonStyle())
                     .help(String(localized: "Copy to the clipboard"))
@@ -142,11 +193,19 @@ struct DictationRow: View {
                 stageField(String(localized: "Delivered text"), delivered)
             }
             if !record.hasAudio { noAudioNote }
+            if record.hasAudio { transport }
             actions
             if editing { editor }
             Text(factLine)
                 .font(NothingFont.mono(10))
                 .foregroundStyle(NothingColor.faint)
+                .fixedSize(horizontal: false, vertical: true)
+            if !extraFacts.isEmpty {
+                Text(extraFacts)
+                    .font(NothingFont.mono(10))
+                    .foregroundStyle(NothingColor.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .transition(.opacity)
     }
@@ -168,12 +227,6 @@ struct DictationRow: View {
 
     private var actions: some View {
         HStack(spacing: 8) {
-            if record.hasAudio {
-                Button(isPlaying ? String(localized: "■ Stop") : String(localized: "▶ Play audio")) {
-                    HistoryAudioPlayer.shared.toggle(record)
-                }
-                .buttonStyle(FlatSmallButtonStyle())
-            }
             Button(String(localized: "Edit")) {
                 // Opening seeds the draft; closing keeps typed changes until Save.
                 if editing { editing = false } else { draft = record.finalText; editing = true }
@@ -193,7 +246,18 @@ struct DictationRow: View {
             Button(String(localized: "Copy cleaned")) { copy() }
                 .buttonStyle(FlatSmallButtonStyle())
                 .help(String(localized: "Copy the cleaned text"))
+            if showsExport {
+                Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
+                    .buttonStyle(FlatSmallButtonStyle())
+                    .help(String(localized: "Insert into the previous app"))
+            }
+            exportMenu
             Spacer()
+            if let onDelete {
+                Button(String(localized: "Delete"), action: onDelete)
+                    .buttonStyle(FlatSmallButtonStyle(destructive: true))
+                    .help(String(localized: "Delete this dictation"))
+            }
         }
     }
 
@@ -248,6 +312,146 @@ struct DictationRow: View {
         return parts.joined(separator: " · ")
     }
 
+    /// The built-in player, in Details: play/pause, scrub, elapsed/total,
+    /// then Reveal and Share for the recording file.
+    private var transport: some View {
+        let player = HistoryAudioPlayer.shared
+        let current = player.playingID == record.id
+        return HStack(spacing: 8) {
+            Button { player.skip(record, by: -5) } label: {
+                Image(systemName: "gobackward.5")
+            }
+            .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .disabled(!current)
+            .help(String(localized: "Back 5 seconds"))
+            .accessibilityLabel(String(localized: "Back 5 seconds"))
+            Button { player.playPause(record) } label: {
+                Image(systemName: current && !player.isPaused ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(NothingColor.ink)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(current && !player.isPaused ? String(localized: "Pause") : String(localized: "Play"))
+            Text(current ? fmt(player.currentTime) : "0:00")
+                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint).monospacedDigit()
+            Slider(value: Binding(
+                get: { current ? player.progress : 0 },
+                set: { player.seek(record, toFraction: $0) }
+            ))
+            .accessibilityLabel(String(localized: "Playback position"))
+            Text(fmt(current ? player.duration : record.durationSeconds))
+                .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint).monospacedDigit()
+            Button { player.skip(record, by: 5) } label: {
+                Image(systemName: "goforward.5")
+            }
+            .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .disabled(!current)
+            .help(String(localized: "Forward 5 seconds"))
+            .accessibilityLabel(String(localized: "Forward 5 seconds"))
+            if let name = record.audioFileName {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([AudioStore.url(for: name)])
+                } label: { Image(systemName: "folder") }
+                    .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                    .help(String(localized: "Show the recording in Finder"))
+                    .accessibilityLabel(String(localized: "Show the recording in Finder"))
+                ShareLink(item: AudioStore.url(for: name)) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                .help(String(localized: "Share the recording"))
+                .accessibilityLabel(String(localized: "Share the recording"))
+            }
+        }
+    }
+
+    private func fmt(_ t: TimeInterval) -> String {
+        String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
+    }
+
+    /// History rows only: export the text, the audio, or copy the raw transcript.
+    @ViewBuilder
+    private var exportMenu: some View {
+        if showsExport {
+            Menu {
+                Button(String(localized: "Export Text…")) { exportText() }
+                Button(String(localized: "Export Audio…")) { exportAudio() }
+                    .disabled(!record.hasAudio)
+                Divider()
+                Button(String(localized: "Copy Raw Transcript")) {
+                    TextInserter.setClipboard(record.rawText)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(String(localized: "Export"))
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                    .font(NothingFont.ui(12, weight: .medium))
+                    .foregroundStyle(NothingColor.ink)
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: NothingRadius.button).fill(NothingColor.cardAlt))
+                    .overlay(RoundedRectangle(cornerRadius: NothingRadius.button)
+                        .strokeBorder(NothingColor.line, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(String(localized: "Export this dictation"))
+            .accessibilityLabel(String(localized: "Export this dictation"))
+        }
+    }
+
+    private static let exportNameFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH.mm"
+        return f
+    }()
+
+    private func exportText() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Dictation \(Self.exportNameFormatter.string(from: record.date)).txt"
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModalInFront() == .OK, let url = panel.url else { return }
+        try? record.finalText.data(using: .utf8)?.write(to: url)
+    }
+
+    private func exportAudio() {
+        guard let name = record.audioFileName else { return }
+        let source = AudioStore.url(for: name)
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Dictation \(Self.exportNameFormatter.string(from: record.date)).caf"
+        panel.allowedContentTypes = [UTType(filenameExtension: "caf") ?? .audio]
+        guard panel.runModalInFront() == .OK, let url = panel.url else { return }
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.copyItem(at: source, to: url)
+    }
+
+    /// The deeper forensics, only when the record carries them: Auto verdict,
+    /// cleanup engine, and the per-stage latency split.
+    private var extraFacts: String {
+        var parts: [String] = []
+        if let verdict = record.autoVerdict {
+            parts.append(String(localized: "Auto: \(verdict)"))
+        }
+        if let model = record.cleanupModel { parts.append(model) }
+        var stages: [String] = []
+        if let w = record.whisperSeconds {
+            stages.append(String(localized: "Transcription \(String(format: "%.1fs", w))"))
+        }
+        if let c = record.cleanupSeconds {
+            stages.append(String(localized: "AI cleanup \(String(format: "%.1fs", c))"))
+        }
+        if let d = record.deliverySeconds {
+            stages.append(String(localized: "Delivery \(String(format: "%.1fs", d))"))
+        }
+        if !stages.isEmpty { parts.append(stages.joined(separator: " · ")) }
+        if showsFullMeta {
+            parts.append(record.hasAudio ? String(localized: "Audio saved with this entry")
+                                         : String(localized: "Audio not kept"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func copy() {
         TextInserter.setClipboard(record.finalText)
         copied = true
@@ -275,10 +479,12 @@ struct DictationRow: View {
 
 /// The small flat outline button used across the redesigned pages.
 struct FlatSmallButtonStyle: ButtonStyle {
+    /// Destructive actions stay flat but read in red.
+    var destructive = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(NothingFont.ui(12, weight: .medium))
-            .foregroundStyle(NothingColor.ink)
+            .foregroundStyle(destructive ? Color.red : NothingColor.ink)
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: NothingRadius.button)

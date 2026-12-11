@@ -53,6 +53,50 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(store.search("").count, 2)
     }
 
+    func testRemoveKeepingAudioAndRestore() {
+        let store = HistoryStore()
+        let older = record("older")
+        var newer = record("newer")
+        newer.date = older.date.addingTimeInterval(60)
+        store.add(older)
+        store.add(newer)
+        // Records sit newest first.
+        XCTAssertEqual(store.records.map(\.finalText), ["newer", "older"])
+
+        let removed = store.removeKeepingAudio(older)
+        XCTAssertEqual(removed?.id, older.id)
+        XCTAssertEqual(store.records.map(\.finalText), ["newer"])
+
+        // Undo puts it back after the newer record, by date.
+        store.restore(older)
+        XCTAssertEqual(store.records.map(\.finalText), ["newer", "older"])
+
+        // A second restore and a remove of an unknown record are no-ops.
+        store.restore(older)
+        XCTAssertEqual(store.records.count, 2)
+        XCTAssertNil(store.removeKeepingAudio(record("ghost")))
+        XCTAssertEqual(store.records.count, 2)
+    }
+
+    func testCommitDeleteRemovesAudioKeptForUndo() throws {
+        let store = HistoryStore()
+        var rec = record("with tone")
+        rec.audioFileName = "tone-test.caf"
+        store.add(rec)
+        let url = AudioStore.url(for: "tone-test.caf")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+
+        // Undoable delete: the record goes, the audio stays.
+        let removed = try XCTUnwrap(store.removeKeepingAudio(rec))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        // Commit: now the audio goes too.
+        store.commitDelete(removed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
     func testTotalWords() {
         let store = HistoryStore()
         store.add(record("a b c"))
