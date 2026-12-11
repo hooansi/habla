@@ -88,6 +88,8 @@ struct ModesView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            // Yellow accent: on-state switches read yellow, thumb right.
+            .tint(NothingColor.accent)
             .navigationTitle("Modes")
             .navigationDestination(for: UUID.self) { id in
                 if let mode = state.modeStore.mode(withID: id) {
