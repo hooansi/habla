@@ -12,6 +12,11 @@ enum HablaWindow {
 struct HablaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        // Register the bundled theme fonts before the first view draws.
+        NothingFont.registerBundledFonts()
+    }
+
     var body: some Scene {
         WindowGroup(id: HablaWindow.main) {
             ContentView()

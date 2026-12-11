@@ -393,6 +393,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.panelpreview"), object: nil, queue: .main) { [weak self] _ in
             self?.previewRecordingPanel()
         }
+        dnc.addObserver(forName: .init("yap.debug.theme"), object: nil, queue: .main) { [weak self] _ in
+            self?.showThemeSpecimen()
+        }
+        // Force the app appearance for VM screenshots: object "dark", "light", or "system".
+        dnc.addObserver(forName: .init("yap.debug.appearance"), object: nil, queue: .main) { note in
+            switch note.object as? String {
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            default: NSApp.appearance = nil
+            }
+        }
         dnc.addObserver(forName: .init("yap.debug.switcher"), object: nil, queue: .main) { [weak self] _ in
             self?.showModeSwitcher()
         }
@@ -1792,6 +1803,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The Dictation page's "Show pop-up": the real recording panel, idle, at its configured
     /// spot for a few seconds so it can be looked at and dragged into place. A dictation that
     /// starts meanwhile owns the panel from then on, so the timed hide steps aside.
+    private var themeSpecimenWindow: NSWindow?
+    // Show the flat-theme specimen sheet. Debug builds only call this path.
+    func showThemeSpecimen() {
+        if let themeSpecimenWindow {
+            themeSpecimenWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
+                              styleMask: [.titled, .closable, .resizable],
+                              backing: .buffered, defer: false)
+        window.title = "Nothing Theme Specimen"
+        window.contentViewController = NSHostingController(rootView: NothingSpecimenView())
+        window.center()
+        window.isReleasedWhenClosed = false
+        themeSpecimenWindow = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
     private var panelPreviewTask: Task<Void, Never>?
     private var stagingPanel: RecordingPanel?
     private var stagingController: DictationController?
