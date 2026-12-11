@@ -268,7 +268,6 @@ struct ContentView: View {
         .frame(width: 200)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(NothingColor.panelAlt)
-        .navigationTitle("Habla · \(destination.label)")
         .overlay(alignment: .trailing) {
             Rectangle()
                 .fill(NothingColor.lineSoft)

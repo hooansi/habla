@@ -60,7 +60,6 @@ struct CommandsView: View {
 
             personalSuggestions   // suggestions live at the BOTTOM now
         }
-        .navigationTitle("Commands")
     }
 
     private var commandList: some View {

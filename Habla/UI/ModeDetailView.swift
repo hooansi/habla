@@ -45,7 +45,6 @@ struct ModeDetailView: View {
             voiceCommandsSection
             footerActions
         }
-        .navigationTitle(draft.name.isEmpty ? String(localized: "Mode") : draft.name)
         .onChange(of: draft) {
             state.modeStore.update(draft)
             if state.settings.activeModeID == mode.id { state.controller.refreshActiveMode() }

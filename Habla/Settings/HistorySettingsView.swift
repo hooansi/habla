@@ -55,7 +55,6 @@ struct HistorySettingsView: View {
             actionBar(results: results)
         }
         .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
-        .navigationTitle("History")
         .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
             expandTargetID = results.first?.id
         }

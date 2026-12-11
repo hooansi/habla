@@ -42,7 +42,6 @@ struct HomeView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .navigationTitle("Home")
         .onAppear { state.permissions.refresh() }
     }
 

@@ -156,10 +156,14 @@ struct SettingsPage<Content: View>: View {
     var body: some View {
         // Scroll indicators stay automatic (the system default): in a short window a page
         // that hides them gives no sign that more content sits below the fold.
+        // The column is fluid: capped at pageWidth, but never wider than the pane.
+        // The window floor leaves a 480pt pane; a fixed 680pt column centred itself
+        // over the sidebar at small window sizes and lost its container.
+        GeometryReader { geo in
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.gap) { content() }
                 .padding(20)
-                .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
+                .frame(width: min(Metrics.pageWidth, max(0, geo.size.width - 40)), alignment: .leading)
                 .frame(maxWidth: .infinity)
         }
                 .overlay(alignment: .top) {
@@ -181,6 +185,7 @@ struct SettingsPage<Content: View>: View {
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
             }
+        }
         }
     }
 }

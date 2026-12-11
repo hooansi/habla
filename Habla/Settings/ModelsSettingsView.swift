@@ -107,7 +107,6 @@ struct ModelsSettingsView: View {
                 }
             }
         }
-        .navigationTitle("Models")
     }
 
     private func modelRow(_ model: ModelInfo) -> some View {

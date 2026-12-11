@@ -28,6 +28,8 @@ struct HablaApp: App {
                 .frame(minWidth: 680, minHeight: 480)
         }
         .windowResizability(.contentMinSize)
+        // No title text: the rail already names the place. Traffic lights stay.
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 920, height: 640)
         .commands { AppCommands(state: appDelegate.state) }
 

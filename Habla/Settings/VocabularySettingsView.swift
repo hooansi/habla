@@ -38,7 +38,6 @@ struct VocabularySettingsView: View {
             }
             .buttonStyle(FlatSmallButtonStyle())
         }
-        .navigationTitle("Words")
         .onAppear { refreshSuggestions() }
     }
 

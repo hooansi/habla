@@ -31,7 +31,6 @@ struct ActionsView: View {
                     .buttonStyle(FlatSmallButtonStyle())
             }
         }
-        .navigationTitle("AI Actions")
     }
 
     private func card(_ action: AIAction) -> some View {

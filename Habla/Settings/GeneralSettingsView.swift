@@ -206,7 +206,6 @@ struct GeneralSettingsView: View {
 
             DictationSections()
         }
-        .navigationTitle("Preferences")
         .onAppear { state.permissions.refresh() }
     }
 

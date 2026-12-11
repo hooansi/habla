@@ -12,7 +12,6 @@ struct AboutView: View {
             communityRow
             diagnosticsRow
         }
-        .navigationTitle("About")
     }
 
     // MARK: Changelog
