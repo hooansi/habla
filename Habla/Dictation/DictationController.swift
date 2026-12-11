@@ -1213,7 +1213,9 @@ final class DictationController {
             ? text : Self.fixSignOffName(in: text, userName: settings.userName)
         yapdiag("finish: text.len=\(text.count) autoInsert=\(settings.autoInsert)")
         guard sid == sessionID else { return }   // cancelled: do not insert or record
-        setPhase(.inserting)
+        // No Inserting stage: delivery prep keeps the transcribing/cleaning
+        // phase until the tail below goes idle. No readout can stick on
+        // Inserting, and every busy-phase guard keeps working unchanged.
         // Scratchpad sessions (Quick Edit instructions, the Utility page) are TOOL INPUT,
         // not dictations: they must never enter History. Left recorded, an instruction
         // like "capitalize everything" became the "last dictation" - Insert Last pasted
@@ -2579,7 +2581,6 @@ final class DictationController {
                 var delivered: TextInserter.DeliveryOutcome?
                 if settings.autoInsert, let target, !text.isEmpty,
                    target.bundleIdentifier != Bundle.main.bundleIdentifier, !target.isTerminated {
-                    setPhase(.inserting)
                     if await activate(target) {
                         delivered = await TextInserter.deliver(text, target: .insertAtCursor,
                                              method: mode.insertionMethod ?? settings.insertionMethod,
