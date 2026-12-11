@@ -328,53 +328,32 @@ struct HomeView: View {
     }
 
     /// Actions, not destinations: always under Recent, as in the mock.
-    /// Quick Edit last needs a last dictation, so it waits while empty.
+    /// The mock lays the three cards in one horizontal row (qa-row):
+    /// equal thirds, 8pt gaps, 18pt above the row (10pt stack spacing
+    /// plus 8pt here). Quick Edit last needs a last dictation, so it
+    /// waits while empty.
     private var quickActions: some View {
         let empty = state.history.records.isEmpty
-        return VStack(spacing: 0) {
-            quickAction(symbol: "square.and.arrow.up",
-                        title: String(localized: "Transcribe a file"),
-                        subtitle: String(localized: "Drop in an .m4a, .mp3 or .wav file.")) {
+        return HStack(alignment: .top, spacing: 8) {
+            QuickActionCard(symbol: "square.and.arrow.up",
+                            title: String(localized: "Transcribe a file"),
+                            subtitle: String(localized: "Drop in an .m4a, .mp3 or .wav file.")) {
                 NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
             }
-            FlatHairline()
-            quickAction(symbol: "pencil.line",
-                        title: String(localized: "Quick Edit last"),
-                        subtitle: String(localized: "Fix the last dictation in place."),
-                        disabled: empty) {
+            QuickActionCard(symbol: "pencil.line",
+                            title: String(localized: "Quick Edit last"),
+                            subtitle: String(localized: "Fix the last dictation in place."),
+                            disabled: empty) {
                 NotificationCenter.default.post(name: .yapQuickEditLast, object: nil)
             }
-            FlatHairline()
-            quickAction(symbol: "plus",
-                        title: String(localized: "Teach a word"),
-                        subtitle: String(localized: "Names and jargon Habla should never miss.")) {
+            QuickActionCard(symbol: "plus",
+                            title: String(localized: "Teach a word"),
+                            subtitle: String(localized: "Names and jargon Habla should never miss.")) {
                 NotificationCenter.default.post(name: .yapShowDestination,
                                                 object: AppDestination.dictionaries.rawValue)
             }
         }
-        .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
-    }
-
-    private func quickAction(symbol: String, title: String, subtitle: String,
-                             disabled: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13))
-                    .foregroundStyle(NothingColor.soft)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(NothingFont.ui(12.5, weight: .medium)).foregroundStyle(NothingColor.ink)
-                    Text(subtitle).font(NothingFont.ui(11.5)).foregroundStyle(NothingColor.soft)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.45 : 1)
+        .padding(.top, 8)
     }
 
     private var emptyState: some View {
@@ -649,5 +628,50 @@ struct TodayStats: Equatable {
         }
         // Typing the same words at 40 wpm, minus the time spent speaking.
         savedMinutes = max(0, Int((Double(words) / 40 - seconds / 60).rounded()))
+    }
+}
+
+/// One quick-action card in the mock qa-row: symbol and semibold title
+/// on one line, subtitle under it. cardAlt fill with a lineSoft border;
+/// hover lifts the fill to card, as the mock hover does.
+private struct QuickActionCard: View {
+    var symbol: String
+    var title: String
+    var subtitle: String
+    var disabled = false
+    var action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 13))
+                        .foregroundStyle(NothingColor.soft)
+                    Text(title)
+                        .font(NothingFont.ui(13, weight: .semibold))
+                        .foregroundStyle(NothingColor.ink)
+                }
+                Text(subtitle)
+                    .font(NothingFont.ui(11.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.card)
+                .fill(hovering ? NothingColor.card : NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.card)
+                .strokeBorder(NothingColor.lineSoft, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
