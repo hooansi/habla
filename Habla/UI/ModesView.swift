@@ -12,48 +12,70 @@ struct ModesView: View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    @Bindable var settings = state.settings
-                    Toggle("Post-transcription analysis", isOn: $settings.aiCleanupEnabled)
-                        .toggleStyle(.switch).controlSize(.small)
-                    if settings.aiCleanupEnabled {
-                        Text("Modes, Auto, and AI cleanup run after each transcription.")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        Text("Off: every dictation is typed exactly as spoken, the fastest path. No AI stage runs.")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 6) {
+                        @Bindable var settings = state.settings
+                        Toggle("Post-transcription analysis", isOn: $settings.aiCleanupEnabled)
+                            .toggleStyle(.switch).controlSize(.small)
+                            .font(NothingFont.ui(13.5, weight: .medium))
+                            .foregroundStyle(NothingColor.ink)
+                        if settings.aiCleanupEnabled {
+                            Text("Modes, Auto, and AI cleanup run after each transcription.")
+                                .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("Off: every dictation is typed exactly as spoken, the fastest path. No AI stage runs.")
+                                .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .padding(12)
+                    .flatCardSurface()
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 5, trailing: 12))
                 }
                 if !state.settings.aiCleanupEnabled {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 7) {
-                                Image(systemName: "sparkles").font(.caption).foregroundStyle(.orange)
-                                Text("Post-transcription analysis is off").font(.callout.weight(.semibold))
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 13)).foregroundStyle(NothingColor.alert)
+                                Text("Post-transcription analysis is off")
+                                    .font(NothingFont.ui(13.5, weight: .semibold))
+                                    .foregroundStyle(NothingColor.ink)
                             }
                             Text("Modes don't run right now - every dictation is typed exactly as spoken, the fastest path. You can still edit modes here so they're ready. Turn analysis on to use them.")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button("Turn On Post-transcription Analysis") {
                                 state.settings.aiCleanupEnabled = true
                             }
-                            .buttonStyle(.borderedProminent).controlSize(.small)
+                            .buttonStyle(FlatSmallButtonStyle())
                         }
+                        .padding(12)
+                        .flatCardSurface()
                         .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 5, trailing: 12))
                     }
                 }
                 Section {
                     HStack(spacing: 7) {
-                        Image(systemName: "hand.tap.fill").font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "hand.tap.fill").font(.system(size: 11)).foregroundStyle(NothingColor.faint)
                         Text("Click any mode to edit its prompt, model, dictionaries, and output.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.horizontal, 4)
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
                 }
                 Section {
                     autoModeRow
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
                 }
                 // ONE flat list, no categories: drag any mode anywhere; the switcher digits
                 // renumber automatically because they simply follow this order.
@@ -64,6 +86,7 @@ struct ModesView: View {
                         }
                 }
             }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .navigationTitle("Modes")
             .navigationDestination(for: UUID.self) { id in
@@ -108,13 +131,16 @@ struct ModesView: View {
         // still flips it on/off without navigating.
         return NavigationLink(value: BuiltInModes.auto.id) {
             HStack(spacing: 10) {
-                Image(systemName: "wand.and.sparkles").iconTint(Color.accentColor).frame(width: 22)
+                Image(systemName: "wand.and.sparkles")
+                    .font(.system(size: 15)).foregroundStyle(NothingColor.soft).frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Auto").font(.body.weight(.medium))
+                    Text("Auto")
+                        .font(NothingFont.ui(13.5, weight: .semibold))
+                        .foregroundStyle(NothingColor.ink)
                     Text(settings.autoContextMode
                          ? "On. It's slot 1 in the mode switcher; press 1 mid-dictation to use it, 2-9 to override once."
                          : "Off. Turn it on to let the app read each dictation and pick the right mode by itself.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
@@ -122,9 +148,10 @@ struct ModesView: View {
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.autoContextMode) { state.controller.refreshActiveMode() }
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
             }
-            .padding(.vertical, 4)
+            .padding(10)
+            .flatCardSurface()
             .contentShape(Rectangle())
         }
     }
@@ -138,24 +165,31 @@ struct ModesView: View {
             : nil
         return NavigationLink(value: mode.id) {
             HStack(spacing: 10) {
-                IconBadge(symbol: mode.iconSystemName, tint: isActive ? .green : .accentColor, size: 26)
+                IconBadge(symbol: mode.iconSystemName,
+                          tint: isActive ? NothingColor.ready : NothingColor.soft, size: 26)
                 // The dictation digit sits right after the icon, before the name.
                 if let digit {
                     Text("\(digit)")
-                        .font(.system(size: 9, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 15, height: 15)
-                        .background(Color.secondary.opacity(0.15), in: Circle())
+                        .font(NothingFont.mono(10, weight: .semibold))
+                        .foregroundStyle(NothingColor.soft)
+                        .frame(width: 18, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(NothingColor.cardAlt))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(NothingColor.lineSoft, lineWidth: 1))
                         .help("Press \(digit) while dictating to switch to this mode")
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(mode.name).lineLimit(1)
+                    Text(mode.name)
+                        .font(NothingFont.ui(13.5, weight: .medium))
+                        .foregroundStyle(NothingColor.ink)
+                        .lineLimit(1)
                     Text(mode.usesAI ? "AI cleanup" : "Verbatim")
-                        .font(.caption2).foregroundStyle(.tertiary)
+                        .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                 }
                 Spacer(minLength: 6)
                 if isActive {
-                    StatusPill(text: String(localized: "Current"), tint: .green)
+                    StatusPill(text: String(localized: "Current"), tint: NothingColor.ready)
                         .accessibilityLabel("Current mode")
                 }
                 // AI cleanup, right on the row: one click to make any mode verbatim and
@@ -173,11 +207,15 @@ struct ModesView: View {
                     .accessibilityLabel("AI cleanup for \(mode.name)")
                 // Obvious "editable" affordance.
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
             }
-            .padding(.vertical, 3)
+            .padding(10)
+            .flatCardSurface()
             .contentShape(Rectangle())
         }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
         .contextMenu {
             if !isActive {
                 Button("Use This Mode") { state.controller.selectMode(mode) }

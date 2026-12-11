@@ -13,7 +13,7 @@ struct ActionsView: View {
     var body: some View {
         SettingsPage {
             Text("AI Actions rewrite whatever text you've selected in any app: improve it, fix grammar, make it shorter, summarize, translate - all entirely on device. Run them from any app: select your text, open the menu bar, and hit Regenerate; you'll see these actions there. They also work on the Utility page.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft).fixedSize(horizontal: false, vertical: true)
 
             CardSection("Where to run them") {
                 Caption("Run these on any text from the Utility page. To rewrite SELECTED text in another app, use the menu bar's Regenerate menu and pick a mode.")
@@ -25,10 +25,10 @@ struct ActionsView: View {
 
             HStack {
                 Button { _ = state.actions.add() } label: { Label("New Action", systemImage: "plus") }
-                    .buttonStyle(.solid)
+                    .buttonStyle(FlatSmallButtonStyle())
                 Spacer()
                 Button("Restore Defaults") { state.actions.restoreDefaults() }
-                    .buttonStyle(.solidSecondary)
+                    .buttonStyle(FlatSmallButtonStyle())
             }
         }
         .navigationTitle("AI Actions")
@@ -42,10 +42,10 @@ struct ActionsView: View {
                 }
                 .labelsHidden().pickerStyle(.menu).frame(width: 70)
                 TextField("Name", text: nameBinding(action))
-                    .textFieldStyle(.plain).font(.headline)
+                    .textFieldStyle(.plain).font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 Spacer()
                 Button { state.actions.delete(action) } label: {
-                    Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Delete action")
@@ -54,14 +54,14 @@ struct ActionsView: View {
             Caption("A general rewrite prompt. It runs on the cleanup model your current mode uses.")
             DisclosureGroup("Instructions") {
                 TextEditor(text: instructionsBinding(action))
-                    .font(.callout)
+                    .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                     .editorBox(minHeight: 90)
                     .padding(.top, 4)
             }
-            .font(.caption)
+            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     // MARK: Bindings

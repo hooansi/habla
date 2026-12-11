@@ -41,6 +41,8 @@ struct ModeDetailView: View {
             dictionaries
             output
             testBench
+            aiActionsSection
+            voiceCommandsSection
             footerActions
         }
         .navigationTitle(draft.name.isEmpty ? String(localized: "Mode") : draft.name)
@@ -65,16 +67,18 @@ struct ModeDetailView: View {
                 IconBadge(symbol: draft.iconSystemName, size: 44)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text(draft.name.isEmpty ? String(localized: "Untitled Mode") : draft.name).font(.title2.weight(.semibold))
-                        if isActive { StatusPill(text: String(localized: "Current"), tint: .green) }
+                        Text(draft.name.isEmpty ? String(localized: "Untitled Mode") : draft.name)
+                            .font(NothingFont.ui(20, weight: .semibold))
+                            .foregroundStyle(NothingColor.ink)
+                        if isActive { StatusPill(text: String(localized: "Current"), tint: NothingColor.ready) }
                     }
                     Text(draft.usesAI ? "Cleans up your words with AI before typing them"
                                       : "Types exactly what you say, word for word")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
                 }
                 Spacer()
                 Button(isActive ? "Current Mode" : "Use This Mode") { state.controller.selectMode(mode) }
-                    .buttonStyle(.solid)
+                    .buttonStyle(FlatSmallButtonStyle())
                     .disabled(isActive)
             }
             // At-a-glance pipeline: what happens to your voice, start to finish, in this mode.
@@ -98,16 +102,19 @@ struct ModeDetailView: View {
 
     private func stepChip(_ icon: String, _ text: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: icon).font(.caption2)
-            Text(text).font(.caption).lineLimit(1)
+            Image(systemName: icon).font(.system(size: 10)).foregroundStyle(NothingColor.faint)
+            Text(text).font(NothingFont.ui(11.5)).lineLimit(1)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(Color.secondary.opacity(0.08), in: Capsule())
-        .foregroundStyle(.secondary)
+        .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+            .fill(NothingColor.cardAlt))
+        .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+            .strokeBorder(NothingColor.lineSoft, lineWidth: 1))
+        .foregroundStyle(NothingColor.soft)
     }
 
     private var stepArrow: some View {
-        Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.tertiary)
+        Image(systemName: "arrow.right").font(.system(size: 9)).foregroundStyle(NothingColor.faint)
     }
 
     private var outputShort: String {
@@ -190,7 +197,10 @@ struct ModeDetailView: View {
                         Button {
                             state.settings.perAppModeOverrides.removeValue(forKey: bundleID)
                         } label: {
-                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                            Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(NothingColor.faint)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help("Stop using this mode in \(AppCatalog.name(for: bundleID))").accessibilityLabel("Stop using this mode in \(AppCatalog.name(for: bundleID))")
@@ -368,20 +378,21 @@ struct ModeDetailView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Instructions").font(.caption).foregroundStyle(.secondary)
+                        Text("Instructions").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                         TextEditor(text: $draft.instructions)
-                            .font(.body)
+                            .font(NothingFont.ui(13.5))
+                            .foregroundStyle(NothingColor.ink)
                             .editorBox(minHeight: 120)
                     }
                     HStack(spacing: 6) {
-                        Text("Start from:").font(.caption).foregroundStyle(.secondary)
+                        Text("Start from:").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                         ForEach(Self.templates, id: \.0) { name, instructions in
                             Button(name) { draft.instructions = instructions }
-                                .buttonStyle(.solidSecondary).controlSize(.small)
+                                .buttonStyle(FlatSmallButtonStyle())
                         }
                     }
                     Caption("Templates replace the instructions above, so tweak from there.")
-                    Text("Context the AI can see").font(.caption).foregroundStyle(.secondary)
+                    Text("Context the AI can see").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                         .padding(.top, 2)
                     Toggle("The app you're dictating into", isOn: $draft.includeAppContext).toggleStyle(.switch).controlSize(.small)
                     Toggle("Text you have selected", isOn: $draft.includeSelectedText).toggleStyle(.switch).controlSize(.small)
@@ -405,14 +416,14 @@ struct ModeDetailView: View {
             SubOptions {
                 if draft.dictionaryIDs != nil {
                     if state.vocabulary.dictionaries.isEmpty {
-                        Caption("No dictionaries yet. Create them in the Dictionaries tab.")
+                        Caption("No dictionaries yet. Create them in the Words place.")
                     } else {
                         ForEach(state.vocabulary.dictionaries) { dict in
                             Toggle(dict.name, isOn: dictionaryBinding(dict.id)).toggleStyle(.switch).controlSize(.small)
                         }
                     }
                 } else {
-                    Caption("This mode applies whichever dictionaries are enabled in the Dictionaries tab.")
+                    Caption("This mode applies whichever dictionaries are enabled in the Words place.")
                 }
             }
         }
@@ -457,7 +468,8 @@ struct ModeDetailView: View {
         CardSection("Try it out",
                     subtitle: "Preview what this mode does to a sample, without dictating.") {
             TextEditor(text: $sampleText)
-                .font(.body)
+                .font(NothingFont.ui(13.5))
+                .foregroundStyle(NothingColor.ink)
                 .editorBox(minHeight: 60)
             HStack {
                 Button {
@@ -469,18 +481,20 @@ struct ModeDetailView: View {
                         Text(draft.usesAI ? "Preview with AI" : "Preview")
                     }
                 }
-                .buttonStyle(.solid)
+                .buttonStyle(FlatSmallButtonStyle())
                 .disabled(isPreviewing || sampleText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Spacer()
             }
             if let previewOutput {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Result").font(.caption).foregroundStyle(.secondary)
+                    Text("Result").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                     Text(previewOutput.isEmpty ? String(localized: "(empty)") : previewOutput)
+                        .font(NothingFont.ui(13))
+                        .foregroundStyle(NothingColor.ink)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.06)))
+                        .innerWell(radius: 6)
                 }
             }
             if let previewError {
@@ -505,6 +519,39 @@ struct ModeDetailView: View {
         }
     }
 
+    // MARK: AI Actions and voice commands
+
+    /// AI Actions and voice commands have no rail place (five places only).
+    /// They live here, next to the modes whose cleanup model runs them, and
+    /// in Settings. The buttons open the full editors.
+    private var aiActionsSection: some View {
+        CardSection("AI Actions", subtitle: "One-shot rewrites for text you select in any app.") {
+            HStack {
+                Text(state.actions.actions.count == 1 ? String(localized: "1 action") : "\(state.actions.actions.count) actions")
+                    .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
+                Spacer()
+                Button("Open AI Actions") { openDestination(.actions) }
+                    .buttonStyle(FlatSmallButtonStyle())
+            }
+        }
+    }
+
+    private var voiceCommandsSection: some View {
+        CardSection("Voice commands", subtitle: "Say a trigger phrase and Habla inserts your text, punctuation, or emoji.") {
+            HStack {
+                Text(state.commands.commands.count == 1 ? String(localized: "1 command") : "\(state.commands.commands.count) commands")
+                    .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
+                Spacer()
+                Button("Open Voice Commands") { openDestination(.commands) }
+                    .buttonStyle(FlatSmallButtonStyle())
+            }
+        }
+    }
+
+    private func openDestination(_ destination: AppDestination) {
+        NotificationCenter.default.post(name: .yapShowDestination, object: destination.rawValue)
+    }
+
     // MARK: Footer
 
     private var footerActions: some View {
@@ -513,21 +560,21 @@ struct ModeDetailView: View {
                 Button("Reset to Default") {
                     if let def = BuiltInModes.all.first(where: { $0.id == mode.id }) { draft = def }
                 }
-                .buttonStyle(.solidSecondary)
+                .buttonStyle(FlatSmallButtonStyle())
             } else {
                 Button("Delete Mode", role: .destructive) {
                     state.modeStore.delete(mode)
                     state.settings.perAppModeOverrides = state.settings.perAppModeOverrides.filter { $0.value != mode.id }
                     NotificationCenter.default.post(name: .yapShowHome, object: nil)
                 }
-                .buttonStyle(SolidButton(tint: .red, prominent: false))
+                .buttonStyle(FlatSmallButtonStyle(destructive: true))
             }
             Spacer()
             Button("Duplicate") {
                 let copy = state.modeStore.duplicate(draft)
                 onSelect(copy.id)
             }
-            .buttonStyle(.solidSecondary)
+            .buttonStyle(FlatSmallButtonStyle())
         }
     }
 

@@ -13,14 +13,15 @@ struct VocabularySettingsView: View {
     var body: some View {
         SettingsPage {
             Text("Dictionaries substitute words and phrases detected in transcripts. Use them to fix the spelling of names, casing, and homophones - like turning \"swift ui\" into \"SwiftUI\". Turn a dictionary off to pause it without deleting it.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft).fixedSize(horizontal: false, vertical: true)
 
             @Bindable var settings = state.settings
             Toggle("Suggest fixes from my dictations", isOn: $settings.smartDictionary)
                 .toggleStyle(.switch).controlSize(.small)
+                .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
                 .onChange(of: settings.smartDictionary) { refreshSuggestions() }
             Text("Habla notices corrections that keep recurring in your history - a name it always has to re-capitalize, a brand it re-spells - and offers them here as one-click substitutions. This runs entirely on your Mac.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint).fixedSize(horizontal: false, vertical: true)
 
             if state.settings.smartDictionary, !suggestions.isEmpty {
                 suggestionsCard
@@ -35,9 +36,9 @@ struct VocabularySettingsView: View {
             } label: {
                 Label("New Dictionary", systemImage: "plus")
             }
-            .buttonStyle(.solid)
+            .buttonStyle(FlatSmallButtonStyle())
         }
-        .navigationTitle("Dictionaries")
+        .navigationTitle("Words")
         .onAppear { refreshSuggestions() }
     }
 
@@ -45,37 +46,37 @@ struct VocabularySettingsView: View {
     private var suggestionsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkles").iconTint(Color.accentColor)
-                Text("Suggested for you").font(.headline)
+                Image(systemName: "sparkles").foregroundStyle(NothingColor.soft)
+                Text("Suggested for you").font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 Spacer()
             }
             Text("Corrections that keep happening in your dictations. Add one and it's applied instantly from then on.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Divider()
+                .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint).fixedSize(horizontal: false, vertical: true)
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
             ForEach(suggestions) { s in
                 HStack(spacing: 8) {
                     Text(s.from).frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "arrow.right").foregroundStyle(.secondary).font(.caption)
+                    Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
                     Text(s.to).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\u{00D7}\(s.count)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("\u{00D7}\(s.count)").font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                         .help("Seen \(s.count) times in your history")
                     Button {
                         state.vocabulary.addReplacement(Replacement(from: s.from, to: s.to))
                         SmartDictionary.dismiss(s)
                         suggestions.removeAll { $0.id == s.id }
-                    } label: { Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor) }
+                    } label: { Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(NothingColor.ink).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Add to your first dictionary").accessibilityLabel("Add to your first dictionary")
                     Button {
                         SmartDictionary.dismiss(s)
                         suggestions.removeAll { $0.id == s.id }
-                    } label: { Image(systemName: "xmark.circle").foregroundStyle(.secondary) }
+                    } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Don't suggest this again").accessibilityLabel("Don't suggest this again")
                 }
-                .font(.callout)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
             }
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     private func refreshSuggestions() {
@@ -87,9 +88,9 @@ struct VocabularySettingsView: View {
     private func dictionaryCard(_ dict: VocabDictionary) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "character.book.closed.fill").iconTint(Color.accentColor)
+                Image(systemName: "character.book.closed.fill").foregroundStyle(NothingColor.soft)
                 TextField("Name", text: nameBinding(dict))
-                    .textFieldStyle(.plain).font(.headline)
+                    .textFieldStyle(.plain).font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 Spacer()
                 Button {
                     if searchOpen.contains(dict.id) {
@@ -100,7 +101,7 @@ struct VocabularySettingsView: View {
                     }
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .foregroundStyle(searchOpen.contains(dict.id) ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(searchOpen.contains(dict.id) ? NothingColor.ink : NothingColor.faint)
                 }
                 .buttonStyle(.plain)
                 .help("Search this dictionary")
@@ -113,10 +114,10 @@ struct VocabularySettingsView: View {
                     }
                     Divider()
                     Button("Delete Dictionary", role: .destructive) { state.vocabulary.deleteDictionary(dict) }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle").font(.system(size: 13)).foregroundStyle(NothingColor.soft) }
                     .menuStyle(.borderlessButton).fixedSize()
             }
-            Divider()
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
             if searchOpen.contains(dict.id) {
                 SearchField(text: Binding(get: { dictSearch[dict.id] ?? "" },
                                           set: { dictSearch[dict.id] = $0 }),
@@ -128,9 +129,9 @@ struct VocabularySettingsView: View {
                     || $0.to.localizedCaseInsensitiveContains(query)
             }
             if dict.replacements.isEmpty {
-                Text("No substitutions yet.").font(.caption).foregroundStyle(.secondary)
+                Text("No substitutions yet.").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
             } else if visible.isEmpty {
-                Text("No substitutions match \u{201C}\(query)\u{201D}.").font(.caption).foregroundStyle(.secondary)
+                Text("No substitutions match \u{201C}\(query)\u{201D}.").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
             } else {
                 // Entries that correct to the same word fold into one group ("Habla, 11
                 // spellings") so a well-covered name takes one row, not a page. Singletons
@@ -145,7 +146,7 @@ struct VocabularySettingsView: View {
             AddReplacementRow { r in state.vocabulary.addReplacement(r, to: dict.id) }
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
 
@@ -184,12 +185,12 @@ struct VocabularySettingsView: View {
     private func singleRow(_ r: Replacement, in dict: VocabDictionary) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "line.3.horizontal")
-                .font(.caption2).foregroundStyle(.tertiary)
+                .font(.system(size: 10)).foregroundStyle(NothingColor.faint)
                 .help("Drag to reorder - substitutions run top to bottom")
                 .draggable(r.id.uuidString)
             TextField("Heard", text: replacementBinding(r, in: dict.id, \.from))
                 .textFieldStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "arrow.right").foregroundStyle(.secondary).font(.caption)
+            Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
             TextField("Replace with", text: replacementBinding(r, in: dict.id, \.to))
                 .textFieldStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
             if r.wholeWord { tag(String(localized: "word")) }
@@ -197,20 +198,20 @@ struct VocabularySettingsView: View {
             // Sound-alikes: for a name like "Ryleigh", map the common mishearings
             // ("rylee", "reilly"...) to this spelling in one click.
             Button("Generate variations") { AppDelegate.shared?.expandSoundAlikes(for: r.to) }
-                .buttonStyle(.solidSecondary).controlSize(.small)
+                .buttonStyle(FlatSmallButtonStyle())
                 .help("Ask the on-device model for likely mishearings of \u{201C}\(r.to)\u{201D} and map them to this spelling")
             Button { state.vocabulary.duplicateReplacement(r, in: dict.id) } label: {
-                Image(systemName: "plus.square.on.square").foregroundStyle(.secondary)
+                Image(systemName: "plus.square.on.square").foregroundStyle(NothingColor.soft)
             }
             .buttonStyle(.plain)
             .help("Duplicate this substitution").accessibilityLabel("Duplicate this substitution")
             Button { state.vocabulary.deleteReplacement(r, in: dict.id) } label: {
-                Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Delete this substitution").accessibilityLabel("Delete this substitution")
         }
-        .font(.callout)
+        .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { items, _ in
             guard let dragged = items.first, let draggedID = UUID(uuidString: dragged) else { return false }
@@ -231,11 +232,11 @@ struct VocabularySettingsView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
                             .rotationEffect(.degrees(open ? 90 : 0))
-                        Image(systemName: open ? "folder.fill" : "folder").iconTint(Color.accentColor).font(.caption)
-                        Text(target).font(.callout.weight(.semibold))
-                        Text("\(items.count) spellings").font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: open ? "folder.fill" : "folder").foregroundStyle(NothingColor.soft).font(.system(size: 12))
+                        Text(target).font(NothingFont.ui(13, weight: .semibold)).foregroundStyle(NothingColor.ink)
+                        Text("\(items.count) spellings").font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                     }
                     .contentShape(Rectangle())
                 }
@@ -243,17 +244,17 @@ struct VocabularySettingsView: View {
                 .help(open ? "Hide the spellings" : "Show the spellings")
                 Spacer()
                 Button("Generate variations") { AppDelegate.shared?.expandSoundAlikes(for: target) }
-                    .buttonStyle(.solidSecondary).controlSize(.small)
+                    .buttonStyle(FlatSmallButtonStyle())
                     .help("Ask the on-device model for likely mishearings of \u{201C}\(target)\u{201D} and map them here")
                 Button {
                     for r in items { state.vocabulary.deleteReplacement(r, in: dict.id) }
                 } label: {
-                    Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Delete every spelling that leads to \u{201C}\(target)\u{201D}").accessibilityLabel("Delete every spelling that leads to \u{201C}\(target)\u{201D}")
             }
-            .font(.callout)
+            .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
             .animation(.easeInOut(duration: 0.18), value: open)
             if open {
                 VStack(alignment: .leading, spacing: 4) {
@@ -264,12 +265,12 @@ struct VocabularySettingsView: View {
                             if r.wholeWord { tag(String(localized: "word")) }
                             if r.caseSensitive { tag(String(localized: "Aa")) }
                             Button { state.vocabulary.deleteReplacement(r, in: dict.id) } label: {
-                                Image(systemName: "minus.circle.fill").foregroundStyle(.red)
+                                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .help("Delete this spelling").accessibilityLabel("Delete this spelling")
                         }
-                        .font(.callout)
+                        .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                     }
                     AddSpellingRow(target: target) { heard in
                         state.vocabulary.addReplacement(Replacement(from: heard, to: target), to: dict.id)
@@ -282,8 +283,11 @@ struct VocabularySettingsView: View {
     }
 
     private func tag(_ t: String) -> some View {
-        Text(t).font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
-            .background(.secondary.opacity(0.15), in: Capsule())
+        Text(t).font(NothingFont.mono(10)).foregroundStyle(NothingColor.soft)
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(NothingColor.lineSoft, lineWidth: 1))
     }
 
     private func exportDictionary(_ dict: VocabDictionary) {
@@ -334,7 +338,7 @@ private struct AddReplacementRow: View {
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
-            Image(systemName: "arrow.right").foregroundStyle(.secondary).font(.caption)
+            Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
             TextField("Replace with", text: $to)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8).padding(.vertical, 4)
@@ -347,10 +351,10 @@ private struct AddReplacementRow: View {
                 onAdd(Replacement(from: f, to: to, caseSensitive: caseSensitive, wholeWord: wholeWord))
                 from = ""; to = ""
             }
-            .buttonStyle(.solidSecondary).controlSize(.small)
+            .buttonStyle(FlatSmallButtonStyle())
             .disabled(from.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .font(.callout)
+        .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
     }
 }
 
@@ -369,10 +373,10 @@ private struct AddSpellingRow: View {
                 .innerWell(radius: 7)
                 .onSubmit(add)
             Button("Add", action: add)
-                .buttonStyle(.solidSecondary).controlSize(.small)
+                .buttonStyle(FlatSmallButtonStyle())
                 .disabled(heard.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        .font(.callout)
+        .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
     }
 
     private func add() {
@@ -400,15 +404,17 @@ struct FlowChips: View {
             ForEach(items) { item in
                 Button(action: item.action) {
                     HStack(spacing: 6) {
-                        Image(systemName: item.icon).font(.caption).iconTint(Color.accentColor)
-                        Text(item.label).font(.callout).lineLimit(1)
+                        Image(systemName: item.icon).font(.system(size: 11)).foregroundStyle(NothingColor.soft)
+                        Text(item.label).font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.ink).lineLimit(1)
                         Spacer(minLength: 0)
-                        Image(systemName: "plus.circle.fill").font(.caption).iconTint(Color.accentColor)
+                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.soft)
                     }
                     .padding(.horizontal, 11).padding(.vertical, 7)
-                    .background(Color.secondary.opacity(0.06), in: Capsule())
-                    .overlay(Capsule().stroke(Color.secondary.opacity(0.12), lineWidth: 0.5))
-                    .contentShape(Capsule())
+                    .background(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                        .fill(NothingColor.cardAlt))
+                    .overlay(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous)
+                        .strokeBorder(NothingColor.line, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help("Add \"\(item.id)\" as a substitution")
