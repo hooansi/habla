@@ -107,7 +107,7 @@ final class RecordingPanel {
     /// on 26.5 would have to animate through NSAnimationContext and crash Liquid Glass. The card
     /// draws its own shadow (margin) so the fixed surround stays invisible.
     static let shadowMargin: CGFloat = 20
-    static let cardMaxHeight: CGFloat = 140
+    static let cardMaxHeight: CGFloat = 280
     static var windowSize: NSSize { NSSize(width: panelWidth + 2 * shadowMargin, height: cardMaxHeight + 2 * shadowMargin) }
 
     init(controller: DictationController, settings: AppSettings) {

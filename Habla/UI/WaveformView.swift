@@ -82,14 +82,16 @@ struct WaveformView: View {
     /// FLAT to the left and right first, and the wave blooms out of them - identical on
     /// a cold mic and a hot one. nil = no damping (steady state).
     var birthAt: Date? = nil
-    /// Dot-matrix rendering (the status-bar dot wave at panel scale): when set, the shared
-    /// envelope is drawn as columns of dots lit up to this many rows each way from the
-    /// centre row, instead of ribbons. nil (the default) keeps ribbons, so the welcome,
+    /// Dot-matrix rendering: the status-bar dot wave (DotWaveReadout) at panel size -
+    /// SAME logic and SAME 3pt dot / 3pt gap matrix, just a wider canvas. When set, the
+    /// live mic history (`levels`, newest at the right edge) is spread across the width;
+    /// with no live history (processing, previews) a slow sine travels instead, drawn
+    /// white while not recording. nil (the default) keeps ribbons, so the welcome,
     /// utility, and quick-edit waves are unchanged. The recording panel sets 2 for its
-    /// expanded and mini layouts and 1 for compact. While sucking, the dots spiral into
-    /// the centre vortex in place of the ribbon ring; while not recording, they draw
-    /// white, the processing state.
+    /// expanded and mini layouts (5 rows) and 1 for compact (3 rows).
     var dotsMaxHalf: Int? = nil
+    /// Mic level history for dot mode (the controller's `levelHistory`).
+    var levels: [Float] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var motion = WaveMotion()
 
@@ -440,14 +442,12 @@ struct WaveformView: View {
         }
     }
 
-    /// Lit half-height for one dot column: the envelope value, shaped by the same
-    /// amplitude scale the ribbons use, quantized to whole rows. Zero lights only the
-    /// centre row. Non-finite input reads as silence, never as full height.
-    static func dotHalfHeight(env value: Double, ampScale: Double, maxHalf: Int) -> Int {
-        let envValue = value.isFinite ? max(0, value) : 0
-        let amp = ampScale.isFinite ? max(0, ampScale) : 0
-        let frac = pow(min(1, envValue * amp * 1.6), 0.72)
-        return min(maxHalf, Int((frac * Double(maxHalf)).rounded()))
+    /// Lit half-height for one dot column - the status-bar dot wave's exact rule
+    /// (DotWaveReadout): scale the level by the centre row, round, clamp. Zero lights
+    /// only the centre row. Non-finite input reads as silence, never as full height.
+    static func dotLit(level: Double, centre: Int) -> Int {
+        let value = level.isFinite ? max(0, level) : 0
+        return min(centre, Int((value * Double(centre) * 1.6).rounded()))
     }
 
     private func draw(_ context: inout GraphicsContext, _ size: CGSize, now: Double, suck: Double = 0, suckSpin: Double = 0) {
@@ -565,9 +565,11 @@ struct WaveformView: View {
         // visible at once (panel + settings preview) drifted to different colors.
         let rgbPhase = now > 0 ? WaveRGBClock.advance(to: now, speed: style.rgbSpeed) : WaveRGBClock.phase
 
-        // Dot mode: the same envelope as a dot matrix instead of ribbons. It reads
-        // this frame's envelope and clock directly, so only the layout's
-        // half-height comes in as a parameter.
+        // Dot mode: the status-bar dot wave (DotWaveReadout) on a bigger canvas -
+        // same 3pt dot / 3pt gap matrix, same level rule, same opacities. Live mic
+        // history spreads across the full width (newest at the right edge); with no
+        // live history the same slow sine travels. No spiral: processing is the wide
+        // pill of travelling white dots, not a vortex.
         if let maxHalf = dotsMaxHalf {
             // The one tint decision per frame, as a typed union: processing
             // draws white, rainbow cycles hue per column, and a fixed tint
@@ -581,48 +583,40 @@ struct WaveformView: View {
             } else {
                 .fixed(style.strength >= 0.999 ? fixedTint : Self.vivid(fixedTint, style.strength))
             }
-            let pitch = 7.0 * Double(scale)
-            let dotSide = pitch * 0.45
-            let columns = max(4, Int(Double(size.width) / pitch))
-            let gridWidth = Double(columns) * pitch
-            let originX = (Double(size.width) - gridWidth) / 2
-            let centreX = Double(size.width) / 2
-            let maxRadius = max(1.0, hypot(centreX, Double(maxHalf) * pitch))
+            let liveHistory = isActive && !levels.isEmpty ? levels : nil
+            let dot: CGFloat = 3
+            let gap: CGFloat = 3
+            let step = dot + gap
+            let columns = max(8, Int(CGFloat(size.width) / step))
+            let rows = 2 * maxHalf + 1
+            let centre = maxHalf
+            let totalHeight = CGFloat(rows) * dot + CGFloat(rows - 1) * gap
+            let top = (CGFloat(size.height) - totalHeight) / 2
             for column in 0..<columns {
                 let across = (Double(column) + 0.5) / Double(columns)
-                let sample = env[min(steps, Int(across * Double(steps)))]
-                let half = Self.dotHalfHeight(env: sample, ampScale: ampScale, maxHalf: maxHalf)
-                let baseX = originX + (Double(column) + 0.5) * pitch
+                let level: CGFloat
+                if let liveHistory {
+                    let index = min(liveHistory.count - 1,
+                                    Int(Double(column + 1) / Double(columns) * Double(liveHistory.count)))
+                    level = CGFloat(liveHistory[index])
+                } else {
+                    level = 0.35 + 0.3 * CGFloat(sin(now * 3 - Double(column) * 0.35))
+                }
+                let lit = Self.dotLit(level: Double(level), centre: centre)
                 let rawHue = (rgbPhase + across * 0.25).truncatingRemainder(dividingBy: 1)
                 let dotColor: Color = switch tint {
                 case .processing: .white
                 case .rainbow: Self.vivid(Color(hue: rawHue < 0 ? rawHue + 1 : rawHue, saturation: 0.85, brightness: 1), style.strength)
                 case .fixed(let color): color
                 }
-                for row in -maxHalf...maxHalf where abs(row) <= half {
-                    let distance = abs(row)
-                    let local = row == 0
-                        ? max(0.35, 1 - 0.3 * min(1, sample * ampScale))
+                for row in 0..<rows {
+                    let distance = abs(row - centre)
+                    guard distance <= lit || row == centre else { continue }
+                    let opacity = row == centre
+                        ? max(0.35, 1 - Double(level) * 0.3)
                         : 1 - Double(distance) * 0.22
-                    let opacity = max(0, local * (suck > 0 ? 0.55 + 0.45 * suck : ((isActive || sucking) ? 1.0 : 0.55)))
-                    var dotX = baseX
-                    var dotY = midY + Double(row) * pitch
-                    if suck > 0 {
-                        let deltaX = dotX - centreX
-                        let deltaY = dotY - midY
-                        let radius = hypot(deltaX, deltaY)
-                        let fall = radius / maxRadius
-                        let shrink = 1 - 0.88 * suck * (0.3 + 0.7 * fall)
-                        let angle = suck * 3.0 * (1.2 - fall) + max(0, suckSpin - 0.65) * 2.2 * (1.2 - fall)
-                        let cosA = cos(angle)
-                        let sinA = sin(angle)
-                        let rotX = deltaX * shrink
-                        let rotY = deltaY * shrink
-                        dotX = centreX + rotX * cosA - rotY * sinA
-                        dotY = midY + rotX * sinA + rotY * cosA
-                    }
-                    guard dotX.isFinite, dotY.isFinite, opacity > 0 else { continue }
-                    let rect = CGRect(x: dotX - dotSide / 2, y: dotY - dotSide / 2, width: dotSide, height: dotSide)
+                    guard opacity > 0 else { continue }
+                    let rect = CGRect(x: CGFloat(column) * step, y: top + CGFloat(row) * step, width: dot, height: dot)
                     context.fill(Path(ellipseIn: rect), with: .color(dotColor.opacity(opacity)))
                 }
             }
