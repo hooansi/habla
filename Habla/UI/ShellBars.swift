@@ -131,26 +131,18 @@ struct ShellStatusBar: View {
         .accessibilityValue(accessibilityText)
     }
 
+    /// Controls only. Progress lives in the dictate strip below: the wave
+    /// and clock there say the same thing, so the bar does not repeat it.
     @ViewBuilder private var trailing: some View {
         if controller.isRecording {
-            DotWaveReadout(controller: controller, tint: live.waveTint)
-                .frame(width: 150, height: 27)
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                Text(Self.clock(controller.recordingElapsed))
-                    .font(NothingFont.dot(14))
-                    .foregroundStyle(live.clockColor)
-            }
             transportButton(controller.isPaused ? String(localized: "Resume") : String(localized: "Pause")) { controller.togglePause() }
             // Listening reads Pause / Stop / Cancel. Paused reads Resume /
             // Finish / Discard: Finish inserts what you have, Discard drops it.
             transportButton(controller.isPaused ? String(localized: "Finish") : String(localized: "Stop")) { controller.toggle() }
             transportButton(controller.isPaused ? String(localized: "Discard") : String(localized: "Cancel")) { controller.cancel() }
-        } else if controller.isBusy {
-            DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
-                .frame(width: 150, height: 27)
         }
-        // At rest the strip stays clean: the delivery banner below it carries
-        // the ending while it is fresh.
+        // At rest and while busy the bar stays clean: the strip carries the
+        // wave, and the delivery banner below it carries the ending.
     }
 
     private func transportButton(_ title: String, action: @escaping () -> Void) -> some View {
