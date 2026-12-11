@@ -100,9 +100,20 @@ struct ContentView: View {
     var body: some View {
         // One flush rail plus detail. Use no system split view.
         // The system sidebar floats as an inset panel on this OS.
+        // Read the mode name once. Both bars share it, so they agree.
+        let modeName = state.controller.activeMode.name
         HStack(spacing: 0) {
             sidebar
-            detail
+            VStack(spacing: 0) {
+                ShellStatusBar(state: state, modeName: modeName)
+                // Interim strip placement, outside the scroll-fade mask below.
+                // The Home rebuild folds it into its card.
+                if destination == .home {
+                    DictateStrip(controller: state.controller, modeName: modeName)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 14)
+                }
+                detail
                 // Fade content out under the navigation title as it scrolls up, so a section
                 // name like "Commands" never collides with the page content. The fade must span
                 // the whole title-bar band (not just the very top), so it's a tall, soft ramp.
@@ -118,6 +129,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         // No focusEffectDisabled here: Full Keyboard Access users need the focus ring to
         // see where Tab has taken them.
@@ -202,10 +214,6 @@ struct ContentView: View {
             .padding(.bottom, 10)
             .accessibilityHidden(true)
 
-            railStatus
-                .padding(.horizontal, 8)
-                .padding(.bottom, 10)
-
             ForEach(Self.railDestinations) { dest in
                 railItem(dest)
             }
@@ -256,49 +264,13 @@ struct ContentView: View {
         .frame(width: 200)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(NothingColor.panelAlt)
-        .navigationTitle("Habla")
+        .navigationTitle("Habla · \(destination.label)")
         .overlay(alignment: .trailing) {
             Rectangle()
                 .fill(NothingColor.lineSoft)
                 .frame(width: 1)
                 .ignoresSafeArea()
         }
-    }
-
-    /// One status line in the rail. Keep transport while recording.
-    /// Replace this row with the main-pane strip in the next diff.
-    private var railStatus: some View {
-        let controller = state.controller
-        let dotColor: Color = controller.isRecording && !controller.isPaused
-            ? NothingColor.accent : (controller.isBusy || controller.isPaused ? NothingColor.soft : NothingColor.ready)
-        return HStack(spacing: 8) {
-            Circle().fill(dotColor).frame(width: 8, height: 8)
-            Text(controller.isPaused ? String(localized: "Paused") : controller.statusText)
-                .font(NothingFont.ui(12.5, weight: .semibold))
-                .foregroundStyle(NothingColor.ink)
-                .lineLimit(1)
-            Text(controller.activeMode.name)
-                .font(NothingFont.mono(10.5))
-                .foregroundStyle(NothingColor.faint)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            if controller.isRecording {
-                Button { controller.togglePause() } label: {
-                    Image(systemName: controller.isPaused ? "play.fill" : "pause.fill").font(.system(size: 10, weight: .semibold))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(NothingColor.soft)
-                .accessibilityLabel(controller.isPaused ? "Resume dictation" : "Pause dictation")
-                Button { controller.toggle() } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 10, weight: .semibold))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(NothingColor.soft)
-                .accessibilityLabel("Stop dictation")
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.statusText)
     }
 
     private func railItem(_ dest: AppDestination) -> some View {
@@ -389,118 +361,4 @@ struct ContentView: View {
         modePath = [mode.id]
     }
 
-}
-
-/// Sidebar header showing live dictation state, a pause control, and a one-click record
-/// toggle. This is the always-visible way to start and stop dictation from inside the app.
-struct StatusStrip: View {
-    let controller: DictationController
-    @Environment(AppState.self) private var state
-
-    /// The strip's icon MIRRORS the user's menu bar icon style in EVERY state - idle,
-    /// recording (filled + record-red), and paused - so the app's corner and the menu bar
-    /// always tell the same story with the same face.
-    private var stripSymbol: String {
-        let style = state.settings.menuBarIconStyle
-        if controller.isPaused { return "pause.fill" }
-        if controller.isRecording {
-            switch style {
-            case .habla, .microphone: return "mic.fill"
-            case .waveform: return "waveform"
-            case .bubble: return "bubble.left.fill"
-            case .dot: return "circle.fill"
-            }
-        }
-        switch style {
-        case .habla, .microphone: return "mic"
-        case .waveform: return "waveform"
-        case .bubble: return "bubble.left"
-        case .dot: return "circle.fill"
-        }
-    }
-
-    var body: some View {
-        let processing = controller.isBusy && !controller.isRecording
-        HStack(spacing: 10) {
-            // The icon is a status light: style-matched when idle, record-red while listening,
-            // and a spinner while processing (the same story the menu bar icon tells). Stable
-            // ZStack structure per the glass rules - pieces cross-fade, never swap.
-            ZStack {
-                if state.settings.menuBarIconStyle == .habla, !controller.isPaused {
-                    // The Habla mark in every state, like the menu bar: record-red while listening.
-                    Image("HablaGlyph")
-                        .renderingMode(.template).resizable().scaledToFit()
-                        .padding(5)
-                        .iconTint(controller.isRecording ? .yapRecord : .primary)
-                        .frame(width: 28, height: 28)
-                        .innerWell(radius: Metrics.badgeRadius)
-                        .opacity(processing ? 0 : 1)
-                        .accessibilityHidden(true)
-                } else {
-                    IconBadge(symbol: stripSymbol,
-                              tint: controller.isRecording && !controller.isPaused ? .yapRecord : .primary,
-                              size: 28)
-                        .opacity(processing ? 0 : 1)
-                }
-                ProgressView().controlSize(.small)
-                    .opacity(processing ? 1 : 0)
-            }
-            // Fixed-width text block: "Ready" -> "Listening…" -> "Transcribing…" must swap WITHOUT
-            // changing this view's size (phase flips must never relayout the glass window).
-            VStack(alignment: .leading, spacing: 1) {
-                Text(controller.isPaused ? String(localized: "Paused") : controller.statusText).font(.caption.weight(.medium)).lineLimit(1)
-                Text(controller.activeMode.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
-            // Circular transport controls - the same language as the panel and menu-bar popover.
-            // Cancel LEADS the row (the discard escape hatch stays away from stop/insert).
-            Button { controller.cancel() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.secondary.opacity(0.14)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .opacity(controller.isRecording ? 1 : 0)
-            .allowsHitTesting(controller.isRecording)
-            .help("Cancel and discard")
-            .accessibilityLabel("Cancel dictation")
-            .accessibilityHidden(!controller.isRecording)
-            Button { controller.togglePause() } label: {
-                Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.secondary.opacity(0.14)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .opacity(controller.isRecording ? 1 : 0)
-            .allowsHitTesting(controller.isRecording)
-            .help(controller.isPaused ? "Resume" : "Pause")
-            .accessibilityLabel(controller.isPaused ? "Resume dictation" : "Pause dictation")
-            .accessibilityHidden(!controller.isRecording)
-            Button { controller.toggle() } label: {
-                Image(systemName: "stop.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.red)
-                    .frame(width: 28, height: 28)
-                    .background(Circle().fill(Color.secondary.opacity(0.14)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .opacity(controller.isRecording ? 1 : 0)
-            .allowsHitTesting(controller.isRecording)
-            .help("Stop dictation")
-            .accessibilityLabel("Stop dictation")
-            .accessibilityHidden(!controller.isRecording)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .overlay(Divider(), alignment: .bottom)
-        .accessibilityElement(children: .contain)
-        .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.statusText)
-    }
 }
