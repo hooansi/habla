@@ -14,8 +14,7 @@ struct WelcomeWindowRoot: View {
 
     var body: some View {
         WelcomeView(isPresented: $presented)
-            .frame(minWidth: 560, minHeight: 440)
-            .toolbar(.hidden, for: .windowToolbar)
+            .frame(minWidth: 560, minHeight: 440).toolbar(.hidden, for: .windowToolbar).tint(NothingColor.accent)
             .onChange(of: presented) { _, isPresented in
                 if !isPresented { swapToMainWindow() }
             }

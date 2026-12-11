@@ -122,6 +122,9 @@ struct ContentView: View {
         // varying opacities (an element of transparency in the secondary layers) instead of one
         // flat solid fill - no gradients.
         .symbolRenderingMode(.hierarchical)
+        // Theme accent, set once for the whole window: every switch reads
+        // on by its yellow track (thumb right), in every screen.
+        .tint(NothingColor.accent)
         .onAppear {
             if !state.settings.hasCompletedOnboarding {
                 // First run: the welcome window replaces this one until setup finishes.
