@@ -76,24 +76,24 @@ struct InputVolumeNotice: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Image(systemName: "speaker.wave.1")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(NothingColor.alert)
                         Text("Your Mac's input volume is at \(Int((volume * 100).rounded()))%")
-                            .font(.caption.weight(.semibold))
+                            .font(NothingFont.ui(12, weight: .semibold)).foregroundStyle(NothingColor.ink)
                     }
                     Text("At this level quiet speech reaches the app at almost the room's own level, and no boost afterwards can separate the two. Raising the input volume is the one change that helps most.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         Button("Raise to 80%") {
                             if InputVolume.set(0.8, deviceUID: state.settings.inputDeviceUID) { raised = true; refresh() }
                         }
-                        .buttonStyle(.solidSecondary).controlSize(.small)
+                        .buttonStyle(FlatSmallButtonStyle())
                         Button("Open Sound Settings") {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") {
                                 NSWorkspace.shared.open(url)
                             }
                         }
-                        .buttonStyle(.solidSecondary).controlSize(.small)
+                        .buttonStyle(FlatSmallButtonStyle())
                     }
                 }
                 .padding(.top, 2)

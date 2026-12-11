@@ -13,9 +13,9 @@ struct GeneralSettingsView: View {
             set: { if let combo = $0 { settings.hotkey = combo } })   // never cleared (allowsEmpty: false)
         SettingsPage {
             CardSection("Shortcuts") {
-                // The dictation key and the Quick Edit key live on their own pages, where their
-                // behavior is explained; this card holds everything else, one visual grammar.
-                LinkCaption("The dictation key is on the [Dictation page](yap://dictation) and the Quick Edit key on the [Quick Edit page](yap://quickEdit).")
+                // The dictation key is in Keys below (folded in, Engine diff);
+                // the Quick Edit key lives in Advanced. This card holds the rest.
+                Caption("The dictation key is in Keys below. The Quick Edit key is in Advanced settings.")
                 hotkeyRow(String(localized: "Backup shortcut"), combo: startStop, allowsEmpty: false,
                           defaultCombo: .default,
                           onChange: { AppDelegate.shared?.reloadHotkey() })
@@ -33,13 +33,13 @@ struct GeneralSettingsView: View {
                    !state.permissions.accessibilityGranted {
                     Caption("The dictation key needs Accessibility. Grant it on the Home screen; the backup works without it.")
                 }
-                Divider().opacity(0.25).padding(.vertical, 6)
+                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 6)
 
                 // GROUP 2 - editing by voice.
                 hotkeyRow(String(localized: "Redo last dictation"), combo: $settings.redoLastHotkey, allowsEmpty: true,
                           onChange: { AppDelegate.shared?.reloadRedoHotkey() })
 
-                Divider().opacity(0.25).padding(.vertical, 6)
+                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 6)
 
                 // GROUP 3 - while dictating.
                 hotkeyRow(String(localized: "Pause / resume"), combo: $settings.pauseHotkey, allowsEmpty: true,
@@ -52,7 +52,7 @@ struct GeneralSettingsView: View {
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.cancelOnDoubleEscape) { AppDelegate.shared?.reloadCancelKey() }
 
-                Divider().opacity(0.25).padding(.vertical, 6)
+                Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 6)
 
                 // GROUP 4 - afterwards.
                 hotkeyRow(String(localized: "Paste recent dictation"), combo: $settings.historyPaletteHotkey, allowsEmpty: true,
@@ -60,11 +60,8 @@ struct GeneralSettingsView: View {
                 Caption("Click a field, hold any modifiers, then press a key. Right-click to clear or reset.")
             }
             .overlay(
-                RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous)
-                    .stroke(LinearGradient(colors: [.green, .mint],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            lineWidth: 2.5)
-                    .shadow(color: .green.opacity(0.45), radius: 10)
+                RoundedRectangle(cornerRadius: NothingRadius.card, style: .continuous)
+                    .strokeBorder(NothingColor.ready, lineWidth: 2)
                     .opacity(highlightShortcuts ? 1 : 0)
                     .allowsHitTesting(false)
             )
@@ -82,7 +79,7 @@ struct GeneralSettingsView: View {
                 if settings.autoContextMode, settings.userName.trimmingCharacters(in: .whitespaces).isEmpty {
                     SubOptions {
                         Text("One thing Auto mode needs: your name, so emails are signed by you and never with a made-up placeholder.")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                             .fixedSize(horizontal: false, vertical: true)
                         NameCaptureField()
                     }
@@ -91,7 +88,7 @@ struct GeneralSettingsView: View {
                 Button("Edit it here") {
                     NotificationCenter.default.post(name: .yapShowMode, object: BuiltInModes.auto.id)
                 }
-                .buttonStyle(.link).font(.caption)
+                .buttonStyle(FlatSmallButtonStyle())
             }
 
             CardSection("Microphone") {
@@ -107,18 +104,28 @@ struct GeneralSettingsView: View {
                     InputLevelMonitor.shared.restart()
                 }
                 Caption("Which microphone Habla listens to. If the chosen one is unplugged, it falls back to the system default.")
-                Text("Live input level").font(.caption).foregroundStyle(.secondary)
+                Text("Live input level").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                 LiveInputMeter()   // isolated observer - only the bar re-renders
                 MicHealthReadout() // live SNR verdict + guidance, same render isolation
                 InputVolumeNotice()
+                // Folded in from the dictation sections (Engine diff): the health
+                // notice and auto-amplify live with the rest of the mic controls.
+                InputHealthNotice()
+                Toggle("Auto-amplify quiet speech", isOn: $settings.autoAmplifyInput)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
+                    .onChange(of: settings.autoAmplifyInput) { InputLevelMonitor.shared.autoAmplify = settings.autoAmplifyInput }
+                SubOptions {
+                    Caption("Whisper-quiet speech is lifted to full clarity automatically; both run entirely on device.")
+                }
                 Toggle("Keep the microphone warm", isOn: $settings.keepMicWarm)
                     .toggleStyle(.switch).controlSize(.small)
                 SubOptions {
                     if settings.keepMicWarm {
                         HStack {
-                            Text("Stay warm for").font(.caption).foregroundStyle(.secondary)
+                            Text("Stay warm for").font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                             Slider(value: $settings.micWarmMinutes, in: 1...30, step: 1).accessibilityLabel("Stay warm for")
-                            Text("\(Int(settings.micWarmMinutes)) min").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Text("\(Int(settings.micWarmMinutes)) min").font(NothingFont.mono(11)).foregroundStyle(NothingColor.soft).monospacedDigit()
                                 .frame(width: 48, alignment: .trailing)
                         }
                         Caption("Ready instantly for the next dictation. The mic indicator stays on while warm.")
@@ -126,13 +133,13 @@ struct GeneralSettingsView: View {
                         Caption("The mic shuts off after each dictation; the next one may miss the first second.")
                     }
                 }
-                LinkCaption("Noise reduction and auto-amplify are on the [Dictation page](yap://dictation).")
+                Caption("Noise reduction runs in the transcription pipeline.")
                 HStack(spacing: Space.m) {
                     Text("Input boost").frame(width: 84, alignment: .leading)
                     Slider(value: $settings.inputGain, in: 1...12).accessibilityLabel("Input boost")
                         .onChange(of: settings.inputGain) { InputLevelMonitor.shared.gain = Float(settings.inputGain) }
                     Text(String(format: "%.1f\u{00D7}", settings.inputGain))
-                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        .font(NothingFont.mono(11)).foregroundStyle(NothingColor.soft).monospacedDigit()
                         .frame(width: 42, alignment: .trailing)
                 }
                 Caption("Speak now and watch the meter. Raise the boost until normal speech reaches the green-to-yellow zone without sitting in the red.")
@@ -193,9 +200,11 @@ struct GeneralSettingsView: View {
                     permissionPill(granted: state.permissions.accessibilityGranted, on: String(localized: "Accessibility on"), off: String(localized: "Accessibility needed to paste"), optional: true)
                     Spacer()
                     Button("Review setup") { NotificationCenter.default.post(name: .yapShowHome, object: nil) }
-                        .buttonStyle(.solidSecondary).controlSize(.small)
+                        .buttonStyle(FlatSmallButtonStyle())
                 }
             }
+
+            DictationSections()
         }
         .navigationTitle("Preferences")
         .onAppear { state.permissions.refresh() }
@@ -230,9 +239,9 @@ struct GeneralSettingsView: View {
     private func permissionPill(granted: Bool, on: String, off: String, optional: Bool = false) -> some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(granted ? Color.green : (optional ? Color.secondary.opacity(0.5) : Color.orange))
+                .fill(granted ? NothingColor.ready : (optional ? NothingColor.faint : NothingColor.alert))
                 .frame(width: 7, height: 7)
-            Text(granted ? on : off).font(.caption).foregroundStyle(.secondary)
+            Text(granted ? on : off).font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
         }
     }
 }

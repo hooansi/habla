@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The dedicated "Quick Edit" page: everything about editing text by voice - the key
-/// and whether it is on, spoken corrections after a dictation, where the pop-up appears,
-/// the model that applies the edits, and how the flow works.
-struct QuickEditPage: View {
+/// Quick Edit, folded into Settings > Advanced (Engine diff): everything
+/// about editing text by voice - the key and whether it is on, spoken
+/// corrections after a dictation, where the pop-up appears, and the model
+/// that applies the edits.
+struct QuickEditSections: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
         @Bindable var settings = state.settings
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
+        VStack(alignment: .leading, spacing: Space.l) {
                 CardSection("How it works", subtitle: "Select text anywhere, press your Quick Edit key, and say the change.") {
                     QuickEditTutorial.QuickEditDemo()
                     Caption("Works with rewrites (\u{201C}make this formal\u{201D}), fixes (\u{201C}capitalize this\u{201D}), and \u{201C}add this to my dictionary\u{201D} to teach spellings forever.")
@@ -27,7 +27,7 @@ struct QuickEditPage: View {
                         SubOptions {
                             AdaptiveRow {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "pencil.line").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                                    Image(systemName: "pencil.line").font(.system(size: 11)).foregroundStyle(NothingColor.soft).frame(width: 16)
                                     Text("Responds to")
                                     Picker("Responds to", selection: $settings.quickEditTrigger) {
                                         ForEach(ModifierTrigger.allCases.filter { $0 != .off }) { Text($0.label).tag($0) }
@@ -65,7 +65,7 @@ struct QuickEditPage: View {
                                 ? "Right after text lands, \u{201C}scratch that\u{201D} removes it and \u{201C}replace X with Y\u{201D} fixes it, no key needed. Only an exact whole phrase counts, within 30 seconds."
                                 : "Spoken phrases like \u{201C}scratch that\u{201D} are inserted as ordinary text.")
                         if settings.quickEditDetection, !settings.autoInsert {
-                            Caption("Needs Insert text automatically, which is off on the Dictation page.")
+                            Caption("Needs Insert text automatically, which is off in General settings.")
                         }
                     }
                 }
@@ -73,7 +73,7 @@ struct QuickEditPage: View {
                 CardSection("Position") {
                     AdaptiveRow {
                         HStack(spacing: 8) {
-                            Image(systemName: "rectangle.bottomthird.inset.filled").font(.caption).iconTint(Color.accentColor).frame(width: 16)
+                            Image(systemName: "rectangle.bottomthird.inset.filled").font(.system(size: 11)).foregroundStyle(NothingColor.soft).frame(width: 16)
                             Text("Pop-up opens at")
                             Picker("Pop-up opens at", selection: $settings.quickEditPosition) {
                                 ForEach(PanelPosition.allCases) { Text($0.label).tag($0) }
@@ -87,7 +87,7 @@ struct QuickEditPage: View {
                         }
                     } trailing: {
                         Button("Show pop-up") { QuickEditWindow.shared.preview() }
-                            .buttonStyle(.solidSecondary).controlSize(.small)
+                            .buttonStyle(FlatSmallButtonStyle())
                     }
                     Toggle("Snap back to this position", isOn: $settings.quickEditSnapsBack)
                         .toggleStyle(.switch).controlSize(.small)
@@ -101,7 +101,7 @@ struct QuickEditPage: View {
                                 settings.quickEditDraggedY = nil
                                 if QuickEditWindow.shared.isPreviewing { QuickEditWindow.shared.preview() }
                             }
-                            .buttonStyle(.solidSecondary).controlSize(.small)
+                            .buttonStyle(FlatSmallButtonStyle())
                         }
                     }
                 }
@@ -136,11 +136,6 @@ struct QuickEditPage: View {
                         LinkCaption("Want a different model? [Download more in AI Models](yap://models).")
                     }
                 }
-            }
-            .padding(Space.l)
-            .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Quick Edit")
     }
 }

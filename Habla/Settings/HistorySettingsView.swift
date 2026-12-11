@@ -137,7 +137,7 @@ struct HistorySettingsView: View {
 
     private func chipLabel(_ label: String, selected: Bool, icon: String? = nil) -> some View {
         HStack(spacing: 5) {
-            if selected { Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)) }
+            Image(systemName: "checkmark").font(.system(size: 9, weight: .semibold)).frame(width: 12).opacity(selected ? 1 : 0)
             Text(label)
             if let icon { Image(systemName: icon).font(.system(size: 8, weight: .semibold)) }
         }

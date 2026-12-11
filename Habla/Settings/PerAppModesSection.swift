@@ -31,7 +31,7 @@ struct PerAppModesSection: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button("Edit Modes") { NotificationCenter.default.post(name: .yapShowModes, object: nil) }
-                    .buttonStyle(.solidSecondary).controlSize(.small)
+                    .buttonStyle(FlatSmallButtonStyle())
             }
         }
     }

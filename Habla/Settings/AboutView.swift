@@ -21,29 +21,29 @@ struct AboutView: View {
     private var changelogRow: some View {
         Button { showChangelog = true } label: {
             HStack(spacing: Space.m) {
-                Image(systemName: "sparkles").iconTint(Color.accentColor).frame(width: 22)
+                Image(systemName: "sparkles").foregroundStyle(NothingColor.soft).frame(width: 22)
                 Text("View Changelog")
-                    .font(.callout)
+                    .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 Spacer(minLength: 0)
                 Text(Changelog.currentVersion)
-                    .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.tertiary)
+                    .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
         .popover(isPresented: $showChangelog, arrowEdge: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("What's new").font(.headline)
+                    Text("What's new").font(NothingFont.ui(15, weight: .semibold)).foregroundStyle(NothingColor.ink)
                     ForEach(Changelog.entries) { entry in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.version).font(.subheadline.weight(.semibold))
+                            Text(entry.version).font(NothingFont.ui(13, weight: .semibold)).foregroundStyle(NothingColor.ink)
                             ForEach(entry.texts, id: \.self) { point in
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Text("\u{2022}").foregroundStyle(.secondary)
+                                    Text("\u{2022}").foregroundStyle(NothingColor.faint)
                                     ChangelogPoint(text: point)
                                 }
                             }
@@ -64,12 +64,12 @@ struct AboutView: View {
         VStack(spacing: 12) {
             AboutHero()
             VStack(spacing: 4) {
-                Text("Habla").font(.largeTitle)
+                Text("Habla").font(NothingFont.ui(28, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 Text("Version \(version) (\(build))")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(NothingFont.mono(11)).foregroundStyle(NothingColor.faint).monospacedDigit()
             }
             Text("A free, open-source accessibility tool that runs entirely on your Mac.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
@@ -83,43 +83,46 @@ struct AboutView: View {
     private var story: some View {
         CardSection("Why did I build this?") {
             Text("I built Habla as an accessibility tool, simply because I needed one. My hands don't work that well, which makes typing extremely difficult, so I'm dependent on dictation apps.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text("The existing apps out there were either expensive, missing important features, or not really built for the people using them.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text("So I made the dictation app of my dreams: free, fully on device, and endlessly customizable. I hope it's helpful for you too. If you run into any problems, or have suggestions, please let me know.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Ryleigh Newman").font(.callout.weight(.semibold))
+            Text("Ryleigh Newman").font(NothingFont.ui(13, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 .padding(.top, 4)
         }
     }
 
     private var communityRow: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "person.2.fill").iconTint(.orange).frame(width: 22)
+            Image(systemName: "person.2.fill").foregroundStyle(NothingColor.soft).frame(width: 22)
             Text("To everyone who suggested features, tested rough builds, and told me exactly where it hurt: this app is shaped by you. Without this community, Habla wouldn't exist. Thank you.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     @State private var diagnosticsCopied = false
     private var diagnosticsRow: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "stethoscope").iconTint(Color.accentColor).frame(width: 22)
+            Image(systemName: "stethoscope").foregroundStyle(NothingColor.soft).frame(width: 22)
             Text("Something misbehaving? Copy a diagnostics report (Mac model, versions, model setup, latency stats - no transcript text) for a bug report.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Space.m)
             Button(diagnosticsCopied ? "Copied!" : "Copy Diagnostics") {
                 Diagnostics.copyToClipboard(state: state)
                 diagnosticsCopied = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { diagnosticsCopied = false }
             }
-            .buttonStyle(.solidSecondary).controlSize(.small)
+            .buttonStyle(FlatSmallButtonStyle())
         }
         .padding(Metrics.cardPad)
-        .yapGlass(in: RoundedRectangle(cornerRadius: Metrics.sectionRadius, style: .continuous))
+        .flatCardSurface()
     }
 
     // MARK: Version helpers
@@ -135,24 +138,16 @@ struct AboutView: View {
 }
 
 /// The About hero: the Habla dot-waveform mark alive (a soft emphasis wave travels across
-/// its dots) over a soft accent glow - no enclosing disc, just the mark itself.
+/// its dots) - no enclosing disc and no glow, just the mark itself.
 private struct AboutHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activeState
     var body: some View {
-        // 15fps is plenty for a ~7.85s glow pulse feeding a blur recomposite; the full display rate
-        // was pure waste while the About pane is open.
-        TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: reduceMotion || activeState == .inactive)) { timeline in
-            let t = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
-            let glow = 0.5 + 0.5 * sin(t * 0.8)
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.14 + 0.10 * glow))
-                    .frame(width: 116, height: 116)
-                    .blur(radius: 28)
-                AnimatedMark(size: 84, tint: .accentColor)
-            }
-            .frame(width: 104, height: 104)
+        // 10fps is plenty for the slow emphasis wave; the full display rate was pure
+        // waste while the About pane is open.
+        TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: reduceMotion || activeState == .inactive)) { _ in
+            AnimatedMark(size: 84, tint: NothingColor.ink)
+                .frame(width: 104, height: 104)
         }
     }
 }

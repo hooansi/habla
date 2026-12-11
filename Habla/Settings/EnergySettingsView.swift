@@ -35,7 +35,8 @@ struct EnergySettingsView: View {
                 CardSection("Adaptive models",
                             subtitle: "Run different models depending on whether this Mac is plugged in") {
                     Toggle("Switch models with the power source", isOn: $settings.energyAdaptive)
-                        .toggleStyle(.switch)
+                        .toggleStyle(.switch).controlSize(.small)
+                        .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
                     if settings.energyAdaptive {
                         adaptiveGroup(title: String(localized: "Dictation model"),
                                       subtitle: String(localized: "Turns your voice into words"),
@@ -43,7 +44,7 @@ struct EnergySettingsView: View {
                                       plugged: $settings.speechModelPluggedID,
                                       battery: $settings.speechModelBatteryID)
 
-                        Divider().padding(.vertical, 2)
+                        Rectangle().fill(NothingColor.lineSoft).frame(height: 1).padding(.vertical, 2)
 
                         adaptiveGroup(title: String(localized: "Cleanup model"),
                                       subtitle: String(localized: "Turns those words into finished text"),
@@ -56,6 +57,8 @@ struct EnergySettingsView: View {
                 }
             }
             .padding(20)
+            .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .navigationTitle("Energy")
     }
@@ -64,31 +67,31 @@ struct EnergySettingsView: View {
     private var specColumn: some View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
             GridRow {
-                Text("Chip").foregroundStyle(.secondary)
+                Text("Chip").foregroundStyle(NothingColor.faint)
                 Text(hardware.chipName)
             }
             GridRow {
-                Text("Memory").foregroundStyle(.secondary)
+                Text("Memory").foregroundStyle(NothingColor.faint)
                 Text("\(hardware.memoryGB) GB")
             }
             GridRow {
-                Text("Cores").foregroundStyle(.secondary)
+                Text("Cores").foregroundStyle(NothingColor.faint)
                 Text("\(hardware.cpuCores)")
             }
             GridRow {
-                Text("Model").foregroundStyle(.secondary)
+                Text("Model").foregroundStyle(NothingColor.faint)
                 Text(hardware.modelIdentifier)
             }
             GridRow {
-                Text("Power").foregroundStyle(.secondary)
+                Text("Power").foregroundStyle(NothingColor.faint)
                 HStack(spacing: 6) {
                     Image(systemName: PowerMonitor.shared.onACPower ? "powerplug.fill" : "battery.75percent")
-                        .foregroundStyle(PowerMonitor.shared.onACPower ? Color.green : Color.orange)
+                        .foregroundStyle(PowerMonitor.shared.onACPower ? NothingColor.ready : NothingColor.alert)
                     Text(powerLine)
                 }
             }
         }
-        .font(.callout)
+        .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
     }
 
     private var powerLine: String {
@@ -108,8 +111,8 @@ struct EnergySettingsView: View {
                                plugged: Binding<String?>, battery: Binding<String?>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.caption.weight(.semibold))
-                Text(subtitle).font(.caption2).foregroundStyle(.secondary)
+                Text(title).font(NothingFont.ui(12.5, weight: .semibold)).foregroundStyle(NothingColor.ink)
+                Text(subtitle).font(NothingFont.ui(11)).foregroundStyle(NothingColor.faint)
             }
             modelPicker(String(localized: "Plugged in"), options: options, selection: plugged)
             modelPicker(String(localized: "On battery"), options: options, selection: battery)

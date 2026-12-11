@@ -167,7 +167,20 @@ struct ContentView: View {
             destination = .settings
         }
         .onReceive(publisher(.yapShowDestination)) { note in
-            if let raw = note.object as? String, let dest = AppDestination(rawValue: raw) { destination = dest }
+            if let raw = note.object as? String, let dest = AppDestination(rawValue: raw) {
+                // Folded pages (Engine diff) land on their Settings tab.
+                // Setting the tab here, not in a .task on the destination
+                // branch: SettingsView keeps its identity across those
+                // branches, so .task would not rerun.
+                switch dest {
+                case .dictation: settingsTab = .general
+                case .quickEdit: settingsTab = .advanced
+                case .models: settingsTab = .models
+                case .energy: settingsTab = .energy
+                default: break
+                }
+                destination = dest
+            }
         }
         .onReceive(publisher(.yapNewMode)) { _ in newMode() }
     }
@@ -180,8 +193,9 @@ struct ContentView: View {
 
     /// The five rail places, in mock order. Show one job per place.
     private static let railDestinations: [AppDestination] = [.home, .history, .modes, .dictionaries, .settings]
-    /// Pages with no rail item. Keep each one link in Settings.
-    static let moreDestinations: [AppDestination] = [.dictation, .quickEdit, .actions, .commands, .models, .energy, .utility, .stats]
+    /// Pages with no rail item live in Settings now: Dictation folds into
+    /// General, Quick Edit into Advanced, Models and Energy are tabs, and
+    /// AI Actions and Voice Commands link from the mode editor.
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -307,15 +321,17 @@ struct ContentView: View {
         case .home:
             HomeView(modeName: state.controller.activeMode.name)
         case .dictation:
-            DictationPage()
+            // Folded into Settings tabs (Engine diff): the old standalone
+            // pages redirect to their tab so deep links keep working.
+            SettingsView(tab: $settingsTab)
         case .quickEdit:
-            QuickEditPage()
+            SettingsView(tab: $settingsTab)
         case .utility:
             UtilityView()
         case .models:
-            ModelsSettingsView()
+            SettingsView(tab: $settingsTab)
         case .energy:
-            EnergySettingsView()
+            SettingsView(tab: $settingsTab)
         case .modes:
             ModesView(path: $modePath)
         case .actions:
@@ -329,7 +345,7 @@ struct ContentView: View {
         case .stats:
             StatsView(standalone: true)
         case .settings:
-            SettingsView(tab: $settingsTab, onOpenPage: { destination = $0 })
+            SettingsView(tab: $settingsTab)
         }
     }
 
