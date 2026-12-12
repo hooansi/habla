@@ -333,8 +333,9 @@ struct StatPill: View {
         VStack(spacing: 2) {
             Text(value)
                 .font(.title3.weight(.semibold).monospacedDigit())
-                .contentTransition(.numericText())   // roll the digits up when a stat changes
-                .animation(.snappy(duration: 0.5), value: value)
+                // No numericText roll: these values update every 2s (the Energy
+                // sampler), and rolling digits overlap into a smeared ghost
+                // mid-animation (QA3 091). A clean jump stays legible.
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
