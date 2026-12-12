@@ -303,6 +303,13 @@ struct UtilityView: View {
         }
     }
 
+    /// The drop zone's resting label: the loaded file's name after a successful
+    /// load, the drop prompt otherwise (including after any failure).
+    private var loadedLabel: String {
+        guard let fileName, fileError == nil else { return String(localized: "Drop an audio or video file here") }
+        return String(localized: "Loaded \(fileName)")
+    }
+
     private var dropZone: some View {
         RoundedRectangle(cornerRadius: Metrics.innerRadius, style: .continuous)
             .fill(Color.secondary.opacity(dropTargeted ? 0.16 : 0.06))
@@ -320,7 +327,10 @@ struct UtilityView: View {
                             .lineLimit(1).truncationMode(.middle)
                     } else {
                         Image(systemName: "arrow.down.doc").font(.title3).foregroundStyle(.secondary)
-                        Text(fileName.map { String(localized: "Loaded \($0)") } ?? String(localized: "Drop an audio or video file here")).font(.caption).foregroundStyle(.secondary)
+                        // "Loaded" only when the load actually succeeded: after a
+                        // rejection or decode failure the error text below the
+                        // picker carries the story, not a success word.
+                        Text(loadedLabel).font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
@@ -437,6 +447,33 @@ struct UtilityView: View {
 
     // MARK: Actions
 
+    /// Why a picked or dropped file cannot be transcribed, or nil when it may proceed.
+    /// A file whose declared type is known and is neither audio nor video (text, image,
+    /// PDF, archive…) is rejected here, at load, with the file named in the error -
+    /// it never reaches the decoder. An unknown or missing extension passes instead:
+    /// MediaAudioDecoder sniffs the real container from the magic bytes, and its
+    /// decode error is shown when the content turns out not to be audio either.
+    static func mediaRejectionMessage(for url: URL) -> String? {
+        let ext = url.pathExtension.lowercased()
+        guard !ext.isEmpty,
+              let type = UTType(filenameExtension: ext),
+              !type.conforms(to: .audio),
+              !type.conforms(to: .movie),
+              !type.identifier.hasPrefix("dyn.") else { return nil }
+        return String(localized: "\(url.lastPathComponent) isn't an audio or video file. Choose an audio or video file to transcribe.")
+    }
+
+    /// A new file or transcribe invalidates everything downstream of the Transcribe
+    /// card. Without this, the Transform and AI cards keep the previous run's text
+    /// enabled and copyable after the Transcribe result empties, so stale output
+    /// poses as the current file's result.
+    private func invalidateDownstreamOutputs() {
+        transformInput = ""
+        transformOutput = ""
+        actionInput = ""
+        actionOutput = ""
+    }
+
     private func mode(for id: UUID?, fallback: Mode) -> Mode {
         controller.switchableModes.first { $0.id == id } ?? fallback
     }
@@ -459,15 +496,25 @@ struct UtilityView: View {
         panel.message = String(localized: "Choose any audio or video file.")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.audio, .movie]
         if panel.runModalInFront() == .OK, let url = panel.url { transcribe(url) }
     }
 
     private func transcribe(_ url: URL) {
         guard !fileBusy else { return }
+        // A new load starts a new pipeline run: clear everything downstream first,
+        // so no card can show the previous file's text as this file's result. A
+        // rejected file type stops here with the error showing in this card.
+        invalidateDownstreamOutputs()
+        fileOutput = ""
+        if let message = Self.mediaRejectionMessage(for: url) {
+            fileName = nil
+            fileError = message
+            return
+        }
         let selected = mode(for: fileModeID, fallback: aiModes.first ?? controller.activeMode)
         fileName = url.lastPathComponent
         fileError = nil
-        fileOutput = ""
         fileBusy = true
         Task {
             do {

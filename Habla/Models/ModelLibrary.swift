@@ -23,7 +23,10 @@ final class ModelLibrary {
 
     // MARK: User-added models
 
-    var userModels: [ModelInfo] { userStore.models }
+    // Derived from the tracked catalog, not from UserModelStore directly: the
+    // store is not observable, so reading it in a view left the "Your own
+    // models" row missing after an import until the page was recreated (QA3).
+    var userModels: [ModelInfo] { catalog.filter { isUserModel($0) } }
     func isUserModel(_ model: ModelInfo) -> Bool { model.id.hasPrefix("user-") }
 
     /// Validate + import a model file the user picked. Throws UserModelError with a
@@ -37,6 +40,10 @@ final class ModelLibrary {
     }
 
     func removeUserModel(_ model: ModelInfo) {
+        // Only models the user imported may be removed here. Catalog entries -
+        // bundled or downloadable - stay: removing one would strand its row
+        // with no way back short of relaunch.
+        guard isUserModel(model) else { return }
         userStore.remove(model)
         catalog.removeAll { $0.id == model.id }
     }
