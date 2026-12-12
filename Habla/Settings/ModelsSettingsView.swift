@@ -5,6 +5,8 @@ struct ModelsSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var ratingsShown: Set<String> = []
     @State private var addModelError: String?
+    /// The user model awaiting remove confirmation, with its name in the dialog.
+    @State private var pendingRemove: ModelInfo?
 
     /// Pick a .gguf / .bin from disk; format is validated by magic bytes and the kind inferred.
     private func addUserModel() {
@@ -77,15 +79,17 @@ struct ModelsSettingsView: View {
                 ForEach(state.models.userModels) { model in
                     HStack(spacing: 8) {
                         modelRow(model)
-                        Button {
-                            if state.settings.selectedSpeechModelID == model.id { state.settings.selectedSpeechModelID = "whisper-large-v3-turbo-q5" }
-                            if state.settings.selectedLanguageModelID == model.id { state.settings.selectedLanguageModelID = "apple-foundation" }
-                            state.models.removeUserModel(model)
-                        } label: {
-                            Image(systemName: "trash")
+                        // Labeled, not icon-only: the old bare trash glyph was easy
+                        // to miss at the row's far edge, and it deleted at once.
+                        Button(role: .destructive) { pendingRemove = model } label: {
+                            Label("Remove", systemImage: "trash")
                         }
-                        .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
-                        .help("Remove this model and its file").accessibilityLabel("Remove this model and its file")
+                        .buttonStyle(FlatSmallButtonStyle())
+                        .help("Remove this model and its file")
+                        .accessibilityLabel("Remove \(model.displayName) from your models")
+                    }
+                    .contextMenu {
+                        Button("Remove Model…", role: .destructive) { pendingRemove = model }
                     }
                 }
                 HStack {
@@ -117,6 +121,24 @@ struct ModelsSettingsView: View {
                 }
             }
         }
+        .confirmationDialog("Remove this model?", isPresented: Binding(
+            get: { pendingRemove != nil },
+            set: { if !$0 { pendingRemove = nil } }),
+            titleVisibility: .visible, presenting: pendingRemove) { model in
+            Button("Remove \(model.displayName)", role: .destructive) { removeUserModel(model) }
+            Button("Cancel", role: .cancel) {}
+        } message: { model in
+            Text("\u{201C}\(model.displayName)\u{201D} and its file are deleted from this Mac. If it is the selected model, the default takes its place. You can add the same file again any time.")
+        }
+    }
+
+    /// Delete an imported model after confirmation. A model that is currently
+    /// selected hands its role back to the default first, so dictation never
+    /// points at a file that no longer exists.
+    private func removeUserModel(_ model: ModelInfo) {
+        if state.settings.selectedSpeechModelID == model.id { state.settings.selectedSpeechModelID = "whisper-large-v3-turbo-q5" }
+        if state.settings.selectedLanguageModelID == model.id { state.settings.selectedLanguageModelID = "apple-foundation" }
+        state.models.removeUserModel(model)
     }
 
     private func modelRow(_ model: ModelInfo) -> some View {
@@ -218,7 +240,14 @@ struct ModelsSettingsView: View {
             case .installed:
                 Menu {
                     Button("Show in Finder") { revealModel(model) }
-                    Button("Remove download", role: .destructive) { state.models.downloads.delete(model) }
+                    if state.models.isUserModel(model) {
+                        // An imported model is removed whole (entry + file) after
+                        // confirmation; deleting only its file would strand the
+                        // row until relaunch.
+                        Button("Remove Model…", role: .destructive) { pendingRemove = model }
+                    } else {
+                        Button("Remove download", role: .destructive) { state.models.downloads.delete(model) }
+                    }
                 } label: {
                     HStack(spacing: 4) {
                         StatusPill(text: String(localized: "Installed"), tint: NothingColor.ready)
