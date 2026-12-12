@@ -53,6 +53,10 @@ struct AboutView: View {
                 .frame(minWidth: 300, idealWidth: 380, maxWidth: 440, alignment: .leading)
             }
             .frame(maxHeight: 460)
+            // Opaque ground behind the text. Without it the popover shows the
+            // system vibrancy material and the window text behind it bleeds
+            // through the changelog (QA3 082).
+            .background(NothingColor.panel)
         }
         .accessibilityLabel("View changelog, current version \(Changelog.currentVersion)")
     }

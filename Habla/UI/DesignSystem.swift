@@ -147,10 +147,6 @@ struct AdaptiveRow<Leading: View, Trailing: View>: View {
 /// The settings-page scaffold: flat cards on the window ground, capped to a readable
 /// width and centered.
 struct SettingsPage<Content: View>: View {
-    /// Opt-in header fade for pages whose content scrolls up under a navigation title (the
-    /// mode editors). Off by default: pages with their own header chrome (Settings tabs)
-    /// need no fade, and an uninvited one reads as a smudge.
-    var headerFade = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -163,31 +159,15 @@ struct SettingsPage<Content: View>: View {
         // from a reader proposal left the wheel dead in these pages (the
         // scrollbar still dragged). A flexible maxWidth cap centres the
         // same column and keeps standard wheel scrolling.
+        // No header fade: the old opt-in overlay sat over the first 76pt at
+        // rest, washing the mode editor title, subtitle, and Use This Mode
+        // button to near-invisible (QA3 048/071). Content cuts clean at the
+        // pane top, like every other page.
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.gap) { content() }
                 .padding(20)
                 .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
-        }
-                .overlay(alignment: .top) {
-            if headerFade {
-                // Starts at the true window top (under the back button + title) and dissolves
-                // on a smooth ease-out - many stops, no visible band edge.
-                // Ground, not panel: content dissolves into the window color,
-                // so no light-mode slab shows against the off-white ground.
-                Rectangle().fill(NothingColor.ground)
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                                 .init(color: .black.opacity(0.98), location: 0.35),
-                                                 .init(color: .black.opacity(0.85), location: 0.55),
-                                                 .init(color: .black.opacity(0.55), location: 0.72),
-                                                 .init(color: .black.opacity(0.25), location: 0.86),
-                                                 .init(color: .black.opacity(0.08), location: 0.94),
-                                                 .init(color: .clear, location: 1)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .frame(height: 76)
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
-            }
         }
     }
 }
@@ -353,8 +333,9 @@ struct StatPill: View {
         VStack(spacing: 2) {
             Text(value)
                 .font(.title3.weight(.semibold).monospacedDigit())
-                .contentTransition(.numericText())   // roll the digits up when a stat changes
-                .animation(.snappy(duration: 0.5), value: value)
+                // No numericText roll: these values update every 2s (the Energy
+                // sampler), and rolling digits overlap into a smeared ghost
+                // mid-animation (QA3 091). A clean jump stays legible.
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)

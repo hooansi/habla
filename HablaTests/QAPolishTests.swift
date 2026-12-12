@@ -68,4 +68,45 @@ final class QAPolishTests: XCTestCase {
         XCTAssertEqual(ShellStatusBar.destination(forErrorMessage: "Microphone access is needed."), .home)
         XCTAssertEqual(ShellStatusBar.destination(forErrorMessage: "Didn't catch that. Nothing was transcribed."), .home)
     }
+
+    // MARK: QA3 item 4 — hero copy follows the configured trigger
+
+    func testDictationIsHoldPrimaryTriggerWins() {
+        XCTAssertTrue(AppSettings.dictationIsHold(primaryTrigger: .pushToTalk, hotkeyBehavior: .toggle))
+        XCTAssertFalse(AppSettings.dictationIsHold(primaryTrigger: .toggle, hotkeyBehavior: .pushToTalk))
+    }
+
+    func testDictationIsHoldFallsBackToHotkeyBehavior() {
+        XCTAssertTrue(AppSettings.dictationIsHold(primaryTrigger: .off, hotkeyBehavior: .pushToTalk))
+        XCTAssertFalse(AppSettings.dictationIsHold(primaryTrigger: .off, hotkeyBehavior: .toggle))
+    }
+
+    func testRecordingSubUnderHoldSaysReleaseNotTap() {
+        let sub = HomeView.dictateSubText(isPaused: false, isRecording: true, isBusy: false,
+                                          isHold: true, keyName: "Right ⌘")
+        XCTAssertTrue(sub.contains("Release"))
+        XCTAssertTrue(sub.contains("Right ⌘"))
+        XCTAssertFalse(sub.contains("Tap"))
+    }
+
+    func testRecordingSubUnderToggleSaysTapAgain() {
+        let sub = HomeView.dictateSubText(isPaused: false, isRecording: true, isBusy: false,
+                                          isHold: false, keyName: "Right ⌘")
+        XCTAssertTrue(sub.contains("Tap"))
+        XCTAssertTrue(sub.contains("again"))
+        XCTAssertFalse(sub.contains("Release"))
+    }
+
+    func testIdleSubUnderHoldSaysHoldNotPressAgain() {
+        let sub = HomeView.dictateSubText(isPaused: false, isRecording: false, isBusy: false,
+                                          isHold: true, keyName: "Right ⌘")
+        XCTAssertTrue(sub.contains("Hold"))
+        XCTAssertFalse(sub.contains("press again"))
+    }
+
+    func testIdleSubUnderToggleKeepsPressAgain() {
+        let sub = HomeView.dictateSubText(isPaused: false, isRecording: false, isBusy: false,
+                                          isHold: false, keyName: "Right ⌘")
+        XCTAssertTrue(sub.contains("press again"))
+    }
 }

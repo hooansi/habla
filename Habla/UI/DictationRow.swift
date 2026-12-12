@@ -544,10 +544,15 @@ struct DictationRow: View {
 struct FlatSmallButtonStyle: ButtonStyle {
     /// Destructive actions stay flat but read in red.
     var destructive = false
+    @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(NothingFont.ui(12, weight: .medium))
             .foregroundStyle(destructive ? Color.red : NothingColor.ink)
+            // A disabled flat button must read disabled (the same 0.4 the
+            // analysis gate uses). This style used to ignore isEnabled, so
+            // Clear All on an empty history looked fully enabled (QA3 061).
+            .opacity(isEnabled ? 1 : 0.4)
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: NothingRadius.button)
