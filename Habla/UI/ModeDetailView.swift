@@ -69,6 +69,7 @@ struct ModeDetailView: View {
                         Text(draft.name.isEmpty ? String(localized: "Untitled Mode") : draft.name)
                             .font(NothingFont.ui(20, weight: .semibold))
                             .foregroundStyle(NothingColor.ink)
+                            .lineLimit(1)
                         if isActive { StatusPill(text: String(localized: "Current"), tint: NothingColor.ready) }
                     }
                     Text(draft.usesAI ? "Cleans up your words with AI before typing them"

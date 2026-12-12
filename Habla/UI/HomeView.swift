@@ -126,7 +126,12 @@ struct HomeView: View {
             .labelsHidden()
         } label: {
             HStack(spacing: 6) {
-                Text(modeName).font(NothingFont.ui(12.5, weight: .medium))
+                // Mode names are user text: cap the menu label so a long one
+                // truncates instead of squeezing the dictate heading.
+                Text(modeName)
+                    .font(NothingFont.ui(12.5, weight: .medium))
+                    .lineLimit(1)
+                    .frame(maxWidth: 160, alignment: .trailing)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(NothingColor.ink)
@@ -387,8 +392,15 @@ struct HomeView: View {
                 Button(String(localized: "Undo")) { undoDelivery(record) }
                     .buttonStyle(FlatSmallButtonStyle())
                 if let app = record.appName, !app.isEmpty {
-                    Button(String(localized: "View in \(app)")) { viewDelivery(record) }
-                        .buttonStyle(.solid)
+                    // App names are unbounded: cap the button so a long one
+                    // truncates instead of eating the banner text.
+                    Button { viewDelivery(record) } label: {
+                        Text(String(localized: "View in \(app)"))
+                            .lineLimit(1)
+                            .frame(maxWidth: 180)
+                    }
+                    .buttonStyle(.solid)
+                    .help(app)
                 }
                 Button { bannerDismissedID = record.id.uuidString } label: {
                     Image(systemName: "xmark")
@@ -414,9 +426,14 @@ struct HomeView: View {
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.ink))
             VStack(alignment: .leading, spacing: 3) {
+                // The title carries the app name ("Pasted into …"): one line
+                // with an ellipsis, never a wrap that crowds the actions.
                 Text(title)
                     .font(NothingFont.ui(12.5, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(title)
                 Text(body)
                     .font(NothingFont.ui(12))
                     .foregroundStyle(NothingColor.soft)

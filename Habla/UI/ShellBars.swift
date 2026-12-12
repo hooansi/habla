@@ -249,10 +249,14 @@ struct DictateStrip: View {
             HStack(spacing: 10) {
                 leading
                 Spacer(minLength: 8)
+                // Mode names are user text: cap the label so a long one
+                // truncates instead of squeezing the strip's leading side.
                 Text(modeName.uppercased())
                     .font(NothingFont.mono(10, weight: .medium))
                     .tracking(1)
                     .foregroundStyle(NothingColor.soft)
+                    .lineLimit(1)
+                    .frame(maxWidth: 160, alignment: .trailing)
                     .padding(.leading, 10)
                     .overlay(Rectangle().fill(NothingColor.line).frame(width: 1).padding(.vertical, 2), alignment: .leading)
             }
@@ -293,6 +297,7 @@ struct DictateStrip: View {
             Text(ShellStatusBar.stateWord(controller).uppercased())
                 .font(NothingFont.dot(13))
                 .foregroundStyle(NothingColor.soft)
+                .lineLimit(1)
         } else {
             Rectangle()
                 .strokeBorder(NothingColor.accentText, lineWidth: 1.5)
@@ -301,6 +306,7 @@ struct DictateStrip: View {
                 .font(NothingFont.dot(17))
                 .tracking(2)
                 .foregroundStyle(NothingColor.accentText)
+                .lineLimit(1)
         }
     }
 }

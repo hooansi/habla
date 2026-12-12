@@ -227,7 +227,7 @@ struct ContentView: View {
             Button { destination = .history } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12))
-                    Text("Search history").font(NothingFont.ui(12.5))
+                    Text("Search history").font(NothingFont.ui(12.5)).lineLimit(1)
                     Spacer()
                     Text("⌘K")
                         .font(NothingFont.mono(10, weight: .medium))
@@ -284,7 +284,7 @@ struct ContentView: View {
                 Image(systemName: dest.icon)
                     .font(.system(size: 15))
                     .frame(width: 18)
-                Text(dest.label).font(NothingFont.ui(13.5, weight: .medium))
+                Text(dest.label).font(NothingFont.ui(13.5, weight: .medium)).lineLimit(1)
                 Spacer()
                 if let count = railCount(for: dest) {
                     Text("\(count)")

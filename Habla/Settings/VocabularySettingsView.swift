@@ -53,10 +53,12 @@ struct VocabularySettingsView: View {
                 .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint).fixedSize(horizontal: false, vertical: true)
             FlatHairline()
             ForEach(suggestions) { s in
+                // Suggestion phrases come from transcripts: one line each with
+                // an ellipsis, so a long phrase never stretches the row tall.
                 HStack(spacing: 8) {
-                    Text(s.from).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(s.from).frame(maxWidth: .infinity, alignment: .leading).lineLimit(1)
                     Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
-                    Text(s.to).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(s.to).frame(maxWidth: .infinity, alignment: .leading).lineLimit(1)
                     Text("\u{00D7}\(s.count)").font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                         .help("Seen \(s.count) times in your history")
                     Button {
@@ -235,6 +237,7 @@ struct VocabularySettingsView: View {
                             .rotationEffect(.degrees(open ? 90 : 0))
                         Image(systemName: open ? "folder.fill" : "folder").foregroundStyle(NothingColor.soft).font(.system(size: 12))
                         Text(target).font(NothingFont.ui(13, weight: .semibold)).foregroundStyle(NothingColor.ink)
+                            .lineLimit(1)
                         Text("\(items.count) spellings").font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                     }
                     .contentShape(Rectangle())

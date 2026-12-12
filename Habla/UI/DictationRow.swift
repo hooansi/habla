@@ -132,7 +132,11 @@ struct DictationRow: View {
     private var metaLine: some View {
         HStack(spacing: 8) {
             Text(dateText)
+            // Mode names are user text: cap the pill so a long one truncates
+            // instead of pushing the words, clock, and Copy/Insert out.
             Text(record.modeName)
+                .lineLimit(1)
+                .frame(maxWidth: 160)
                 .padding(.horizontal, 8).padding(.vertical, 1)
                 .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
             Text(String(localized: "\(words) words"))

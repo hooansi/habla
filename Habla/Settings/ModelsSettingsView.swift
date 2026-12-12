@@ -125,7 +125,10 @@ struct ModelsSettingsView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
+                    // User models are named after their files: one line with
+                    // an ellipsis, so a long name never wraps under the stars.
                     Text(model.displayName).font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
+                        .lineLimit(1)
                     // The stars ARE the control: tapping them reveals this model's plain
                     // ratings, so the page isn't littered with pills by default.
                     Button {
