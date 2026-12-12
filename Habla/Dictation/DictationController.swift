@@ -1134,8 +1134,22 @@ final class DictationController {
     /// and it refused to come frontmost - the caller then falls back to the clipboard instead of
     /// pasting into whatever random window is in front.
     private func focusTargetApp() async -> Bool {
-        guard let app = sessionTargetApp, !app.isTerminated else { return true }
+        guard let app = sessionTargetApp else { return true }
+        // A terminated target can never come frontmost. Returning true here
+        // pasted into whatever window happened to be in front instead.
+        guard !app.isTerminated else { return false }
         return await activate(app)
+    }
+
+    /// Whether a paste may go out right now, as a pure pid decision. With a
+    /// known target, exactly that app must be frontmost. Without one (the
+    /// dictation started from our own window and no earlier app was found),
+    /// any other app in front may receive it, but never Habla itself: a
+    /// Cmd+V into our own window lands nowhere and was recorded as pasted.
+    nonisolated static func canPaste(frontmostPID: Int32?, targetPID: Int32?, selfPID: Int32) -> Bool {
+        if let targetPID { return frontmostPID == targetPID }
+        guard let frontmostPID else { return false }
+        return frontmostPID != selfPID
     }
 
     /// Bring `app` to the front and wait (up to ~1.2s, with a second nudge) until it actually is,
@@ -1197,11 +1211,27 @@ final class DictationController {
                     if self?.sessionAudioFileName == audioName { self?.sessionAudioFileName = nil }
                     return
                 }
-                if let app, !app.isTerminated {
-                    app.activate(options: [.activateIgnoringOtherApps])
-                    try? await Task.sleep(nanoseconds: 300_000_000)
+                // Verify the target is actually frontmost before pasting. The
+                // old fire-and-forget activateIgnoringOtherApps (a no-op
+                // since macOS 14 when Habla itself is active) plus a fixed
+                // sleep pasted into our own review window when activation
+                // did not take, and History still recorded "pasted".
+                var targetFrontmost = true
+                if target != .clipboardOnly, method != .clipboardOnly {
+                    if let app, !app.isTerminated {
+                        targetFrontmost = await activate(app)
+                    } else {
+                        targetFrontmost = false
+                    }
                 }
-                let outcome = await TextInserter.deliver(trimmed, target: target, method: method, restoreClipboard: restore)
+                let outcome: TextInserter.DeliveryOutcome
+                if targetFrontmost {
+                    outcome = await TextInserter.deliver(trimmed, target: target, method: method, restoreClipboard: restore)
+                } else {
+                    TextInserter.setClipboard(trimmed)
+                    outcome = .copiedNoPasteTarget
+                    yapdiag("review: target app never came frontmost; text left on clipboard")
+                }
                 if outcome == .copiedNoPasteTarget {
                     self?.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
                 } else {
@@ -1502,6 +1532,25 @@ final class DictationController {
                             let remaining = 0.14 - Date().timeIntervalSince(lastKey)
                             if remaining > 0 { try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
                         }
+                    }
+                }
+                // Re-verify NOW, after every read and settle await above.
+                // Focus checked before those awaits says nothing about the
+                // app in front at paste time: a click back into Habla (to
+                // watch History) during the waits used to paste into our
+                // own window while the record said "pasted".
+                if deliveryTarget != .clipboardOnly,
+                   !Self.canPaste(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                  targetPID: sessionTargetApp?.processIdentifier,
+                                  selfPID: ProcessInfo.processInfo.processIdentifier) {
+                    if sessionTargetApp != nil, await focusTargetApp() {
+                        presurround = nil   // read in the app that was in front; stale now
+                        yapdiag("finish: re-activated target after focus drifted during delivery prep")
+                    } else {
+                        yapdiag("finish: target not frontmost at paste time; copying to clipboard instead")
+                        deliveryTarget = .clipboardOnly
+                        copiedForNoTarget = true
+                        flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
                     }
                 }
                 let outcome = await TextInserter.deliver(delivered, target: deliveryTarget,
