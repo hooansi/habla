@@ -20,6 +20,8 @@ struct HablaApp: App {
     var body: some Scene {
         WindowGroup(id: HablaWindow.main) {
             ContentView()
+                // Not selectable by default: opt in at the root.
+                .textSelection(.enabled)
                 .environment(appDelegate.state)
                 // The floor a laptop can actually use: sidebar at its 190 pt minimum plus a
                 // detail pane whose rows stack (AdaptiveRow), and a height the welcome
@@ -38,6 +40,7 @@ struct HablaApp: App {
         // large default size and could never be smaller than the app itself.
         Window("Habla · Setup", id: HablaWindow.welcome) {
             WelcomeWindowRoot()
+                .textSelection(.enabled)
                 .environment(appDelegate.state)
         }
         .windowResizability(.contentMinSize)

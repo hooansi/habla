@@ -378,7 +378,6 @@ struct BadgeRow<Trailing: View>: View {
             Spacer(minLength: Space.s)
             trailing()
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

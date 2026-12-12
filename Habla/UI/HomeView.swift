@@ -276,8 +276,6 @@ struct HomeView: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.card))
         .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value) \(unit ?? "")")
     }
 
     /// "TUE 7 DEC" in the mock. No commas, day before month.

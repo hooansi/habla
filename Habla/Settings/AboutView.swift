@@ -74,7 +74,6 @@ struct AboutView: View {
                 .frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Why did I build this?
@@ -147,6 +146,7 @@ private struct AboutHero: View {
         TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: reduceMotion || activeState == .inactive)) { _ in
             AnimatedMark(size: 84, tint: NothingColor.ink)
                 .frame(width: 104, height: 104)
+                .accessibilityHidden(true)
         }
     }
 }

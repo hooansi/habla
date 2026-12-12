@@ -91,34 +91,20 @@ struct DictationRow: View {
 
     // The copy target: text, meta, playback progress. Details sit
     // outside it, so clicks on stage text or the editor never copy.
+    // The text selects on drag/double-click; taps elsewhere copy all.
     private var copyTarget: some View {
         VStack(alignment: .leading, spacing: 8) {
-            recordText
-            metaLine
-            if isPlaying { progressLine }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { copy() }
-    }
-
-    /// History rows keep the text selectable (as the old History row did);
-    /// Home rows leave the tap-to-copy target plain.
-    @ViewBuilder
-    private var recordText: some View {
-        if showsFullMeta {
             Text(record.finalText)
                 .font(NothingFont.ui(13.5))
                 .foregroundStyle(NothingColor.ink)
                 .lineLimit(2)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            Text(record.finalText)
-                .font(NothingFont.ui(13.5))
-                .foregroundStyle(NothingColor.ink)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            metaLine
+            if isPlaying { progressLine }
         }
+        .contentShape(Rectangle())
+        .onTapGesture { copy() }
     }
 
     /// History spans days, so its meta carries the date; Home is today.

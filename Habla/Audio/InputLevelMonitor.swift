@@ -256,7 +256,6 @@ struct MicHealthReadout: View {
             Text(health.advice).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
