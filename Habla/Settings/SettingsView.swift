@@ -28,6 +28,10 @@ struct SettingsView: View {
             case .about: return String(localized: "About")
             }
         }
+        /// The tab to show at launch: the saved raw value, else General.
+        static func restored(fromRaw raw: String?) -> SettingsTab {
+            raw.flatMap(SettingsTab.init(rawValue:)) ?? .general
+        }
     }
 
     var body: some View {

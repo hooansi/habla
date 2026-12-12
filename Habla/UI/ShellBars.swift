@@ -321,6 +321,11 @@ struct ShellStatusBar: View {
         let total = max(0, Int(seconds))
         return "\(total / 60):\(String(format: "%02d", total % 60))"
     }
+
+    /// "1 word" / "2 words". One phrase for every surface that counts a dictation.
+    static func wordsText(_ count: Int) -> String {
+        count == 1 ? String(localized: "\(count) word") : String(localized: "\(count) words")
+    }
 }
 
 /// The tap-to-talk strip. At rest it names the key. Live, it is the readout.
@@ -397,6 +402,10 @@ struct DictateStrip: View {
                 .tracking(2)
                 .foregroundStyle(NothingColor.accentText)
                 .lineLimit(1)
+                // At popover width the strip must shrink the action text,
+                // never truncate it to "TAP TO T...".
+                .minimumScaleFactor(0.55)
+                .layoutPriority(1)
         }
     }
 }

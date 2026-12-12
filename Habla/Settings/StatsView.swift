@@ -117,7 +117,7 @@ struct StatsView: View {
                     RuleMark(x: .value("Day", point.day, unit: .day))
                         .foregroundStyle(Color.secondary.opacity(0.25))
                         .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                            Text("\(point.day.formatted(.dateTime.month(.abbreviated).day())), \(point.words) word\(point.words == 1 ? "" : "s")")
+                            Text("\(point.day.formatted(.dateTime.month(.abbreviated).day())), \(ShellStatusBar.wordsText(point.words))")
                                 .font(.caption.weight(.medium)).monospacedDigit()
                                 .padding(.horizontal, 8).padding(.vertical, 4)
                                 .background(.regularMaterial, in: Capsule())
@@ -144,7 +144,7 @@ struct StatsView: View {
                 insight(s.currentStreak > 1
                         ? String(localized: "You're on a \(s.currentStreak)-day streak. Your best is \(s.bestStreak) days.")
                         : String(localized: "Your best streak so far is \(max(s.bestStreak, 1)) day\(s.bestStreak == 1 ? "" : "s") in a row."))
-                insight(String(localized: "A typical dictation runs about \(s.medianWords) words."))
+                insight(String(localized: "A typical dictation runs about \(ShellStatusBar.wordsText(s.medianWords))."))
             }
         }
     }

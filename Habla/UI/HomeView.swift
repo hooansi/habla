@@ -459,7 +459,7 @@ struct HomeView: View {
         if record.finalText.count > 110, let cut = excerpt.lastIndex(of: " ") {
             excerpt = String(excerpt[..<cut]) + "…"
         }
-        return String(localized: "“\(excerpt)” · \(words) words · just now")
+        return String(localized: "“\(excerpt)” · \(ShellStatusBar.wordsText(words)) · just now")
     }
 
     private func undoDelivery(_ record: DictationRecord) {
