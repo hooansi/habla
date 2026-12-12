@@ -70,6 +70,11 @@ struct DictationPopupPreview: View {
     @Environment(AppState.self) private var state
     let settings: AppSettings
     var demoPhase: DemoPhase? = nil
+    /// Box height for the in-page copy. Nil uses the real panel window height.
+    /// Onboarding passes a shorter box. The box then fits its space.
+    var boxHeight: CGFloat? = nil
+
+    private var resolvedBoxHeight: CGFloat { boxHeight ?? RecordingPanel.windowSize.height }
     @State private var preview: DictationController?
     @State private var driver: Task<Void, Never>?
     @State private var cardSize = CGSize(width: RecordingPanel.panelWidth, height: 118)
@@ -114,7 +119,7 @@ struct DictationPopupPreview: View {
                 .transition(.identity)
             }
         }
-        .frame(width: RecordingPanel.windowSize.width, height: RecordingPanel.windowSize.height)
+        .frame(width: RecordingPanel.windowSize.width, height: resolvedBoxHeight)
         .frame(maxWidth: .infinity)
         .animation(.spring(response: 0.34, dampingFraction: 0.82), value: demoPhase)
         .accessibilityHidden(true)
@@ -125,16 +130,16 @@ struct DictationPopupPreview: View {
 
     /// Where the ring sits inside the box, so the closing pinch aims at it like the live panel.
     private var ringAnchor: UnitPoint {
-        let box = RecordingPanel.windowSize
+        let boxHeight = resolvedBoxHeight
         let margin = RecordingPanel.shadowMargin
         let cardTop: CGFloat
         switch settings.panelPosition.cardAlignment.vertical {
         case .top: cardTop = margin
-        case .bottom: cardTop = box.height - margin - cardSize.height
-        default: cardTop = (box.height - cardSize.height) / 2
+        case .bottom: cardTop = boxHeight - margin - cardSize.height
+        default: cardTop = (boxHeight - cardSize.height) / 2
         }
         let ringY = cardTop + 11 * (RecordingPanel.panelWidth / 380) + 18
-        return UnitPoint(x: 0.5, y: min(max(ringY / box.height, 0), 1))
+        return UnitPoint(x: 0.5, y: min(max(ringY / boxHeight, 0), 1))
     }
 
     /// Mirror the demo's stage onto the preview controller: the panel view then shows the
