@@ -10,6 +10,9 @@ struct CommandsView: View {
     @State private var category: CommandCategory = .snippet
     @State private var emojiTarget: UUID?
     @State private var searchText = ""
+    /// The command awaiting delete confirmation, with its trigger in the dialog.
+    @State private var pendingDelete: SpokenCommand?
+    @State private var confirmRestore = false
 
     var body: some View {
         SettingsPage {
@@ -53,13 +56,35 @@ struct CommandsView: View {
                 Spacer()
                 Button("Export All…") { exportCommands() }.buttonStyle(FlatSmallButtonStyle())
                 Button("Import…") { importCommands() }.buttonStyle(FlatSmallButtonStyle())
-                Button("Restore Defaults") { state.commands.restoreDefaults(for: category) }
+                Button("Restore Defaults") { confirmRestore = true }
                     .buttonStyle(FlatSmallButtonStyle())
             }
             .disabled(!state.commands.isEnabled)
 
             personalSuggestions   // suggestions live at the BOTTOM now
         }
+        .confirmationDialog("Delete this voice command?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible, presenting: pendingDelete) { command in
+            Button("Delete", role: .destructive) { state.commands.delete(command) }
+            Button("Cancel", role: .cancel) {}
+        } message: { command in
+            Text("\u{201C}\(commandName(command))\u{201D} is deleted. It no longer expands while you dictate.")
+        }
+        .confirmationDialog("Restore the default \(category.label.lowercased()) commands?", isPresented: $confirmRestore, titleVisibility: .visible) {
+            Button("Restore Defaults", role: .destructive) { state.commands.restoreDefaults(for: category) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every \(category.label.lowercased()) command you changed or added is deleted and replaced with the shipped defaults. Other categories stay as they are.")
+        }
+    }
+
+    /// The name a delete dialog shows for one command: its first trigger, else its output.
+    private func commandName(_ command: SpokenCommand) -> String {
+        let trigger = command.triggers.first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+        if let trigger { return trigger }
+        return command.output.isEmpty ? String(localized: "This command") : command.output
     }
 
     private var commandList: some View {
@@ -181,7 +206,7 @@ struct CommandsView: View {
             }
             Toggle("Enabled", isOn: enabledBinding(command))
                 .toggleStyle(.switch).controlSize(.small).labelsHidden().frame(width: 40)
-            Button { state.commands.delete(command) } label: {
+            Button { pendingDelete = command } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

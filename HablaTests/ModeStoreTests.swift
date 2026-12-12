@@ -105,6 +105,54 @@ final class ModeStoreTests: XCTestCase {
         XCTAssertEqual(fallback.id, store.modes.first?.id)
     }
 
+    func testFallbackAfterDeletingMiddleModeIsNext() {
+        let store = ModeStore()
+        let first = Mode(name: "Probe One")
+        let second = Mode(name: "Probe Two")
+        store.addCustomMode(first)
+        store.addCustomMode(second)
+        // Deleting a middle custom lands on the mode after it, never on itself.
+        XCTAssertEqual(store.fallbackModeID(afterDeleting: first.id), second.id)
+    }
+
+    func testFallbackAfterDeletingLastModeIsPrevious() {
+        let store = ModeStore()
+        let only = Mode(name: "Probe Only")
+        store.addCustomMode(only)
+        // The last custom's previous neighbor is the last built-in.
+        XCTAssertEqual(store.fallbackModeID(afterDeleting: only.id), BuiltInModes.all.last?.id)
+    }
+
+    func testPathAfterDeletingReplacesDeletedEntry() {
+        let store = ModeStore()
+        let first = Mode(name: "Path One")
+        let second = Mode(name: "Path Two")
+        store.addCustomMode(first)
+        store.addCustomMode(second)
+
+        let replaced = store.pathAfterDeleting(first.id, in: [first.id])
+        XCTAssertEqual(replaced, [second.id])
+
+        let lastDeleted = store.pathAfterDeleting(second.id, in: [first.id, second.id])
+        XCTAssertEqual(lastDeleted, [first.id])
+
+        // An unrelated path is untouched.
+        XCTAssertEqual(store.pathAfterDeleting(first.id, in: [second.id]), [second.id])
+        // An unknown id is untouched.
+        XCTAssertEqual(store.pathAfterDeleting(UUID(), in: [first.id]), [first.id])
+    }
+
+    func testDeleteCustomThenFallbackResolvesToLiveMode() {
+        let store = ModeStore()
+        let custom = Mode(name: "Doomed")
+        store.addCustomMode(custom)
+        let fallback = store.fallbackModeID(afterDeleting: custom.id)
+        store.delete(custom)
+        // After the delete, the fallback still resolves to a mode in the store.
+        XCTAssertNotNil(fallback)
+        XCTAssertNotNil(store.mode(withID: fallback ?? UUID()))
+    }
+
     func testResolvedModeFallsBackWhenOverrideModeDeleted() {
         let store = ModeStore()
         // A per-app override that points at a mode that no longer exists (the user deleted it)
