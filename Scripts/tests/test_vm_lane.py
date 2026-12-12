@@ -45,7 +45,8 @@ elif cmd == "clone":
     s["vms"][args[2]] = {"running": False}
     save(s)
 elif cmd == "set":
-    pass
+    s["set_args"] = args
+    save(s)
 elif cmd == "run":
     vm = args[-1]
     s["vms"][vm] = {"running": True}
@@ -190,6 +191,11 @@ class LaneTest(unittest.TestCase):
         self.assertEqual(lane["ip"], "192.168.64.99")
         stub = json.loads(self.stub_state.read_text())
         self.assertTrue(stub["vms"][lane["vm_name"]]["running"])
+        # Default lane size is 2 CPU / 4096 MB; --cpu/--memory override it.
+        self.assertEqual(stub.get("set_args"),
+                         ["set", lane["vm_name"], "--random-mac",
+                          "--cpu", "2", "--memory", "4096",
+                          "--display", "1440x900pt"])
         self.release(env, lane["lane_id"])
         stub = json.loads(self.stub_state.read_text())
         self.assertNotIn(lane["vm_name"], stub["vms"])

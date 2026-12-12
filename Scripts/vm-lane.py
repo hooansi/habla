@@ -441,9 +441,12 @@ def cmd_run(opts):
 
 
 def add_boot_args(parser):
-    parser.add_argument("--cpu", type=int, default=4)
-    parser.add_argument("--memory", type=int, default=8192,
-                        help="guest memory in MB (default: 8192)")
+    # Default lane size: 2 CPU / 4096 MB cold-builds Habla in-guest
+    # with no guest swap, and leaves host RAM for the agent processes.
+    parser.add_argument("--cpu", type=int, default=2,
+                        help="guest CPUs (default: 2)")
+    parser.add_argument("--memory", type=int, default=4096,
+                        help="guest memory in MB (default: 4096)")
     parser.add_argument("--display", default="1440x900pt")
     parser.add_argument("--workdir", default=None,
                         help="host repo dir to mount as shared folder 'habla'")

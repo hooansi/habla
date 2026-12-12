@@ -117,6 +117,9 @@ Facts:
 - Apple permits two macOS VMs at a time on one Mac. The framework
   rejects a third VM. Two lanes is the maximum. A running
   `habla-debug` eats one lane.
+- A lane defaults to 2 CPUs and 4096 MB. Pass `--cpu` or `--memory`
+  to `acquire` for a larger lane. A cold Debug build succeeds at
+  this size with no guest swap.
 - `acquire` blocks in a FIFO queue on the host. It returns only
   after a slot opens and the lane VM answers. Queue state lives in
   `~/.local/state/habla-vm-lanes`. One `flock` guards it. Dead
