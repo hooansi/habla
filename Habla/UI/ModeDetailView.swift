@@ -17,6 +17,10 @@ struct ModeDetailView: View {
     /// the store per keystroke, so by commit time the stored name may
     /// already be empty; this keeps the name worth reverting to.
     @State private var lastGoodName: String
+    /// True while `commitName` writes the reverted name back, so the
+    /// draft-name observer does not treat that write as a fresh edit
+    /// and clear the hint it just set.
+    @State private var revertingName = false
     @State private var sampleText = ""
     @State private var previewOutput: String?
     @State private var previewError: String?
@@ -189,17 +193,25 @@ struct ModeDetailView: View {
                     .frame(maxWidth: 260)
                     .focused($nameFieldFocused)
                     .onSubmit { commitName() }
-            }
-            .onChange(of: nameFieldFocused) { _, focused in
-                if !focused { commitName() }
+                    .onChange(of: nameFieldFocused) { _, focused in
+                        if !focused {
+                            // Focus changes land during the view update; a
+                            // draft write there is dropped. Commit next tick.
+                            DispatchQueue.main.async { commitName() }
+                        }
+                    }
+                    .onChange(of: draft.name) {
+                        if revertingName {
+                            revertingName = false
+                            return
+                        }
+                        if !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            lastGoodName = draft.name
+                            emptyNameHint = false
+                        }
+                    }
             }
             .onDisappear { commitName() }
-            .onChange(of: draft.name) {
-                if !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    lastGoodName = draft.name
-                    emptyNameHint = false
-                }
-            }
             if emptyNameHint {
                 Text("Name can't be empty. Kept \u{201C}\(draft.name)\u{201D}.")
                     .font(NothingFont.ui(12)).foregroundStyle(NothingColor.alert)
@@ -658,6 +670,7 @@ struct ModeDetailView: View {
     private func commitName() {
         let result = Self.committedName(draft.name, fallback: lastGoodName)
         guard result.reverted else { return }
+        revertingName = true
         draft.name = result.name
         lastGoodName = result.name
         emptyNameHint = true
