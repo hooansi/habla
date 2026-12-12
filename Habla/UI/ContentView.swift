@@ -97,7 +97,18 @@ struct ContentView: View {
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var destination: AppDestination = .home
     @State private var modePath: [UUID] = []
-    @State private var settingsTab: SettingsView.SettingsTab = .general
+    // The last Settings tab, kept across launches like other window state.
+    // @AppStorage matches Home's lightweight UI-state persistence; the raw
+    // value maps back with a General fallback for stale or missing data.
+    @AppStorage("settings.selectedTab") private var storedSettingsTabRaw: String =
+        SettingsView.SettingsTab.general.rawValue
+    private var settingsTab: SettingsView.SettingsTab {
+        get { SettingsView.SettingsTab.restored(fromRaw: storedSettingsTabRaw) }
+        nonmutating set { storedSettingsTabRaw = newValue.rawValue }
+    }
+    private var settingsTabBinding: Binding<SettingsView.SettingsTab> {
+        Binding(get: { settingsTab }, set: { settingsTab = $0 })
+    }
     // History search opens from the rail box. The full palette is a later diff.
     @State private var showWhatsNew = false
     @State private var hoveredRail: AppDestination?
@@ -349,15 +360,15 @@ struct ContentView: View {
         case .dictation:
             // Folded into Settings tabs (Engine diff): the old standalone
             // pages redirect to their tab so deep links keep working.
-            SettingsView(tab: $settingsTab)
+            SettingsView(tab: settingsTabBinding)
         case .quickEdit:
-            SettingsView(tab: $settingsTab)
+            SettingsView(tab: settingsTabBinding)
         case .utility:
             UtilityView()
         case .models:
-            SettingsView(tab: $settingsTab)
+            SettingsView(tab: settingsTabBinding)
         case .energy:
-            SettingsView(tab: $settingsTab)
+            SettingsView(tab: settingsTabBinding)
         case .modes:
             ModesView(path: $modePath)
         case .actions:
@@ -371,7 +382,7 @@ struct ContentView: View {
         case .stats:
             StatsView(standalone: true)
         case .settings:
-            SettingsView(tab: $settingsTab)
+            SettingsView(tab: settingsTabBinding)
         }
     }
 

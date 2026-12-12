@@ -292,7 +292,7 @@ struct MenuBarView: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(stamp) · \(record.modeName) · \(words) words")
+                Text("\(stamp) · \(record.modeName) · \(ShellStatusBar.wordsText(words))")
                     .font(NothingFont.mono(11))
                     .foregroundStyle(NothingColor.soft)
                     .lineLimit(1)

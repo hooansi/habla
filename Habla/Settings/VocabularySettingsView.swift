@@ -267,7 +267,8 @@ struct VocabularySettingsView: View {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Delete this substitution").accessibilityLabel("Delete this substitution")
+            .help("Delete substitution \(r.from) to \(r.to)")
+            .accessibilityLabel("Delete substitution \(r.from) to \(r.to)")
         }
         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
         .contentShape(Rectangle())
@@ -327,7 +328,8 @@ struct VocabularySettingsView: View {
                                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help("Delete this spelling").accessibilityLabel("Delete this spelling")
+                            .help("Delete spelling \(r.from) for \(target)")
+                            .accessibilityLabel("Delete spelling \(r.from) for \(target)")
                         }
                         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                     }

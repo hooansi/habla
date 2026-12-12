@@ -125,7 +125,7 @@ struct DictationRow: View {
                 .frame(maxWidth: 160)
                 .padding(.horizontal, 8).padding(.vertical, 1)
                 .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
-            Text(String(localized: "\(words) words"))
+            Text(ShellStatusBar.wordsText(words))
             Text(ShellStatusBar.clock(record.durationSeconds))
             if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
             // Recovery records carry a sentence as their app name. Do not show it as a target.
