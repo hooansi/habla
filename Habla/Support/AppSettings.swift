@@ -639,6 +639,13 @@ final class AppSettings {
     var launchAtLogin: Bool { didSet { save() } }
     var offeredModelDownloads: Bool { didSet { save() } }
     var hasCompletedOnboarding: Bool { didSet { save() } }
+    // Setup progress, so a quit mid-onboarding resumes on the same step
+    // with the same choices. finish() resets these to the defaults.
+    var onboardingStepRawValue: Int { didSet { save() } }
+    var onboardingPushToTalk: Bool { didSet { save() } }
+    var onboardingUseCustomDictation: Bool { didSet { save() } }
+    var onboardingCustomDictation: KeyCombo? { didSet { save() } }
+    var onboardingEscCancel: Bool { didSet { save() } }
 
     @ObservationIgnored private var isLoading = false
     @ObservationIgnored private let defaults: UserDefaults
@@ -760,6 +767,11 @@ final class AppSettings {
         var launchAtLogin: Bool
         var offeredModelDownloads: Bool?
         var hasCompletedOnboarding: Bool
+        var onboardingStepRawValue: Int? = nil
+        var onboardingPushToTalk: Bool? = nil
+        var onboardingUseCustomDictation: Bool? = nil
+        var onboardingCustomDictation: KeyCombo? = nil
+        var onboardingEscCancel: Bool? = nil
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -922,6 +934,11 @@ final class AppSettings {
         launchAtLogin = loaded?.launchAtLogin ?? false
         offeredModelDownloads = loaded?.offeredModelDownloads ?? false
         hasCompletedOnboarding = loaded?.hasCompletedOnboarding ?? false
+        onboardingStepRawValue = loaded?.onboardingStepRawValue ?? 0
+        onboardingPushToTalk = loaded?.onboardingPushToTalk ?? false
+        onboardingUseCustomDictation = loaded?.onboardingUseCustomDictation ?? false
+        onboardingCustomDictation = loaded?.onboardingCustomDictation
+        onboardingEscCancel = loaded?.onboardingEscCancel ?? true
         isLoading = false
         // The pop-up used to snap back to its preset position by default. Staying where it
         // was dragged is the behavior people expect, so existing installs move to the new
@@ -982,7 +999,10 @@ final class AppSettings {
             playSounds: playSounds, saveHistory: saveHistory, historyRetention: historyRetention,
             clearHistoryOnQuit: clearHistoryOnQuit, saveAudio: saveAudio, recordCancelledDictations: recordCancelledDictations, autoDeleteDays: autoDeleteDays,
             launchAtLogin: launchAtLogin, offeredModelDownloads: offeredModelDownloads,
-            hasCompletedOnboarding: hasCompletedOnboarding)
+            hasCompletedOnboarding: hasCompletedOnboarding,
+            onboardingStepRawValue: onboardingStepRawValue, onboardingPushToTalk: onboardingPushToTalk,
+            onboardingUseCustomDictation: onboardingUseCustomDictation,
+            onboardingCustomDictation: onboardingCustomDictation, onboardingEscCancel: onboardingEscCancel)
     }
 
     // MARK: Restore defaults
@@ -1134,6 +1154,11 @@ final class AppSettings {
         launchAtLogin = s.launchAtLogin
         if let v = s.offeredModelDownloads { offeredModelDownloads = v }
         hasCompletedOnboarding = s.hasCompletedOnboarding
+        if let stepValue = s.onboardingStepRawValue { onboardingStepRawValue = stepValue }
+        if let pushValue = s.onboardingPushToTalk { onboardingPushToTalk = pushValue }
+        if let customValue = s.onboardingUseCustomDictation { onboardingUseCustomDictation = customValue }
+        onboardingCustomDictation = s.onboardingCustomDictation
+        if let escValue = s.onboardingEscCancel { onboardingEscCancel = escValue }
         isLoading = false
         save()
     }

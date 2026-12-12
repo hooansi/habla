@@ -102,7 +102,7 @@ struct WelcomeView: View {
                         .transition(.opacity).id(step)
                         .padding(.horizontal, 44).padding(.top, 46).padding(.bottom, 24)
                 }
-                VStack(spacing: 12) { primaryButton; pageDots; footerBar }
+                VStack(spacing: 12) { permissionsWarningRow; primaryButton; pageDots; footerBar }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -127,7 +127,28 @@ struct WelcomeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppWindowBackground())
-        .onAppear { state.permissions.refresh() }
+        .onAppear {
+            state.permissions.refresh()
+            restoreOnboardingProgress()
+        }
+        // Persist progress on every change, so a quit mid-setup resumes
+        // on the same step. Writes stay suspended in marketing mode.
+        .onChange(of: step) { _, newStep in state.settings.onboardingStepRawValue = newStep.rawValue }
+        .onChange(of: pushToTalk) { _, newValue in state.settings.onboardingPushToTalk = newValue }
+        .onChange(of: useCustomDictation) { _, newValue in state.settings.onboardingUseCustomDictation = newValue }
+        .onChange(of: customDictation) { _, newValue in state.settings.onboardingCustomDictation = newValue }
+        .onChange(of: escCancel) { _, newValue in state.settings.onboardingEscCancel = newValue }
+    }
+
+    /// Resume a saved setup: same step, same choices. A fresh install and
+    /// a finished setup both hold the defaults, so replay starts at step 01.
+    private func restoreOnboardingProgress() {
+        let saved = state.settings
+        step = Self.restoredStep(rawValue: saved.onboardingStepRawValue)
+        pushToTalk = saved.onboardingPushToTalk
+        useCustomDictation = saved.onboardingUseCustomDictation
+        customDictation = saved.onboardingCustomDictation
+        escCancel = saved.onboardingEscCancel
     }
 
     /// Bottom bar: Back at the left, the first-run mark centered, Skip at the right.
@@ -208,6 +229,29 @@ struct WelcomeView: View {
         .keyboardShortcut(.defaultAction)
     }
 
+    /// Warning above the button on the permissions step. It sits in the
+    /// chrome, outside the scroll view, so it stays visible at any window
+    /// height: the user reads it before the button can advance setup.
+    @ViewBuilder private var permissionsWarningRow: some View {
+        if step == .permissions,
+           let warning = Self.permissionsWarningText(microphoneGranted: state.permissions.microphoneGranted,
+                                                     accessibilityGranted: state.permissions.accessibilityGranted) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(NothingColor.alert)
+                    .padding(.top, 1)
+                Text(warning)
+                    .font(NothingFont.ui(12.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: 460)
+            .accessibilityLabel(warning)
+        }
+    }
+
     private var pageDots: some View {
         HStack(spacing: 6) {
             ForEach(Step.allCases) { page in
@@ -223,6 +267,9 @@ struct WelcomeView: View {
     private var continueTitle: String {
         switch step {
         case .welcome: return String(localized: "Get Started")
+        case .permissions:
+            return Self.permissionsButtonTitle(microphoneGranted: state.permissions.microphoneGranted,
+                                               accessibilityGranted: state.permissions.accessibilityGranted)
         case .ready:
             // Dictation cannot start without the microphone. Say so on
             // the button the user presses to finish.
@@ -287,11 +334,13 @@ struct WelcomeView: View {
                      subtitle: String(localized: "Habla needs to hear you, and it needs permission to put text where your cursor is. Nothing else.")) {
             VStack(spacing: compact ? 10 : 12) {
                 permissionCard(.microphone, granted: state.permissions.microphoneGranted) {
-                    Task {
-                        // After a denial the prompt never shows again. Send
-                        // the user to the pane where the grant turns back on.
-                        let granted = await state.permissions.requestMicrophone()
-                        if !granted { state.permissions.openMicrophoneSettings() }
+                    // Already denied: the prompt never shows again, so this
+                    // explicit tap opens the pane. A fresh denial stays in
+                    // setup; the strip below names the fix in place.
+                    if Self.microphoneGrantOpensSettings(microphoneDenied: state.permissions.microphoneDenied) {
+                        state.permissions.openMicrophoneSettings()
+                    } else {
+                        Task { _ = await state.permissions.requestMicrophone() }
                     }
                 }
                 permissionCard(.accessibility, granted: state.permissions.accessibilityGranted) {
@@ -319,6 +368,7 @@ struct WelcomeView: View {
                     Spacer()
                 }
                 .padding(.top, 2)
+                microphoneRecheckNoteRow
                 // A hard denial closed the prompt path. Name the fix in
                 // place, with the pane one click away.
                 if state.permissions.microphoneDenied {
@@ -335,6 +385,20 @@ struct WelcomeView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Relaunch honesty under Recheck. A mic grant made in System Settings
+    /// registers only on the next launch, so after a denial Recheck alone
+    /// can keep reporting the old state. Say what to do instead.
+    @ViewBuilder private var microphoneRecheckNoteRow: some View {
+        if let note = Self.microphoneRecheckNote(microphoneGranted: state.permissions.microphoneGranted,
+                                                 microphoneDenied: state.permissions.microphoneDenied) {
+            Text(note)
+                .font(NothingFont.ui(12.5))
+                .foregroundStyle(NothingColor.soft)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -575,12 +639,58 @@ struct WelcomeView: View {
             : String(localized: "Almost there")
     }
 
-    /// Missing grants for the final page, as stable keys the view branches on.
-    static func readyMissing(microphoneGranted: Bool, accessibilityGranted: Bool) -> [String] {
+    /// Missing grants, as stable keys the view branches on.
+    static func missingGrants(microphoneGranted: Bool, accessibilityGranted: Bool) -> [String] {
         var missing: [String] = []
         if !microphoneGranted { missing.append("microphone") }
         if !accessibilityGranted { missing.append("accessibility") }
         return missing
+    }
+
+    /// Missing grants for the final page.
+    static func readyMissing(microphoneGranted: Bool, accessibilityGranted: Bool) -> [String] {
+        missingGrants(microphoneGranted: microphoneGranted, accessibilityGranted: accessibilityGranted)
+    }
+
+    /// Title of the permissions-step primary button. A missing grant keeps
+    /// the step passable (a grant made in System Settings can need a
+    /// relaunch to register), but the button must say so before it moves.
+    static func permissionsButtonTitle(microphoneGranted: Bool, accessibilityGranted: Bool) -> String {
+        (microphoneGranted && accessibilityGranted)
+            ? String(localized: "Continue")
+            : String(localized: "Continue anyway")
+    }
+
+    /// Consequence line above the permissions-step button. Nil when both
+    /// grants hold, so a complete setup shows no warning.
+    static func permissionsWarningText(microphoneGranted: Bool, accessibilityGranted: Bool) -> String? {
+        switch (microphoneGranted, accessibilityGranted) {
+        case (true, true): return nil
+        case (false, true): return String(localized: "Microphone is off. Habla needs it to hear you.")
+        case (true, false): return String(localized: "Accessibility is off. Habla needs it to paste text.")
+        case (false, false): return String(localized: "Microphone and Accessibility are off. Habla needs both to work.")
+        }
+    }
+
+    /// Honest recheck copy after a mic denial. macOS applies a grant made
+    /// in System Settings only on the next launch of this process, so a
+    /// plain re-read keeps reporting the old denial. Name the relaunch.
+    static func microphoneRecheckNote(microphoneGranted: Bool, microphoneDenied: Bool) -> String? {
+        guard !microphoneGranted, microphoneDenied else { return nil }
+        return String(localized: "Turned Microphone on in System Settings? Quit Habla and reopen it, then press Recheck permissions.")
+    }
+
+    /// True only when the prompt path is already closed. An explicit tap
+    /// on the mic card then opens the pane. A fresh prompt denial never
+    /// opens it; setup stays in front with its guidance strip.
+    static func microphoneGrantOpensSettings(microphoneDenied: Bool) -> Bool {
+        microphoneDenied
+    }
+
+    /// Saved step for a relaunch mid-setup. An unknown value (a future
+    /// build saved it) restarts setup from the welcome page.
+    static func restoredStep(rawValue: Int) -> Step {
+        Step(rawValue: rawValue) ?? .welcome
     }
 
     // Final page: the honest verdict, the one gesture to remember, and a clearly-labeled name prompt.
@@ -896,6 +1006,9 @@ struct WelcomeView: View {
     // MARK: Flow
 
     private func advance() {
+        // Leaving permissions: re-read the grants first, so the verdict
+        // on the final page matches what the user just decided here.
+        if step == .permissions { state.permissions.refresh() }
         guard let next = Step(rawValue: step.rawValue + 1) else { finish(); return }
         forward = true
         withAnimation(.easeInOut(duration: 0.3)) { step = next }
@@ -937,6 +1050,12 @@ struct WelcomeView: View {
         settings.rightCommandSpaceSwitcher = false
         settings.switcherHotkey = nil
         settings.hasCompletedOnboarding = true
+        // Setup is done. Clear the saved place so a replay starts at step 01.
+        settings.onboardingStepRawValue = 0
+        settings.onboardingPushToTalk = false
+        settings.onboardingUseCustomDictation = false
+        settings.onboardingCustomDictation = nil
+        settings.onboardingEscCancel = true
         // Fresh installs just saw everything, including Quick Edit - never show them the
         // What's New sheet for this version.
         settings.lastSeenWhatsNewVersion = Changelog.whatsNewKey
