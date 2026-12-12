@@ -68,6 +68,8 @@ private struct ReviewSheet: View {
                 Spacer()
                 Text(appName.map { String(localized: "Return inserts into \($0)") } ?? String(localized: "Return inserts"))
                     .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             TextEditor(text: $text)
                 .font(.body)

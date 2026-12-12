@@ -158,6 +158,7 @@ private struct QuickPanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.title)
                 .font(.headline)
+                .lineLimit(1)
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
             Divider()
             ScrollViewReader { proxy in
@@ -185,9 +186,11 @@ private struct QuickPanelView: View {
                     .foregroundStyle(selected ? Color.accentColor : .secondary)
                     .frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.title).foregroundStyle(.primary)
+                    // Titles are mode/action names (user text): the panel is
+                    // sized for one-line rows, so truncate instead of wrapping.
+                    Text(item.title).foregroundStyle(.primary).lineLimit(1)
                     if let subtitle = item.subtitle {
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()

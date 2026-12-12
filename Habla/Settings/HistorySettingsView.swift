@@ -87,7 +87,9 @@ struct HistorySettingsView: View {
                     FlatChip(label: modeFilter ?? String(localized: "All modes"),
                              selected: modeFilter != nil)
                 }
-                .menuStyle(.borderlessButton).fixedSize()
+                // The label is a user mode name: cap it so a long one
+                // truncates instead of pushing the other chips out.
+                .menuStyle(.borderlessButton).fixedSize().frame(maxWidth: 200)
                 .accessibilityLabel(String(localized: "Filter by mode"))
                 .accessibilityValue(modeFilter ?? String(localized: "All modes"))
 

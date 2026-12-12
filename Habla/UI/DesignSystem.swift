@@ -325,6 +325,7 @@ struct StatusPill: View {
         Text(text)
             .font(NothingFont.mono(10, weight: .medium))
             .tracking(0.5)
+            .lineLimit(1)
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -773,7 +774,9 @@ struct FlatChip: View {
                 Image(systemName: icon).font(.system(size: 11))
                     .padding(.trailing, 5)
             }
-            Text(label)
+            // Chip labels stay on one line (the History mode filter shows a
+            // user mode name): wrap would stretch the whole filter bar tall.
+            Text(label).lineLimit(1)
         }
         .font(NothingFont.ui(12.5, weight: .medium))
         .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)

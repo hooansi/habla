@@ -208,7 +208,9 @@ struct UtilityView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: controller.activeMode.iconSystemName)
-                Text(controller.activeMode.name).lineLimit(1)
+                // Mode names are user text: cap the label so a long one
+                // truncates instead of pushing the Dictate button out.
+                Text(controller.activeMode.name).lineLimit(1).frame(maxWidth: 220, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9))
             }
             .font(.callout).foregroundStyle(.secondary)
@@ -310,16 +312,21 @@ struct UtilityView: View {
                 .strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
                 .foregroundStyle(dropTargeted ? Color.accentColor : Color.secondary.opacity(0.4)))
             .frame(height: 74)
+            // File names are unbounded: both labels stay on one middle-
+            // truncated line so the extension stays visible in this fixed box.
             .overlay {
                 VStack(spacing: 4) {
                     if fileBusy {
                         ProgressView().controlSize(.small)
                         Text("Transcribing \(fileName ?? String(localized: "file"))\u{2026}").font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     } else {
                         Image(systemName: "arrow.down.doc").font(.title3).foregroundStyle(.secondary)
                         Text(fileName.map { String(localized: "Loaded \($0)") } ?? String(localized: "Drop an audio or video file here")).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
                     }
                 }
+                .padding(.horizontal, 12)
             }
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
                 guard let provider = providers.first else { return false }
