@@ -42,13 +42,20 @@ struct StatsView: View {
 
     // MARK: Header
 
+    /// The header count line, with singular/plural agreement.
+    static func sinceLabel(count: Int, since firstDate: Date) -> String {
+        count == 1
+            ? String(localized: "1 dictation since \(firstDate.formatted(date: .abbreviated, time: .omitted))")
+            : String(localized: "\(count) dictations since \(firstDate.formatted(date: .abbreviated, time: .omitted))")
+    }
+
     private func header(_ stats: Stats) -> some View {
         HStack(spacing: 10) {
             IconBadge(symbol: "chart.bar.xaxis", tint: .accentColor, size: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Your dictation story").font(.headline)
                 Text(stats.count == 0 ? "No dictations yet"
-                     : "\(stats.count) dictations since \(stats.firstDate.formatted(date: .abbreviated, time: .omitted))")
+                     : Self.sinceLabel(count: stats.count, since: stats.firstDate))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()

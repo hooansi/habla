@@ -15,6 +15,9 @@ struct HistorySettingsView: View {
     /// The record awaiting delete confirmation, with its text in the dialog.
     @State private var recordToDelete: DictationRecord?
     @State private var confirmClearAll = false
+    /// Why Export cannot run right now, shown as an alert on click. The button
+    /// stays enabled so the click explains instead of doing nothing.
+    @State private var emptyExportMessage: String?
     /// The record deleted most recently, held for Undo.
     @State private var pendingDelete: DictationRecord?
     @State private var deleteTask: Task<Void, Never>?
@@ -80,6 +83,13 @@ struct HistorySettingsView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("All \(state.history.records.count) dictations and their saved audio are deleted. This cannot be undone.")
+        }
+        .alert("Nothing to export yet",
+               isPresented: Binding(get: { emptyExportMessage != nil },
+                                    set: { if !$0 { emptyExportMessage = nil } })) {
+            Button("OK") { emptyExportMessage = nil }
+        } message: {
+            Text(emptyExportMessage ?? "")
         }
     }
 
@@ -286,7 +296,9 @@ struct HistorySettingsView: View {
             Spacer()
             Button("Export…") { export() }
                 .buttonStyle(FlatSmallButtonStyle())
-                .disabled(results.isEmpty)
+                .help(results.isEmpty
+                      ? String(localized: "No dictations to export yet. Dictate something first, or clear the filters.")
+                      : String(localized: "Export the dictations shown here as Markdown."))
             Button("Clear All") { confirmClearAll = true }
                 .buttonStyle(FlatSmallButtonStyle(destructive: true))
                 .disabled(state.history.records.isEmpty)
@@ -325,11 +337,17 @@ struct HistorySettingsView: View {
     }
 
     private func export() {
+        let results = computeResults()
+        guard !results.isEmpty else {
+            emptyExportMessage = state.history.records.isEmpty
+                ? String(localized: "Dictate something first. Your exports will appear here.")
+                : String(localized: "No dictations match the current filters. Clear the filters to export more.")
+            return
+        }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "habla-history.md"
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         guard panel.runModalInFront() == .OK, let url = panel.url else { return }
-        let results = computeResults()
         let markdown = results.map { record in
             "### \(record.modeName) (\(record.date.formatted()))\n\n\(record.finalText)\n"
         }.joined(separator: "\n")

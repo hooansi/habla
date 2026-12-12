@@ -148,6 +148,10 @@ final class DictationController {
     private var sessionDelivered: String?
     private var sessionOutcome: String?
     private var sessionCleanupModel: String?
+    /// True only when runCleanup accepted its output for the final text. History
+    /// records usedAI from this flag, not from mode or engine availability: a
+    /// GGUF cleanup counts, a discarded cleanup does not.
+    private var sessionCleanupApplied = false
     /// The smart-insert surround read, started in parallel with AI cleanup.
     /// Live width of the compact layout's trailing control block, reported by the view -
     /// the panel's cancel pinch uses it to aim at the wave band's true center.
@@ -521,6 +525,7 @@ final class DictationController {
         sessionDelivered = nil
         sessionOutcome = nil
         sessionCleanupModel = nil
+        sessionCleanupApplied = false
         sessionSurroundTask = nil
         sessionWhisperSeconds = nil
         sessionCleanupSeconds = nil
@@ -1480,7 +1485,7 @@ final class DictationController {
                 appName: context.appName,
                 appBundleID: sessionBundleID,
                 localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
-                usedAI: sessionMode.usesAI && FoundationModelsTransformer.isAvailable,
+                usedAI: Self.recordedUsedAI(modeUsesAI: sessionMode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied),
                 audioFileName: keepSessionAudio ? sessionAudioFileName : nil,
                 deliveredText: sessionDelivered,
                 outcome: sessionOutcome,
@@ -1952,6 +1957,8 @@ final class DictationController {
                 Double($0.length) / $0.processingFormat.sampleRate
             } ?? 0
             guard duration >= 0.5 else { AudioStore.delete(marker.audioFileName); return }
+            sessionCleanupModel = nil
+            sessionCleanupApplied = false
             do {
                 let text = try await transcribe(fileURL: url, mode: mode)
                 guard !text.isEmpty else { AudioStore.delete(marker.audioFileName); return }
@@ -1961,7 +1968,7 @@ final class DictationController {
                         modeName: mode.name, modeID: mode.id, durationSeconds: duration,
                         appName: String(localized: "Recovered after a crash"), appBundleID: nil,
                         localeIdentifier: marker.localeIdentifier,
-                        usedAI: mode.usesAI && FoundationModelsTransformer.isAvailable,
+                        usedAI: Self.recordedUsedAI(modeUsesAI: mode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied),
                         audioFileName: keep ? marker.audioFileName : nil,
                         outcome: "recovered",
                         deliveredAt: Date()))
@@ -2038,7 +2045,7 @@ final class DictationController {
                 if mode.trimTrailingNewlines ?? settings.trimTrailingNewlines { text = text.trimmingCharacters(in: .whitespacesAndNewlines) }
                 var updated = record
                 updated.finalText = text
-                updated.usedAI = true
+                updated.usedAI = Self.recordedUsedAI(modeUsesAI: mode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied)
                 history.update(updated)
                 // If the ORIGINAL of this record is still sitting on screen from the last
                 // insert, swap it in place - regenerate should visibly produce output, not
@@ -2451,6 +2458,14 @@ final class DictationController {
         }
     }
 
+    /// The usedAI flag a history record carries: true only when an AI mode's
+    /// cleanup actually produced the final text. Either engine counts (Apple
+    /// Intelligence or the bundled/downloaded GGUF); a mode that merely could
+    /// have cleaned up, or a cleanup whose output a guard discarded, does not.
+    nonisolated static func recordedUsedAI(modeUsesAI: Bool, cleanupModel: String?, cleanupApplied: Bool) -> Bool {
+        modeUsesAI && cleanupModel != nil && cleanupApplied
+    }
+
     private func runCleanup(_ text: String, mode: Mode, context: TransformContext) async -> String {
         guard let transformer = cleanupTransformer(for: mode) else { return text }
         // THE choke point for the name: whatever context a caller built (the live-session one
@@ -2458,6 +2473,7 @@ final class DictationController {
         var context = context
         context.userName = promptUserName(for: mode)
         sessionCleanupModel = cleanupEngineName(for: mode)
+        sessionCleanupApplied = false
         let stageClock = Date()
         defer {
             sessionCleanupSeconds = Date().timeIntervalSince(stageClock)
@@ -2570,6 +2586,7 @@ final class DictationController {
                 kept = patched
             }
         }
+        sessionCleanupApplied = true
         if context.userName == nil {
             return stripUnauthorizedSignoff(kept, raw: text)
         }
@@ -2595,12 +2612,19 @@ final class DictationController {
     /// "Transcribe file". Result goes to the clipboard and History (not typed, since there's no
     /// live cursor context). Runs off any live dictation.
     func transcribeFile(_ url: URL, insertInto target: NSRunningApplication? = nil) {
-        guard phase == .idle || isErrorPhase else { return }
+        guard phase == .idle || isErrorPhase else {
+            flashStatus(String(localized: "Finish the current dictation before transcribing a file."))
+            return
+        }
         lastError = nil
         errorResetTask?.cancel()
         let mode = activeMode
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
         setPhase(.transcribing)
+        // Show progress and the result where the user is looking. Without the
+        // panel, a file transcription ran invisibly: its error appeared only
+        // in the main-window strip for four seconds, then vanished.
+        if settings.showRecordingPanel { onPresentPanel?() }
         Task {
             do {
                 let engine = makeEngine(for: mode, livePreview: false)   // no UI wants partials here
@@ -2611,9 +2635,12 @@ final class DictationController {
                 let raw = try await engine.endSession()
                 guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     setError(String(localized: "No speech found in \(url.lastPathComponent)."))
+                    schedulePanelDismissAfterError()
                     return
                 }
                 setPhase(.transforming)
+                sessionCleanupModel = nil
+                sessionCleanupApplied = false
                 let text = await polish(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
                 // If we know which app was active when the file was picked, type it in
                 // at the cursor, just like a live dictation. Otherwise keep it on the
@@ -2639,14 +2666,26 @@ final class DictationController {
                     history.add(DictationRecord(date: Date(), rawText: raw, finalText: text,
                         modeName: mode.name, modeID: mode.id, durationSeconds: 0,
                         appName: url.lastPathComponent, appBundleID: nil, localeIdentifier: locale,
-                        usedAI: mode.usesAI && FoundationModelsTransformer.isAvailable, audioFileName: nil))
+                        usedAI: Self.recordedUsedAI(modeUsesAI: mode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied), audioFileName: nil))
                 }
                 announce(inserted ? String(localized: "Transcribed \(url.lastPathComponent). Inserted.")
                                   : String(localized: "Transcribed \(url.lastPathComponent). Copied to clipboard."))
                 setPhase(.idle)
+                onDismissPanel?()
             } catch {
                 setError(String(localized: "Couldn't transcribe \(url.lastPathComponent). \(Self.message(for: error))"))
+                schedulePanelDismissAfterError()
             }
+        }
+    }
+
+    /// Dismiss the panel once setError's auto-clear has run, so a file
+    /// transcription error stays readable instead of vanishing with the phase.
+    private func schedulePanelDismissAfterError() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_500_000_000)
+            guard let self, self.phase == .idle else { return }
+            self.onDismissPanel?()
         }
     }
 
