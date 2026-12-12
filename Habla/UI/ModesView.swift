@@ -197,7 +197,8 @@ struct ModesView: View {
     }
 
     private func modeRow(_ mode: Mode) -> some View {
-        let isActive = mode.id == state.settings.activeModeID
+        let isActive = mode.id == BuiltInModes.effectiveModeID(
+            activeID: state.settings.activeModeID, autoContextMode: state.settings.autoContextMode)
         // The digit this mode answers to while dictating (press 1-9 mid-sentence) - shown
         // right on the row so the numbering is never a mystery.
         let digit = state.settings.digitModeSwitching

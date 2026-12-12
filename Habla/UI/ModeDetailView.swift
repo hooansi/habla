@@ -26,7 +26,10 @@ struct ModeDetailView: View {
                          "bubble.left.and.bubble.right", "chevron.left.forwardslash.chevron.right",
                          "list.bullet", "checklist", "doc.text", "globe"]
 
-    private var isActive: Bool { state.settings.activeModeID == mode.id }
+    private var isActive: Bool {
+        BuiltInModes.effectiveModeID(activeID: state.settings.activeModeID,
+                                     autoContextMode: state.settings.autoContextMode) == mode.id
+    }
     private var isBuiltIn: Bool { BuiltInModes.isBuiltIn(mode.id) }
     private var defaultSpeechName: String {
         state.models.model(id: state.settings.selectedSpeechModelID)?.displayName ?? "Whisper"
