@@ -351,7 +351,9 @@ struct DictateStrip: View {
 /// the surface width at a fixed dot pitch. The loading ribbon keeps the
 /// icon's per-column step (about 7.4 columns per period at any width), so
 /// its wavelength stays compact instead of stretching one lazy wave
-/// across the whole surface. Dots draw in `tint` at full strength (white
+/// across the whole surface. Contrast shaping (shapedAmps) keeps voiced
+/// ranges from saturating into a solid block. Dots draw in `tint` at
+/// full strength (white
 /// on the dark panel, as the template icon does on a dark bar).
 struct SpectrumDotWave: View {
     private let controller: DictationController?
@@ -415,6 +417,19 @@ struct SpectrumDotWave: View {
         return sin(Double(column) * steps - (spin.isFinite ? spin : 0) * 3.75)
     }
 
+    /// Contrast shaping. The soft-knee spectrum saturates whole voiced
+    /// ranges near its ceiling, so raw targets read as a solid block.
+    /// A power curve deepens the valleys between peaks. The frame peak
+    /// is preserved (divided back out), so quiet speech keeps the height
+    /// the loudness scaling gave it. Non-finite reads as zero.
+    static func shapedAmps(_ amps: [Float]) -> [Float] {
+        func clamped(_ value: Float) -> Float { value.isFinite ? min(max(value, 0), 1) : 0 }
+        guard let peak = amps.map(clamped).max(), peak > 0 else { return amps.map { _ in 0 } }
+        let gamma = 2.5
+        let divisor = pow(Double(peak), gamma - 1)
+        return amps.map { min(1, Float(pow(Double(clamped($0)), gamma) / divisor)) }
+    }
+
     /// Spread eased amplitudes across the drawn columns. Linear between
     /// neighbours, clamped at both ends. Non-finite reads as zero.
     static func interpolatedAmps(_ amps: [Float], columns: Int) -> [Float] {
@@ -452,7 +467,8 @@ struct SpectrumDotWave: View {
                 ease.lastFrame = now
                 ease.amps = MenuBarIcon.easedDotWaveLevels(current: ease.amps, target: target, elapsed: elapsed)
                 let columns = max(8, Int(size.width / Self.pitch))
-                let heights = MenuBarIcon.dotHalfHeights(Self.interpolatedAmps(ease.amps, columns: columns))
+                let drawn = Self.shapedAmps(Self.interpolatedAmps(ease.amps, columns: columns))
+                let heights = MenuBarIcon.dotHalfHeights(drawn)
                 let curveOn = Self.showsLoadingCurve(phase: phase)
                 // Preview and demo surfaces never advance menuSpin (no
                 // timers); derive the same spin rate from the timeline

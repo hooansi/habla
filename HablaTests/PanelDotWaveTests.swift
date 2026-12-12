@@ -42,6 +42,30 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertEqual(Double(got[2]), 1, accuracy: 0.0001)
     }
 
+    /// Contrast shaping deepens valleys but preserves the frame peak, so
+    /// quiet speech keeps its height while loud ranges stop saturating
+    /// into one block: [0.9, 0.7, 0.5] quantizes to half-heights
+    /// [3, 2, 2] raw and [3, 1, 1] shaped.
+    func testShapedAmpsPreservesPeakDeepensValleys() {
+        let loud = SpectrumDotWave.shapedAmps([0.9, 0.7, 0.5])
+        for (got, want) in zip(loud, [0.9, 0.480155, 0.207043]) {
+            XCTAssertEqual(Double(got), want, accuracy: 0.0001)
+        }
+        XCTAssertEqual(MenuBarIcon.dotHalfHeights(loud), [3, 1, 1])
+
+        let quiet = SpectrumDotWave.shapedAmps([0.125, 0.25, 0.5])
+        XCTAssertEqual(Double(quiet.last!), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(Double(quiet[1]), 0.088388, accuracy: 0.0001)
+    }
+
+    func testShapedAmpsGuards() {
+        XCTAssertEqual(SpectrumDotWave.shapedAmps([]), [])
+        XCTAssertEqual(SpectrumDotWave.shapedAmps([0, 0]), [0, 0])
+        let got = SpectrumDotWave.shapedAmps([.nan, 1])
+        XCTAssertEqual(Double(got[0]), 0, accuracy: 0.0001)
+        XCTAssertEqual(Double(got[1]), 1, accuracy: 0.0001)
+    }
+
     /// Loading ribbon: sin(column * 2pi * 1.75 / 13 - spin * 3.75). The
     /// per-column step is the menu icon's, so one period spans about 7.4
     /// columns at any panel width. Column 0 sits at zero height at spin 0
