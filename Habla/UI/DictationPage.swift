@@ -232,6 +232,13 @@ struct IntelligentInsertPerApp: View {
                 ForEach(AppCatalog.runningApps().filter { candidate in !offRows.contains { $0.bundleID == candidate.bundleID } }, id: \.bundleID) { app in
                     Button(app.name) { settings.appAdaptOverrides[app.bundleID] = false }
                 }
+                Divider()
+                Button("Choose App\u{2026}") {
+                    if let id = AppCatalog.chooseInstalledAppBundleID(),
+                       !offRows.contains(where: { $0.bundleID == id }) {
+                        settings.appAdaptOverrides[id] = false
+                    }
+                }
             } label: {
                 Label("Turn off in another app", systemImage: "plus")
             }

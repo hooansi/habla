@@ -205,6 +205,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.quickEditKey.stop()
                 self.primaryCustomTap.stop()
                 self.quickEditCustomTap.stop()
+                // Carbon shortcuts cannot be swallowed by a local monitor: pressing
+                // the dictation combo while a field is armed fired them anyway.
+                self.hotkey.unregister()
+                self.bareKeyTap.stop()
+                self.pauseHotkey.unregister()
+                self.cycleHotkey.unregister()
+                self.switcherHotkey.unregister()
+                self.historyHotkey.unregister()
+                self.redoHotkey.unregister()
+                self.primaryChordHotkey.unregister()
+                self.quickEditChordHotkey.unregister()
+                for manager in self.modeHotkeys.values { manager.unregister() }
+                self.cancelKey.unregister()
             }
         }
         NotificationCenter.default.addObserver(forName: KeyRecorderHub.recordingEnded,
@@ -214,6 +227,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 yapdiag("keyRecorder: triggers restored")
                 self.reloadRightCommandTrigger()
                 self.reloadQuickEditKey()
+                self.reloadHotkey()
+                self.reloadPauseHotkey()
+                self.reloadCycleHotkey()
+                self.reloadSwitcherHotkey()
+                self.reloadHistoryHotkey()
+                self.reloadModeHotkeys()
+                if self.state.controller.isRecording || self.state.controller.isBusy {
+                    self.armCancelKey(force: true)
+                } else {
+                    self.disarmCancelKey()
+                }
             }
         }
         digitTap.onDigit = { [weak self] digit in

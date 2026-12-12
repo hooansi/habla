@@ -12,8 +12,24 @@ extension NSSavePanel {   // NSOpenPanel inherits this too
     func runModalInFront() -> NSApplication.ModalResponse {
         level = .modalPanel
         center()
+        // Never outlive the window it was invoked from: if that main window closes
+        // while the picker is up, end the modal session and order the panel out
+        // instead of leaving an orphaned floating panel that cannot be cancelled.
+        var closeObserver: NSObjectProtocol?
+        if let parent = NSApp.keyWindow, !(parent is NSPanel), parent.canBecomeMain {
+            closeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: parent, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                NSApp.stopModal()
+                self.orderOut(nil)
+                self.level = .normal
+            }
+        }
         NSApp.activate(ignoringOtherApps: true)
         makeKeyAndOrderFront(nil)
-        return runModal()
+        let response = runModal()
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        level = .normal
+        return response
     }
 }

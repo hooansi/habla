@@ -100,6 +100,12 @@ final class KeyRecorderHub {
     static let recordingEnded = Notification.Name("yap.keyRecorder.ended")
 
     private(set) var armedRole: KeyRecorderRole?
+    /// A field recorder (RecorderNSView) is armed outside the hub. Both kinds count:
+    /// while either is armed, queued Carbon hotkey deliveries stand down.
+    private(set) var externalRecorderArmed = false
+    var isAnyRecorderArmed: Bool { armedRole != nil || externalRecorderArmed }
+
+    func noteExternalRecorder(armed: Bool) { externalRecorderArmed = armed }
     /// Live chord while the user is still holding modifiers ("⌥…").
     private(set) var preview: String?
     /// Transient guidance shown in the armed field when a press cannot be saved alone.

@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 @testable import Habla
 
 final class KeyComboTests: XCTestCase {
@@ -98,6 +99,56 @@ final class TriggerChordCaptureTests: XCTestCase {
         let data = Data("\"rightCommand\"".utf8)
         let decoded = try JSONDecoder().decode(PrimaryTriggerKey.self, from: data)
         XCTAssertEqual(decoded, .rightCommand)
+    }
+}
+
+/// QA bug: arming a HotkeyRecorderField must stand the live triggers down (the
+/// KeyRecorderHub path already posts recordingBegan; RecorderNSView never did, so
+/// Ctrl+Option+Space started a dictation instead of recording), and Esc must disarm
+/// the field cleanly with the matching recordingEnded.
+final class RecorderStandDownTests: XCTestCase {
+    private func mouseEvent() throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero,
+                                         modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    private func keyEvent(keyCode: UInt16, flags: NSEvent.ModifierFlags) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                       timestamp: 0, windowNumber: 0, context: nil,
+                                       characters: "x", charactersIgnoringModifiers: "x",
+                                       isARepeat: false, keyCode: keyCode))
+    }
+
+    func testArmingPostsBeganAndEscapeDisarmsWithEnded() throws {
+        let view = RecorderNSView(frame: NSRect(x: 0, y: 0, width: 156, height: 24))
+        let click = try mouseEvent()
+        defer { if view.isRecording { view.mouseDown(with: click) } }
+
+        let began = expectation(forNotification: KeyRecorderHub.recordingBegan, object: nil)
+        view.mouseDown(with: click)
+        XCTAssertTrue(view.isRecording, "click did not arm the recorder")
+        wait(for: [began], timeout: 2)
+
+        let ended = expectation(forNotification: KeyRecorderHub.recordingEnded, object: nil)
+        view.keyDown(with: try keyEvent(keyCode: 53, flags: []))   // Esc
+        XCTAssertFalse(view.isRecording, "Esc did not disarm the recorder")
+        wait(for: [ended], timeout: 2)
+    }
+
+    func testDictationComboIsRecordedWhileArmed() throws {
+        let view = RecorderNSView(frame: NSRect(x: 0, y: 0, width: 156, height: 24))
+        let click = try mouseEvent()
+        defer { if view.isRecording { view.mouseDown(with: click) } }
+        var recorded: KeyCombo?
+        view.onChange = { recorded = $0 }
+
+        view.mouseDown(with: click)
+        XCTAssertTrue(view.isRecording)
+        // Ctrl+Option+Space (keyCode 49): the live backup hotkey must reach the field.
+        view.keyDown(with: try keyEvent(keyCode: 49, flags: [.control, .option]))
+        XCTAssertEqual(recorded, KeyCombo(keyCode: 49, modifiers: KeyCombo.control | KeyCombo.option))
+        XCTAssertFalse(view.isRecording, "recording a combo must disarm the field")
     }
 }
 

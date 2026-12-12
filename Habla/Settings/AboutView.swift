@@ -106,18 +106,33 @@ struct AboutView: View {
     }
 
     @State private var diagnosticsCopied = false
+    @State private var diagnosticsCopyFailed = false
     private var diagnosticsRow: some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "stethoscope").foregroundStyle(NothingColor.soft).frame(width: 22)
-            Text("Something misbehaving? Copy a diagnostics report (Mac model, versions, model setup, latency stats - no transcript text) for a bug report.")
-                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Space.m)
-            Button(diagnosticsCopied ? "Copied!" : "Copy Diagnostics") {
-                Diagnostics.copyToClipboard(state: state)
-                diagnosticsCopied = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { diagnosticsCopied = false }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: Space.m) {
+                Image(systemName: "stethoscope").foregroundStyle(NothingColor.soft).frame(width: 22)
+                Text("Something misbehaving? Copy a diagnostics report (Mac model, versions, model setup, latency stats - no transcript text) for a bug report.")
+                    .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Space.m)
+                Button(diagnosticsCopied ? "Copied!" : "Copy Diagnostics") {
+                    if Diagnostics.copyToClipboard(state: state) {
+                        diagnosticsCopied = true
+                        diagnosticsCopyFailed = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { diagnosticsCopied = false }
+                    } else {
+                        diagnosticsCopyFailed = true
+                        diagnosticsCopied = false
+                    }
+                }
+                .buttonStyle(FlatSmallButtonStyle())
             }
-            .buttonStyle(FlatSmallButtonStyle())
+            if diagnosticsCopied {
+                Caption("Diagnostics copied to the clipboard.")
+            }
+            if diagnosticsCopyFailed {
+                Caption("Could not copy the diagnostics report. Try again.")
+                    .foregroundStyle(NothingColor.alert)
+            }
         }
         .padding(Metrics.cardPad)
         .flatCardSurface()

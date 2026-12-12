@@ -38,22 +38,37 @@ enum PresetPorter {
         try? data.write(to: url)
     }
 
+    enum ImportDecision: Equatable { case cancelled, invalidFile, proceed }
+
+    /// A cancelled panel stays silent; only an accepted-but-bad file is an error.
+    static func importDecision(panelOK: Bool, format: String?) -> ImportDecision {
+        guard panelOK else { return .cancelled }
+        return format == "habla-preset" ? .proceed : .invalidFile
+    }
+
     /// Restores a preset file over the current configuration, then relaunches the app so
     /// every store reloads cleanly from disk.
     static func importPreset() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
-        guard panel.runModalInFront() == .OK, let url = panel.url,
-              let data = try? Data(contentsOf: url),
-              let bundle = try? JSONDecoder().decode(Bundle_.self, from: data),
-              bundle.format == "habla-preset" else {
+        guard panel.runModalInFront() == .OK else { return }
+        let bundle = panel.url
+            .flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode(Bundle_.self, from: $0) }
+        switch importDecision(panelOK: true, format: bundle?.format) {
+        case .cancelled:
+            return
+        case .invalidFile:
             let alert = NSAlert()
             alert.messageText = String(localized: "Not a Habla preset")
             alert.informativeText = String(localized: "That file doesn't look like an exported Habla preset.")
             alert.runModal()
             return
+        case .proceed:
+            break
         }
+        guard let bundle else { return }
         for (file, text) in bundle.stores {
             guard files.contains(file) else { continue }   // never write arbitrary paths
             try? Data(text.utf8).write(to: Persistence.url(file))
@@ -61,6 +76,13 @@ enum PresetPorter {
         if let settings = bundle.settings {
             UserDefaults.standard.set(Data(settings.utf8), forKey: settingsKey)
         }
+        // Say what happened before the relaunch takes the app away.
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Preset imported")
+        alert.informativeText = String(localized: "Habla will restart now to apply the preset.")
+        alert.addButton(withTitle: String(localized: "Restart Habla"))
+        alert.addButton(withTitle: String(localized: "Not Now"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         relaunch()
     }
 

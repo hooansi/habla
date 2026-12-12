@@ -5,6 +5,8 @@ struct GeneralSettingsView: View {
     /// Green "it's over here" glow on the Shortcuts card, fired by the Home page's
     /// Edit binding links. Fades out on its own.
     @State private var highlightShortcuts = false
+    @State private var launchAtLoginError: String?
+    @State private var revertingLaunchAtLogin = false
 
     var body: some View {
         @Bindable var settings = state.settings
@@ -169,7 +171,19 @@ struct GeneralSettingsView: View {
             CardSection("System") {
                 Toggle("Launch Habla at login", isOn: $settings.launchAtLogin)
                     .toggleStyle(.switch).controlSize(.small)
-                    .onChange(of: settings.launchAtLogin) { LaunchAtLogin.set(settings.launchAtLogin) }
+                    .onChange(of: settings.launchAtLogin) {
+                        guard !revertingLaunchAtLogin else { revertingLaunchAtLogin = false; return }
+                        if let error = LaunchAtLogin.set(settings.launchAtLogin) {
+                            revertingLaunchAtLogin = true
+                            settings.launchAtLogin = LaunchAtLogin.isEnabled
+                            launchAtLoginError = String(localized: "Could not change launch at login: \(error.localizedDescription)")
+                        } else {
+                            launchAtLoginError = nil
+                        }
+                    }
+                if let message = launchAtLoginError {
+                    Caption(verbatim: message).foregroundStyle(NothingColor.alert)
+                }
                 Toggle("Menu bar icon", isOn: $settings.showMenuBarIcon)
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showMenuBarIcon) { AppDelegate.shared?.reloadStatusItem() }

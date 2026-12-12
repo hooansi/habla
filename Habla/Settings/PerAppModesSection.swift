@@ -94,13 +94,7 @@ struct PerAppModesSection: View {
     }
 
     private func chooseApp() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        guard panel.runModalInFront() == .OK, let url = panel.url,
-              let id = Bundle(url: url)?.bundleIdentifier,
-              id != Bundle.main.bundleIdentifier,                       // not Habla itself
+        guard let id = AppCatalog.chooseInstalledAppBundleID(),
               state.settings.perAppModeOverrides[id] == nil else { return }   // not already mapped
         state.settings.perAppModeOverrides[id] = state.settings.activeModeID
     }
@@ -125,6 +119,25 @@ enum AppCatalog {
 
     static func url(for bundleID: String) -> URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+    }
+
+    /// Bundle ID for an .app URL, or nil for Habla itself and non-app URLs.
+    static func bundleID(forAppURL url: URL) -> String? {
+        guard url.pathExtension == "app",
+              let id = Bundle(url: url)?.bundleIdentifier,
+              id != Bundle.main.bundleIdentifier else { return nil }
+        return id
+    }
+
+    /// Open-panel pick for any installed app, running or not, so an app can be
+    /// pre-configured before it is ever opened.
+    static func chooseInstalledAppBundleID() -> String? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModalInFront() == .OK, let url = panel.url else { return nil }
+        return bundleID(forAppURL: url)
     }
 
     static func name(for bundleID: String) -> String {
