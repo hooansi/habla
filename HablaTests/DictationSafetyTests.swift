@@ -1,0 +1,281 @@
+import XCTest
+@testable import Habla
+
+/// QA regression group: dictation safety.
+/// 1. Near-silent noise must not hallucinate delivered text.
+/// 2. A recording must stop itself: no-voice stop, hard maximum.
+/// 3. Review: Esc discards; discarded text never reaches History.
+/// 4. Panel digit keys switch modes; the compact pill shows Paused.
+@MainActor
+final class DictationSafetyTests: XCTestCase {
+
+    // MARK: Synthetic buffers (deterministic)
+
+    /// Small deterministic PRNG so the level shapes never flake.
+    private func noiseSamples(count: Int, amplitude: Float, seed: UInt64) -> [Float] {
+        var state = seed == 0 ? 1 : seed
+        return (0..<count).map { _ in
+            state &*= 6364136223846793005
+            state &+= 1442695040888963407
+            let unit = Float((state >> 40) & 0xFFFF) / Float(0xFFFF)   // 0...1
+            return (unit * 2 - 1) * amplitude
+        }
+    }
+
+    private func analysis(of audio: [Float]) -> SpeechEnhancer.Analysis {
+        SpeechEnhancer.analyze(audio, sampleRate: 16_000)
+    }
+
+    /// Constant room noise at RMS ~0.029 for 10 s: loud enough to pass the old
+    /// absolute peak gate, but with no speech shape (flat envelope, at its floor).
+    private func constantNoise() -> [Float] {
+        noiseSamples(count: 160_000, amplitude: 0.05, seed: 42)
+    }
+
+    /// 10 s with a quiet floor and two 1 s tone bursts at speech level.
+    private func speechBursts(amplitude: Float = 0.15) -> [Float] {
+        var audio = noiseSamples(count: 160_000, amplitude: 0.002, seed: 7)
+        for burstStart in [32_000, 96_000] {
+            for i in burstStart..<(burstStart + 16_000) {
+                audio[i] += amplitude * sin(2 * .pi * 220 * Float(i) / 16_000)
+            }
+        }
+        return audio
+    }
+
+    // MARK: 1. Silence gate
+
+    func testConstantNoiseHasNoSpeechEvidence() {
+        let audio = constantNoise()
+        let a = analysis(of: audio)
+        XCTAssertGreaterThanOrEqual(WhisperEngine.peakWindowRMS(audio), WhisperEngine.silenceRMS,
+                                     "precondition: the noise passes the old absolute gate")
+        XCTAssertFalse(WhisperEngine.confidentSpeechEvidence(
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: a))
+    }
+
+    func testSpeechBurstsHaveConfidentEvidence() {
+        let audio = speechBursts()
+        XCTAssertTrue(WhisperEngine.confidentSpeechEvidence(
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
+    }
+
+    func testQuietButRealSpeechHasConfidentEvidence() {
+        // Whisper-quiet tone (RMS ~0.007) clearly above its own floor for 3 s.
+        let audio = speechBursts(amplitude: 0.01)
+        let a = analysis(of: audio)
+        XCTAssertTrue(WhisperEngine.quietButReal(a), "precondition: the quiet tone reads as real")
+        XCTAssertTrue(WhisperEngine.confidentSpeechEvidence(
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: a),
+                      "quiet real speech must pass the gate")
+    }
+
+    func testStockPhraseLoopFromNoiseIsDropped() {
+        let audio = constantNoise()
+        let loop = "Thank you. Thank you. Thank you. Thank you. Thank you."
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: loop, peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
+    }
+
+    func testStockPhraseLoopIsDroppedEvenWithSpeechEvidence() {
+        // The identical-repetition loop discards unconditionally (existing policy);
+        // it must be judged before collapseRepetitions hides it.
+        let audio = speechBursts()
+        let loop = "Thank you. Thank you. Thank you. Thank you. Thank you."
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: loop, peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
+    }
+
+    func testSingleStockPhraseFromNoiseIsDropped() {
+        let audio = constantNoise()
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "Thank you.", peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
+    }
+
+    func testSpokenStockPhraseWithSpeechEvidenceSurvives() {
+        let audio = speechBursts()
+        XCTAssertFalse(WhisperEngine.silenceGuardDrops(
+            text: "Thank you.", peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)),
+                       "a real spoken thank-you is dictation, not a hallucination")
+    }
+
+    func testRealSentenceFromNoisyClipIsNotDroppedByThisGuard() {
+        let audio = constantNoise()
+        XCTAssertFalse(WhisperEngine.silenceGuardDrops(
+            text: "The meeting moved to Tuesday afternoon.",
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
+    }
+
+    // MARK: 2. Auto-stop
+
+    func testNoVoiceStopsLongBeforeHardMaximum() {
+        // QA shape: 63 s of noise, default settings (both user limits off).
+        let reason = DictationController.autoStopReason(
+            elapsed: 63, isPaused: false, rawVoice: false,
+            userMaxDuration: 0, userSilence: 0, secondsSinceVoice: 63)
+        XCTAssertEqual(reason, .noVoice)
+    }
+
+    func testNoVoiceStopWaitsItsWindow() {
+        let reason = DictationController.autoStopReason(
+            elapsed: 5, isPaused: false, rawVoice: false,
+            userMaxDuration: 0, userSilence: 0, secondsSinceVoice: 5)
+        XCTAssertNil(reason, "a user may gather their thoughts before speaking")
+    }
+
+    func testVoicePresenceKeepsRecording() {
+        let reason = DictationController.autoStopReason(
+            elapsed: 120, isPaused: false, rawVoice: true,
+            userMaxDuration: 0, userSilence: 0, secondsSinceVoice: 120)
+        XCTAssertNil(reason)
+    }
+
+    func testHardMaximumAppliesWhenUserLimitIsOff() {
+        let cap = DictationController.hardMaximumRecordingSeconds
+        XCTAssertEqual(cap, 300)
+        let reason = DictationController.autoStopReason(
+            elapsed: cap, isPaused: false, rawVoice: true,
+            userMaxDuration: 0, userSilence: 0, secondsSinceVoice: 0)
+        XCTAssertEqual(reason, .maximum)
+    }
+
+    func testUserMaximumStillWins() {
+        let reason = DictationController.autoStopReason(
+            elapsed: 60, isPaused: false, rawVoice: true,
+            userMaxDuration: 60, userSilence: 0, secondsSinceVoice: 0)
+        XCTAssertEqual(reason, .maximum)
+    }
+
+    func testUserSilenceStopUnchanged() {
+        let reason = DictationController.autoStopReason(
+            elapsed: 30, isPaused: false, rawVoice: true,
+            userMaxDuration: 0, userSilence: 5, secondsSinceVoice: 5)
+        XCTAssertEqual(reason, .silence)
+    }
+
+    // MARK: Raw voice evidence (pre-gain envelope)
+
+    func testConstantDeviceNoiseHasNoRawVoice() {
+        // VM lane shape: raw peak 0.0060, flat envelope at its own floor.
+        let stats = RawLevelStats(peak: 0.0060, floor: 0.0040, peak92: 0.0052, activeSeconds: 0)
+        XCTAssertFalse(DictationController.rawVoicePresent(stats))
+    }
+
+    func testQuietSpeechHasRawVoiceByEnvelope() {
+        // Whisper-quiet speech: peaks under the loud clause, but levels
+        // rise clearly above the room floor for seconds at a time.
+        let stats = RawLevelStats(peak: 0.012, floor: 0.0015, peak92: 0.006, activeSeconds: 2.0)
+        XCTAssertTrue(DictationController.rawVoicePresent(stats))
+    }
+
+    func testOneLoudMomentIsRawVoice() {
+        // A short utterance in a long hold: percentiles stay at the floor,
+        // the peak alone carries the evidence.
+        let stats = RawLevelStats(peak: 0.05, floor: 0.001, peak92: 0.002, activeSeconds: 0.3)
+        XCTAssertTrue(DictationController.rawVoicePresent(stats))
+    }
+
+    func testAutoStopNeverFiresWhilePaused() {
+        let reason = DictationController.autoStopReason(
+            elapsed: 9999, isPaused: true, rawVoice: false,
+            userMaxDuration: 0, userSilence: 1, secondsSinceVoice: 9999)
+        XCTAssertNil(reason)
+    }
+
+    // MARK: 3. Review history timing
+
+    func testReviewTextIsSavedOnlyOnCommit() {
+        XCTAssertEqual(DictationController.historySaveTiming(
+            saveHistory: true, isToolSession: false, textIsEmpty: false, reviewHandled: true),
+            .onReviewCommit)
+        XCTAssertEqual(DictationController.historySaveTiming(
+            saveHistory: true, isToolSession: false, textIsEmpty: false, reviewHandled: false),
+            .immediate)
+    }
+
+    func testReviewTimingNeverSaves() {
+        XCTAssertEqual(DictationController.historySaveTiming(
+            saveHistory: false, isToolSession: false, textIsEmpty: false, reviewHandled: true),
+            .never)
+        XCTAssertEqual(DictationController.historySaveTiming(
+            saveHistory: true, isToolSession: true, textIsEmpty: false, reviewHandled: false),
+            .never, "scratchpad tool sessions never enter History")
+        XCTAssertEqual(DictationController.historySaveTiming(
+            saveHistory: true, isToolSession: false, textIsEmpty: true, reviewHandled: false),
+            .never)
+    }
+
+    // MARK: 4. Digit keys and the compact pill
+
+    func testDigitRowKeysSelectModes() {
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 18, flags: [], heldModifiers: []), 1)
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 19, flags: [], heldModifiers: []), 2)
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 25, flags: [], heldModifiers: []), 9)
+    }
+
+    func testKeypadDigitsSelectModes() {
+        // Keypad 1...9 keycodes (84 = keypad 2 in the QA report shape).
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 83, flags: [], heldModifiers: []), 1)
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 84, flags: [], heldModifiers: []), 2)
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 92, flags: [], heldModifiers: []), 9)
+        XCTAssertNil(DigitKeyTap.digit(forKeyCode: 82, flags: [], heldModifiers: []),
+                     "keypad 0 selects no mode and still types")
+    }
+
+    func testModifiedDigitsStillType() {
+        XCTAssertNil(DigitKeyTap.digit(forKeyCode: 19, flags: [.maskCommand], heldModifiers: []))
+        XCTAssertNil(DigitKeyTap.digit(forKeyCode: 19, flags: [.maskShift], heldModifiers: []))
+        XCTAssertEqual(DigitKeyTap.digit(forKeyCode: 19, flags: [.maskCommand], heldModifiers: [.maskCommand]), 2,
+                       "the held push-to-talk modifier does not block the switch")
+    }
+
+    func testCompactPillShowsPaused() {
+        XCTAssertEqual(RecordingPanelView.compactStatusLabel(isPaused: true, elapsed: 26), "Paused")
+        XCTAssertEqual(RecordingPanelView.compactStatusLabel(isPaused: false, elapsed: 65), "1:05")
+    }
+}
+
+// MARK: Review window keys
+
+@MainActor
+final class ReviewWindowSafetyTests: XCTestCase {
+    private var window = ReviewWindow.shared
+
+    override func tearDown() {
+        window.dismiss(fire: false)
+        super.tearDown()
+    }
+
+    func testEscapeDiscardsReview() {
+        var committed: String?
+        var discarded = 0
+        window.present(text: "Draft text", appName: "TextEdit",
+                       commit: { committed = $0 }, discard: { discarded += 1 })
+        window.handleEscape()
+        XCTAssertEqual(discarded, 1)
+        XCTAssertNil(committed)
+        window.handleEscape()
+        XCTAssertEqual(discarded, 1, "a second Esc after dismissal does nothing")
+    }
+
+    func testCommitDeliversEditedTextOnce() {
+        var committed: String?
+        var discarded = 0
+        window.present(text: "Draft text", appName: "TextEdit",
+                       commit: { committed = $0 }, discard: { discarded += 1 })
+        window.handleCommit("Edited text")
+        XCTAssertEqual(committed, "Edited text")
+        XCTAssertEqual(discarded, 0)
+        window.handleEscape()
+        XCTAssertEqual(discarded, 0, "Esc after commit does nothing")
+    }
+
+    func testNewReviewDiscardsSupersededOne() {
+        var firstDiscarded = 0
+        window.present(text: "First", appName: nil,
+                       commit: { _ in }, discard: { firstDiscarded += 1 })
+        window.present(text: "Second", appName: nil,
+                       commit: { _ in }, discard: {})
+        XCTAssertEqual(firstDiscarded, 1, "a superseded review resolves as discarded, not saved")
+    }
+}

@@ -347,6 +347,11 @@ final class WhisperEngine: @unchecked Sendable {
         var audio = Array(samples[committedCount...])
         let committed = committedPieces
         let lang = language
+        // Whole-session evidence, measured before the buffers clear: the joined
+        // result below is judged as one text, so committed pieces that each
+        // passed alone cannot add up to a delivered hallucination loop.
+        let wholePeak = Self.peakWindowRMS(samples)
+        let wholeAnalysis = SpeechEnhancer.analyze(samples, sampleRate: WhisperEngine.sampleRate)
         clearBuffersLocked()
         lock.unlock()
 
@@ -376,7 +381,12 @@ final class WhisperEngine: @unchecked Sendable {
             tail = try await transcribeOneShot(audio, modelURL: modelURL, lang: lang,
                                                contextPrompt: committedJoined.isEmpty ? nil : Self.commitContextTail(committedJoined))
         }
-        return (committed + (tail.isEmpty ? [] : [tail])).joined(separator: " ")
+        let joined = (committed + (tail.isEmpty ? [] : [tail])).joined(separator: " ")
+        if Self.silenceGuardDrops(text: joined, peak: wholePeak, analysis: wholeAnalysis) {
+            yapdiag("silence guard: joined stock/loop result discarded (\(joined.prefix(40)))")
+            return ""
+        }
+        return joined
     }
 
     /// Longer than this (seconds) and the clip is cut into pieces. Chosen so a normal
@@ -537,6 +547,13 @@ final class WhisperEngine: @unchecked Sendable {
         // quotes without saying "open quote", so a pair that encloses the full transcript
         // is an artifact and is removed. Quotes inside a longer sentence are kept.
         text = Self.stripWrappingQuotes(text)
+        // SILENCE GUARD, judged on the raw decode: a stock pleasantry looped or
+        // spoken by nobody (no confident speech evidence) never reaches the
+        // collapse below, which would leave one innocent copy standing.
+        if Self.silenceGuardDrops(text: text, peak: peak, analysis: analysis) {
+            yapdiag("silence guard: implausible stock/loop result discarded (\(text.prefix(40)))")
+            return ""
+        }
         // REPETITION LOOP: on a long clip that ends in silence the decoder can lock onto
         // one sentence and print it until the window runs out ("I don't know what we
         // could do to fix it" seventeen times, from an 85-second dictation). Nobody says
@@ -717,6 +734,41 @@ final class WhisperEngine: @unchecked Sendable {
     /// the preview gate and the final energy gate.
     static func quietButReal(_ analysis: SpeechEnhancer.Analysis) -> Bool {
         analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3) && analysis.activeSeconds >= 0.4
+    }
+
+    /// Confident speech evidence in measured levels: either genuinely quiet
+    /// speech above its own floor, or a loud clip whose speech level clears
+    /// the room floor for a real stretch. Constant noise fails both halves:
+    /// its level sits at its floor, however loud the absolute peak is. That
+    /// absolute peak alone let amplified room noise through the energy gate.
+    static func confidentSpeechEvidence(peak: Float, analysis: SpeechEnhancer.Analysis) -> Bool {
+        if quietButReal(analysis) { return true }
+        return peak >= confidentSpeechRMS && analysis.activeSeconds >= 0.4
+            && analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3)
+    }
+
+    /// True when decoded text is implausible as speech: a stock silence
+    /// pleasantry ("Thank you.") with no confident speech evidence behind it,
+    /// or the same short sentence looped three or more times. The loop half
+    /// is unconditional (existing policy) and must run BEFORE
+    /// collapseRepetitions, which would collapse the loop to one innocent
+    /// sentence and hide the evidence. Judged per piece in the one-shot
+    /// pipeline and again on the joined result in endSession, where
+    /// committed pieces can each contribute one copy.
+    static func silenceGuardDrops(text: String, peak: Float, analysis: SpeechEnhancer.Analysis) -> Bool {
+        let segments = text
+            .split(whereSeparator: { ".!?\n".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            .filter { !$0.isEmpty }
+        guard !segments.isEmpty else { return false }
+        if segments.count >= 3, Set(segments).count == 1,
+           segments[0].split(separator: " ").count <= 5 {
+            return true
+        }
+        if segments.allSatisfy({ isSilenceHallucination($0) }) {
+            return !confidentSpeechEvidence(peak: peak, analysis: analysis)
+        }
+        return false
     }
 
     /// Below this the clip is treated as silence outright; below `confidentSpeechRMS` it can

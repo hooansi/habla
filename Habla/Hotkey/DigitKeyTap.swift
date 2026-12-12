@@ -14,9 +14,11 @@ final class DigitKeyTap {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
-    /// ANSI keycodes for the digit row, 1...9.
+    /// ANSI keycodes for the digit row, 1...9, plus the numeric keypad
+    /// (83...92). Keypad 0 (82) selects no mode and still types.
     private static let digitCodes: [Int64: Int] = [
         18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9,
+        83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 91: 6, 89: 7, 90: 8, 92: 9,
     ]
 
     /// The digit a press selects. Nil sends the press to the focused app.
@@ -25,8 +27,12 @@ final class DigitKeyTap {
         return flags.intersection(mods).subtracting(heldModifiers).isEmpty ? digitCodes[keyCode] : nil
     }
 
-    func start() {
-        guard tap == nil else { return }
+    /// Returns false when the tap cannot be created (no Accessibility
+    /// trust): digits then type into the target app instead of switching
+    /// modes, so the caller logs it instead of failing silently.
+    @discardableResult
+    func start() -> Bool {
+        guard tap == nil else { return true }
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
         let selfPtr = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
@@ -37,11 +43,12 @@ final class DigitKeyTap {
                 let monitor = Unmanaged<DigitKeyTap>.fromOpaque(refcon).takeUnretainedValue()
                 return monitor.handle(type: type, event: event)
             },
-            userInfo: selfPtr) else { return }
+            userInfo: selfPtr) else { return false }
         self.tap = tap
         runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        return true
     }
 
     func stop() {

@@ -830,7 +830,7 @@ final class DictationController {
     func stop() {
         guard !isPreviewInstance else { return }   // preview panels are inert
         yapdiag("stop: phase=\(phase.userFacingLabel) startInFlight=\(startInFlight) isFinishing=\(isFinishing) engine=\(engine != nil)")
-        yapdiag("stop: levelHistory n=\(levelHistory.count) max=\(String(format: "%.2f", levelHistory.max() ?? 0)) min=\(String(format: "%.2f", levelHistory.min() ?? 0))")
+        yapdiag("stop: levelHistory n=\(levelHistory.count) max=\(String(format: "%.2f", levelHistory.max() ?? 0)) min=\(String(format: "%.2f", levelHistory.min() ?? 0)) rawPeak=\(String(format: "%.4f", recorder.sessionPeakRawRMS))")
         // Key released before recording is FULLY armed: remember it and bail. This must be
         // checked BEFORE the phase guard - phase flips to .recording early in beginRecording's
         // async prologue, so a quick tap's release could land here with startInFlight still true
@@ -903,7 +903,24 @@ final class DictationController {
                 // STAGE STOPWATCH: one line per stage so "where did the time go" is
                 // answerable from the diagnostics alone.
                 let stageClock = Date()
-                let raw = try await engine.endSession()
+                // RAW SILENCE GATE: the AGC can amplify room dither into a
+                // speech-shaped envelope that passes every post-gain check
+                // (measured: 56 s of virtual-device silence transcribed to a
+                // full invented paragraph). The raw pre-gain peak is the one
+                // measure gain cannot fake: no voice ever reached it, so the
+                // decode never runs and the empty result takes the existing
+                // "Nothing heard" feedback path below.
+                let raw: String
+                let rawStats = recorder.rawLevelStats()
+                if !Self.rawVoicePresent(rawStats) {
+                    yapdiag(String(format: "silence gate: no raw voice evidence (peak %.4f floor %.4f peak92 %.4f active %.1fs); transcription skipped",
+                                     rawStats.peak, rawStats.floor, rawStats.peak92, rawStats.activeSeconds))
+                    earlyVerdict?.cancel()
+                    await engine.cancel()
+                    raw = ""
+                } else {
+                    raw = try await engine.endSession()
+                }
                 let tWhisper = Date().timeIntervalSince(stageClock)
                 sessionWhisperSeconds = tWhisper
                 statusDetail = nil   // model is warm now; let the cleanup phase set its own detail
@@ -1126,16 +1143,38 @@ final class DictationController {
 
     // MARK: Review before insert
 
+    /// When the History record is written. A reviewed dictation is saved only
+    /// on commit, with the edited text; a discarded review saves nothing.
+    /// (Saving at finish time stored discarded text as a sent dictation.)
+    enum HistorySaveTiming {
+        case immediate, onReviewCommit, never
+    }
+
+    static func historySaveTiming(saveHistory: Bool, isToolSession: Bool,
+                                  textIsEmpty: Bool, reviewHandled: Bool) -> HistorySaveTiming {
+        guard saveHistory, !isToolSession, !textIsEmpty else { return .never }
+        return reviewHandled ? .onReviewCommit : .immediate
+    }
+
     /// Show the finished text in the floating review buffer. Return (or the Insert button)
     /// delivers the possibly-edited text into the app the user dictated into; Esc discards.
-    private func presentReview(_ text: String, target: OutputTarget) {
+    /// `record` is the deferred History record (nil when history is off): commit
+    /// saves it with the edited text, discard deletes the session audio instead.
+    private func presentReview(_ text: String, target: OutputTarget, record: DictationRecord?) {
         let app = sessionTargetApp
         let method = sessionMode.insertionMethod ?? settings.insertionMethod
         let restore = settings.restoreClipboard
-        ReviewWindow.shared.present(text: text, appName: app?.localizedName, commit: { edited in
+        let audioName = sessionAudioFileName
+        let keepAudio = keepSessionAudio
+        ReviewWindow.shared.present(text: text, appName: app?.localizedName, commit: { [weak self] edited in
             Task { @MainActor [weak self] in
                 let trimmed = edited
-                guard !trimmed.isEmpty else { return }
+                guard !trimmed.isEmpty else {
+                    // Committing empty text is a discard: no record, no audio left.
+                    AudioStore.delete(audioName)
+                    if self?.sessionAudioFileName == audioName { self?.sessionAudioFileName = nil }
+                    return
+                }
                 if let app, !app.isTerminated {
                     app.activate(options: [.activateIgnoringOtherApps])
                     try? await Task.sleep(nanoseconds: 300_000_000)
@@ -1146,8 +1185,22 @@ final class DictationController {
                 } else {
                     self?.announce(String(localized: "Inserted"))
                 }
+                if var record {
+                    record.finalText = trimmed
+                    record.deliveredText = trimmed
+                    record.outcome = outcome == .copiedNoPasteTarget ? "copied to clipboard"
+                        : (method == .type ? "typed" : "pasted")
+                    record.deliveredAt = Date()
+                    self?.history.add(record)
+                    if !keepAudio { AudioStore.delete(audioName) }
+                } else {
+                    AudioStore.delete(audioName)
+                }
+                if self?.sessionAudioFileName == audioName { self?.sessionAudioFileName = nil }
             }
         }, discard: { [weak self] in
+            AudioStore.delete(audioName)
+            if self?.sessionAudioFileName == audioName { self?.sessionAudioFileName = nil }
             self?.announce(String(localized: "Discarded"))
         })
     }
@@ -1230,6 +1283,9 @@ final class DictationController {
         // like "capitalize everything" became the "last dictation" - Insert Last pasted
         // it and Regenerate rewrote it.
         let isToolSession = scratchpadSink != nil
+        // Hoisted: the History save at the tail reads it to defer reviewed
+        // dictations (saved on commit, never on discard).
+        var reviewHandled = false
         if let sink = scratchpadSink {
             // In-app scratchpad (Utility hub): hand the text to the view; never type into another app.
             scratchpadSink = nil
@@ -1244,7 +1300,6 @@ final class DictationController {
                 quickEditHandled = await performQuickEdit(utterance: text)
                 if quickEditHandled { sessionOutcome = "voice quick edit" }
             }
-            var reviewHandled = false
             // Delivery found no editable focus (desktop, page with no input): the text
             // went to the clipboard instead. The closing announcement must not claim
             // "Inserted" for it.
@@ -1254,9 +1309,37 @@ final class DictationController {
                // Long-only scope: short phrases auto-insert; the long ones - where a silent
                // wrong guess actually hurts - stop for a look first.
                !settings.reviewLongTextOnly || text.count >= 200 {
-                presentReview(text, target: target)
                 reviewHandled = true
                 sessionOutcome = "sent to review buffer"
+                // Deferred History record: built now from this session's
+                // forensics, saved by the review commit closure with the
+                // edited text. Nil when history is off (timing .never).
+                let reviewRecord: DictationRecord? = Self.historySaveTiming(
+                    saveHistory: settings.saveHistory, isToolSession: isToolSession,
+                    textIsEmpty: text.isEmpty, reviewHandled: true) == .onReviewCommit
+                    ? DictationRecord(
+                        date: sessionStart,
+                        rawText: raw,
+                        finalText: text,
+                        modeName: sessionMode.name,
+                        modeID: sessionMode.id,
+                        durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated),
+                        appName: context.appName,
+                        appBundleID: sessionBundleID,
+                        localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
+                        usedAI: sessionMode.usesAI && FoundationModelsTransformer.isAvailable,
+                        audioFileName: keepSessionAudio ? sessionAudioFileName : nil,
+                        deliveredText: nil,
+                        outcome: sessionOutcome,
+                        processSeconds: recordingEndedAt.map { max(0, Date().timeIntervalSince($0)) },
+                        cleanupModel: sessionCleanupModel,
+                        whisperSeconds: sessionWhisperSeconds,
+                        cleanupSeconds: sessionCleanupSeconds,
+                        deliverySeconds: nil,
+                        autoVerdict: sessionAutoVerdict,
+                        deliveredAt: Date())
+                    : nil
+                presentReview(text, target: target, record: reviewRecord)
             }
             if !text.isEmpty, !quickEditHandled, !reviewHandled {
                 // Live typing reconciliation: some or all of this text is ALREADY on screen.
@@ -1469,7 +1552,11 @@ final class DictationController {
             }
         }
         clearRecoveryMarker()   // clean end: this session no longer needs crash recovery
-        if settings.saveHistory, !text.isEmpty, !isToolSession {
+        // Reviewed dictations save on commit (see presentReview); discarded
+        // ones save nothing and their audio is deleted by the discard path.
+        switch Self.historySaveTiming(saveHistory: settings.saveHistory, isToolSession: isToolSession,
+                                      textIsEmpty: text.isEmpty, reviewHandled: reviewHandled) {
+        case .immediate:
             history.add(DictationRecord(
                 date: sessionStart,
                 rawText: raw,
@@ -1492,7 +1579,9 @@ final class DictationController {
                 autoVerdict: sessionAutoVerdict,
                 deliveredAt: Date()))
             if !keepSessionAudio { AudioStore.delete(sessionAudioFileName) }   // recovery-only file
-        } else {
+        case .onReviewCommit:
+            break   // the review closures own the record and the audio file now
+        case .never:
             AudioStore.delete(sessionAudioFileName)   // no record kept: don't orphan the audio
         }
         sessionAudioFileName = nil
@@ -1848,30 +1937,92 @@ final class DictationController {
     /// produced and saved - this ends the recording, it does not discard it.
     static let runawaySessionSeconds: TimeInterval = 30 * 60
 
+    /// Maximum length applied when the user limit is off (0). Five minutes
+    /// matches the settings slider's own ceiling: a recording with no user
+    /// limit still stops itself instead of running until the runaway backstop.
+    static let hardMaximumRecordingSeconds: TimeInterval = 300
+
+    /// A session that never reaches voice presence stops itself after this
+    /// long. It covers the lost-stop shape the QA caught: minutes of room
+    /// noise with no words, which the off-by-default silence limit never
+    /// ended. The audio captured so far is still transcribed and saved.
+    static let noVoiceAutoStopSeconds: TimeInterval = 20
+
+    /// One loud raw moment counts as a voice on its own (a short
+    /// utterance in a long hold). Below it, voice must show as envelope:
+    /// levels that rise clearly above the session's own floor for a real
+    /// stretch. Post-gain levels cannot serve either half: the AGC
+    /// carries a converged gain across sessions and amplifies
+    /// virtual-device noise to speech level AND envelope (measured in
+    /// the VM lane: raw device noise peaked at 0.0060 raw RMS while
+    /// reading level 0.30...0.54 amplified, with 24.4 active seconds
+    /// post-gain). The same evidence gates transcription at stop.
+    static let loudRawPeakRMS: Float = 0.02
+
+    static func rawVoicePresent(_ stats: RawLevelStats) -> Bool {
+        if stats.peak >= loudRawPeakRMS { return true }
+        // 3x, the same rise quietButReal asks post-gain: measured device
+        // noise sat at 2.44x, too close to a 2.5x bar for comfort.
+        return stats.peak92 >= max(0.003, stats.floor * 3) && stats.activeSeconds >= 0.4
+    }
+
+    enum AutoStopReason {
+        case runaway, maximum, silence, noVoice
+    }
+
+    /// The one auto-stop decision, pure so the limits stay under test.
+    /// `elapsed` excludes held (paused) time; nothing fires while paused.
+    static func autoStopReason(elapsed: TimeInterval, isPaused: Bool, rawVoice: Bool,
+                               userMaxDuration: TimeInterval, userSilence: TimeInterval,
+                               secondsSinceVoice: TimeInterval) -> AutoStopReason? {
+        guard !isPaused else { return nil }
+        if elapsed >= runawaySessionSeconds { return .runaway }
+        let cap = userMaxDuration > 0 ? userMaxDuration : hardMaximumRecordingSeconds
+        if elapsed >= cap { return .maximum }
+        if userSilence > 0, elapsed > 1.0, secondsSinceVoice >= userSilence { return .silence }
+        if elapsed >= noVoiceAutoStopSeconds, !rawVoice { return .noVoice }
+        return nil
+    }
+
     private func startAutoStopMonitor() {
         // Per-mode overrides win; nil falls back to the app-wide preference.
         let silence = sessionMode.silenceTimeout ?? settings.silenceTimeout
         let maxDuration = sessionMode.maxRecordingSeconds ?? settings.maxRecordingSeconds
-        // The monitor ALWAYS runs, even with both limits off, because of the runaway
-        // backstop below: a session whose stop never fired (a swallowed key release, a
-        // trigger monitor rebuilt mid-hold) otherwise records until the app dies. The
-        // backstop is far above any real dictation, so it can only ever catch a bug.
+        // The monitor ALWAYS runs, even with both limits off: the runaway
+        // backstop, the hard maximum, and the no-voice stop all apply with no
+        // user limit set. A session whose stop never fired (a swallowed key
+        // release, a trigger monitor rebuilt mid-hold) otherwise records
+        // until the app dies.
         autoStopMonitor = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self, self.phase == .recording else { return }
-                let now = Date()
-                let elapsed = now.timeIntervalSince(self.sessionStart) - self.pausedAccumulated
-                if elapsed >= Self.runawaySessionSeconds {
+                // recordingElapsed excludes held time, so a long pause can
+                // never trip a limit by itself.
+                let elapsed = self.recordingElapsed
+                // Raw envelope evidence is only consulted once the no-voice
+                // window opens; before that the decision cannot use it.
+                let rawVoice = elapsed >= Self.noVoiceAutoStopSeconds
+                    ? Self.rawVoicePresent(self.recorder.rawLevelStats()) : true
+                let reason = Self.autoStopReason(
+                    elapsed: elapsed, isPaused: self.isPaused,
+                    rawVoice: rawVoice,
+                    userMaxDuration: maxDuration, userSilence: silence,
+                    secondsSinceVoice: Date().timeIntervalSince(self.lastVoiceAt))
+                switch reason {
+                case .runaway:
                     yapdiag("autostop: RUNAWAY session hit \(Int(elapsed))s - stopping and keeping the audio")
                     self.flashStatus(String(localized: "Dictation ran for \(Int(elapsed / 60)) minutes and was stopped automatically"))
-                    self.stop()
-                    return
+                case .noVoice:
+                    yapdiag("autostop: no voice heard in \(Int(elapsed))s (raw peak \(String(format: "%.4f", self.recorder.sessionPeakRawRMS))) - stopping and keeping the audio")
+                    self.flashStatus(String(localized: "No voice was heard, so the recording stopped. Check the microphone."))
+                case .maximum, .silence:
+                    yapdiag("autostop: \(reason == .maximum ? "maximum" : "silence") limit at \(Int(elapsed))s - stopping and keeping the audio")
+                case nil:
+                    continue
                 }
-                if maxDuration > 0, elapsed >= maxDuration { self.stop(); return }
-                if silence > 0, elapsed > 1.0, now.timeIntervalSince(self.lastVoiceAt) >= silence {
-                    self.stop(); return
-                }
+                self.stop()
+                return
             }
         }
     }
