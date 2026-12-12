@@ -1971,7 +1971,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func refreshStatusIcon() {
         guard let button = statusItem?.button else { return }
         var levels: [Float] = []
-        if state.settings.menuBarIconStyle == .waveform {
+        // Disabled waveform: `effective` maps a saved waveform choice to
+        // the Habla mark, so this branch stays dark until a re-enable.
+        let effectiveStyle = state.settings.menuBarIconStyle.effective
+        if effectiveStyle == .waveform {
             let controller = state.controller
             let recording = controller.isRecording && !controller.isPaused
             let target = MenuBarIcon.dotWaveTargets(spectrum: controller.visualData.bands.raw,
@@ -2002,7 +2005,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.image = MenuBarIcon.image(phase: state.controller.phase,
                                          pulse: state.controller.menuPulseLevel,
                                          spin: state.controller.menuSpin,
-                                         style: state.settings.menuBarIconStyle,
+                                         style: effectiveStyle,
                                          colored: state.settings.menuBarColoredStatus,
                                          levels: levels)
     }

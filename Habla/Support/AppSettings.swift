@@ -99,6 +99,13 @@ enum MenuBarIconStyle: String, CaseIterable, Identifiable {
         case .dot: return String(localized: "Minimal dot")
         }
     }
+    /// The style to draw in the status bar. The mini waveform is disabled.
+    /// The recording popover shows the live wave already. The status
+    /// item shows the Habla mark only. The waveform case and its renderer
+    /// stay in the code for a future re-enable.
+    var effective: MenuBarIconStyle { self == .waveform ? .habla : self }
+    /// Styles the pickers offer. The disabled waveform stays out.
+    static var selectableCases: [MenuBarIconStyle] { allCases.filter { $0 != .waveform } }
 }
 
 extension MenuBarIconStyle: Codable {

@@ -489,9 +489,9 @@ final class DictationController {
         // The FFT/spectrum pipeline only feeds the waveform visualizers. When no visualizer can
         // be on screen this session, skip the per-buffer analysis entirely. Start-time gate on
         // purpose: the tap captures the callback by value, so a mid-session change couldn't take
-        // effect anyway. The menu bar dot waveform reads the spectrum too, so the waveform icon
-        // style keeps the analysis on even with the panel hidden.
-        var wantSpectrum = scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle == .waveform
+        // effect anyway. The menu bar mini waveform is disabled (`effective`
+        // never returns it), so it no longer keeps the analysis on by itself.
+        var wantSpectrum = scratchpadSink != nil || settings.showRecordingPanel || settings.menuBarIconStyle.effective == .waveform
         #if DEBUG
         wantSpectrum = wantSpectrum || fakeMic != nil
         #endif

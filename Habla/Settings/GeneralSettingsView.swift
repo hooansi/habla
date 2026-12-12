@@ -174,8 +174,10 @@ struct GeneralSettingsView: View {
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showMenuBarIcon) { AppDelegate.shared?.reloadStatusItem() }
                 if settings.showMenuBarIcon {
-                    Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
-                        ForEach(MenuBarIconStyle.allCases) { Text($0.label).tag($0) }
+                    Picker("Menu bar icon", selection: Binding(
+                        get: { settings.menuBarIconStyle.effective },
+                        set: { v in settings.menuBarIconStyle = v; AppDelegate.shared?.refreshStatusIcon() })) {
+                        ForEach(MenuBarIconStyle.selectableCases) { Text($0.label).tag($0) }
                     }
                     .onChange(of: settings.menuBarIconStyle) { AppDelegate.shared?.refreshStatusIcon() }
                     Toggle("Colored status in the menu bar", isOn: $settings.menuBarColoredStatus)
@@ -183,7 +185,7 @@ struct GeneralSettingsView: View {
                         .onChange(of: settings.menuBarColoredStatus) { AppDelegate.shared?.refreshStatusIcon() }
                     SubOptions {
                         Caption(settings.menuBarColoredStatus
-                                ? "The icon tints with the dictation state: red while recording, green on insert."
+                                ? "The icon tints with the dictation state: red while recording, green on insert. The Habla mark always stays plain."
                                 : "The icon stays monochrome in every state and adapts to the menu bar.")
                     }
                 }

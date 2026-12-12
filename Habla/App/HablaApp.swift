@@ -51,8 +51,8 @@ struct HablaApp: App {
     }
 }
 
-/// Renders the menu bar mark as a fixed-size NSImage. The Habla dot-waveform mark is drawn in
-/// the menu bar's own color; its tint reflects the live dictation stage:
+/// Renders the menu bar mark as a fixed-size NSImage. The Habla mark itself is always
+/// static (see the `.habla` case in `image`); the symbol styles still reflect the stage:
 ///  - idle: the normal (adaptive) mark
 ///  - recording: the mark turns red and breathes (a recording light)
 ///  - processing (transcribing / AI cleanup): a small loader spins at the mark's top-right
@@ -98,7 +98,9 @@ enum MenuBarIcon {
         }
         switch style {
         case .habla:
-            return renderMark(phase: phase, pulse: pulse, spin: spin, colored: colored)
+            // Always the one static idle mark. No tint, no pulse, no
+            // spinner: live state belongs to the popover and panel.
+            return renderMark(phase: .idle, pulse: 0, spin: 0, colored: false)
         case .microphone:
             return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:

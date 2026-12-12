@@ -15,6 +15,19 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(decoded, .habla)
     }
 
+    /// The mini waveform is disabled: saved values render as the Habla
+    /// mark and the pickers no longer offer it. Other styles pass through.
+    func testWaveformStyleIsDisabled() {
+        XCTAssertEqual(MenuBarIconStyle.waveform.effective, .habla)
+        for style in MenuBarIconStyle.allCases where style != .waveform {
+            XCTAssertEqual(style.effective, style)
+        }
+        XCTAssertFalse(MenuBarIconStyle.selectableCases.contains(.waveform))
+        for style in MenuBarIconStyle.allCases where style != .waveform {
+            XCTAssertTrue(MenuBarIconStyle.selectableCases.contains(style))
+        }
+    }
+
     func testCurrentValuesRoundTrip() throws {
         for style in MenuBarIconStyle.allCases {
             let data = try JSONEncoder().encode(style)
@@ -134,6 +147,19 @@ final class MenuBarIconStyleTests: XCTestCase {
                           "loading wave must travel with the spin clock")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
+        }
+    }
+
+    /// The Habla mark never carries dictation state: every phase renders
+    /// the one static idle mark. No red pulse, no spinner, no tint.
+    func testHablaMarkIsAlwaysStatic() {
+        let idle = MenuBarIcon.image(phase: .idle, pulse: 0, spin: 0, style: .habla, colored: true)
+        XCTAssertTrue(idle.isTemplate)
+        for phase in [DictationController.Phase.idle, .recording, .inserting, .error("boom"), .transcribing, .transforming] {
+            let frame = MenuBarIcon.image(phase: phase, pulse: 1, spin: 0.5, style: .habla, colored: true)
+            XCTAssertEqual(frame.tiffRepresentation, idle.tiffRepresentation,
+                           "phase \(phase) must render the static idle Habla mark")
+            XCTAssertTrue(frame.isTemplate, "phase \(phase) must stay a template image")
         }
     }
 
