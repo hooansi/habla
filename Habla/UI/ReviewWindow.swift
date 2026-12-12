@@ -13,13 +13,16 @@ final class ReviewWindow {
 
     func present(text: String, appName: String?,
                  commit: @escaping (String) -> Void, discard: @escaping () -> Void) {
-        dismiss(fire: false)
+        // A superseded review resolves as discarded (its discard closure
+        // owns cleanup), never silently dropped with its record unsaved.
+        dismiss(fire: true)
         onCommit = commit
         onDiscard = discard
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 200),
+        let panel = ReviewPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 200),
                             styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
                             backing: .buffered, defer: true)
+        panel.onEscape = { [weak self] in self?.handleEscape() }
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isFloatingPanel = true
@@ -29,8 +32,8 @@ final class ReviewWindow {
         panel.contentView = NSHostingView(rootView: ReviewSheet(
             text: text,
             appName: appName,
-            onCommit: { [weak self] edited in self?.finish { self?.onCommit?(edited) } },
-            onDiscard: { [weak self] in self?.finish { self?.onDiscard?() } }))
+            onCommit: { [weak self] edited in self?.handleCommit(edited) },
+            onDiscard: { [weak self] in self?.handleEscape() }))
         if let screen = NSScreen.main {
             let v = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x: v.midX - 230, y: v.minY + v.height * 0.22))
@@ -50,6 +53,40 @@ final class ReviewWindow {
     func dismiss(fire: Bool) {
         guard panel != nil else { return }
         if fire { finish { onDiscard?() } } else { panel?.orderOut(nil); panel = nil; onCommit = nil; onDiscard = nil }
+    }
+
+    /// Esc (and the Discard button) resolves the review as discarded. The
+    /// panel intercepts Esc itself: with the text editor focused, the
+    /// keyDown goes to the field editor and the button's cancel shortcut
+    /// never fires, which is why Esc used to do nothing.
+    func handleEscape() {
+        guard panel != nil else { return }
+        finish { onDiscard?() }
+    }
+
+    /// Return / Insert resolves the review with the (possibly edited) text.
+    func handleCommit(_ edited: String) {
+        guard panel != nil else { return }
+        finish { onCommit?(edited) }
+    }
+}
+
+/// Panel that owns the Escape key for the review window. `cancelOperation:`
+/// is AppKit's Esc route up the responder chain; the keyDown check covers
+/// the focused-editor shape where that route is swallowed first.
+private final class ReviewPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {   // Escape
+            onEscape?()
+            return
+        }
+        super.keyDown(with: event)
     }
 }
 

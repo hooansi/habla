@@ -589,6 +589,13 @@ struct RecordingPanelView: View {
         AppDelegate.shared?.refreshPanelSize()
     }
 
+    /// The compact pill's trailing label: the clock while recording, the
+    /// word Paused while held. The frozen clock alone never said the mic
+    /// was held, so a paused pill read as a stopped one.
+    static func compactStatusLabel(isPaused: Bool, elapsed: TimeInterval) -> String {
+        isPaused ? String(localized: "Paused") : ShellStatusBar.clock(elapsed)
+    }
+
     /// Compact: a single row - dots filling the width, elapsed clock, stop -
     /// and NO transcript. The live text belongs to the expanded layout.
     private var compactLayout: some View {
@@ -602,7 +609,8 @@ struct RecordingPanelView: View {
             HStack(spacing: 8) {
                 if controller.isRecording || controller.isPaused {
                     TimelineView(.periodic(from: .now, by: 0.25), content: { _ in
-                        Text(ShellStatusBar.clock(controller.recordingElapsed))
+                        Text(RecordingPanelView.compactStatusLabel(isPaused: controller.isPaused,
+                                                                   elapsed: controller.recordingElapsed))
                             .font(NothingFont.dot(15 * scale))
                             .foregroundStyle(NothingColor.ink)
                     })

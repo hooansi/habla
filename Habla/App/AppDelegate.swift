@@ -178,7 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.digitTap.heldModifiers = self.pushToTalkHeldModifiers()
             // Digit switching is optional: off means number keys type normally mid-dictation
             // (some people dictate numbers by keyboard), so the tap stays off with the feature.
-            if self.state.settings.digitModeSwitching { self.digitTap.start() }
+            if self.state.settings.digitModeSwitching, !self.digitTap.start() {
+                yapdiag("digitTap: tap not created (Accessibility not trusted); digit keys will type instead of switching modes")
+            }
         }
         state.controller.onRecordingDidStop = { [weak self] in
             self?.digitTap.stop()

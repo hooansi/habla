@@ -2,6 +2,15 @@ import Foundation
 import AVFoundation
 import AudioToolbox
 
+/// Raw (pre-gain) level statistics for one recording session. See
+/// `AudioRecorder.rawLevelStats()`.
+struct RawLevelStats {
+    var peak: Float
+    var floor: Float
+    var peak92: Float
+    var activeSeconds: Double
+}
+
 /// Captures microphone audio with AVAudioEngine. Audio buffers are deep-copied and
 /// handed to a serial queue so any format conversion happens OFF the real-time render
 /// thread (converting on the render thread is a documented crash).
@@ -238,6 +247,46 @@ final class AudioRecorder: @unchecked Sendable {
     private var onBuffer: ((AVAudioPCMBuffer) -> Void)?
     private var onLevel: ((Float) -> Void)?
 
+    /// Loudest RAW (pre-gain) buffer RMS this session. The AGC carries a
+    /// converged gain across sessions and can amplify room dither to
+    /// speech level, so post-gain levels cannot tell voice from noise;
+    /// this raw peak can. Written on the tap thread, read on the main
+    /// actor: a plain Float, the same discipline as the other tap state.
+    private(set) var sessionPeakRawRMS: Float = 0
+
+    /// Per-buffer RAW RMS history this session, the evidence the silence
+    /// gate and the no-voice auto-stop judge: percentiles and active
+    /// seconds over the signal BEFORE any gain. Constant device noise
+    /// measures 0.0060 raw peak in the VM lane, too close to quiet-speech
+    /// peaks for a level threshold, but its envelope is flat where speech
+    /// rises and falls. Appended on the tap thread under `rawStatsLock`;
+    /// capped well past the hard recording maximum.
+    private var rawStatsLock = NSLock()
+    private var rawHistory: [(rms: Float, seconds: Double)] = []
+    private static let rawHistoryCap = 20_000
+
+    /// Snapshot statistics over the session's raw buffer levels.
+    func rawLevelStats() -> RawLevelStats {
+        rawStatsLock.lock()
+        let history = rawHistory
+        let peak = sessionPeakRawRMS
+        rawStatsLock.unlock()
+        guard !history.isEmpty else {
+            return RawLevelStats(peak: peak, floor: 0, peak92: 0, activeSeconds: 0)
+        }
+        let sorted = history.map(\.rms).sorted()
+        func percentile(_ p: Double) -> Float {
+            sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * p))]
+        }
+        let floor = percentile(0.15)
+        let peak92 = percentile(0.92)
+        // Same active gate shape as SpeechEnhancer.analyze, on raw levels.
+        let gate = max(floor * 2.5, 0.0025)
+        var active = 0.0
+        for entry in history where entry.rms > gate { active += entry.seconds }
+        return RawLevelStats(peak: peak, floor: floor, peak92: peak92, activeSeconds: active)
+    }
+
     /// THE RESIDENT TAP. An idle AVAudioEngine with no tap does NOT pull from the mic -
     /// CoreAudio suspends the input stream, and the next tap install pays a ~0.4s hardware
     /// wake during which the route delivers near-silence (proven by the head-profile
@@ -374,6 +423,12 @@ final class AudioRecorder: @unchecked Sendable {
         }
         bufferCount += 1
         let raw = AudioRecorder.rawRMS(buffer)
+        if raw > sessionPeakRawRMS { sessionPeakRawRMS = raw }
+        rawStatsLock.lock()
+        if rawHistory.count < Self.rawHistoryCap {
+            rawHistory.append((raw, Double(buffer.frameLength) / buffer.format.sampleRate))
+        }
+        rawStatsLock.unlock()
         if raw > 0.0005, !sawLiveAudio { sawLiveAudio = true }
         let peak = AudioRecorder.rawPeak(buffer)
         let gain = effectiveGain(rawRMS: raw, rawPeak: peak)   // manual * AGC, peak-guarded
@@ -743,6 +798,8 @@ final class AudioRecorder: @unchecked Sendable {
         agcGain = min(max(agcGain, 1.0), maxAutoGain * 0.75)
         analyzer.resetNoiseFloor()   // re-learn the room's background per session
         sawLiveAudio = false
+        sessionPeakRawRMS = 0
+        rawStatsLock.lock(); rawHistory.removeAll(keepingCapacity: true); rawStatsLock.unlock()
 
         // Attempt 1 REUSES the existing engine - crucial, because prewarm warmed THIS engine's mic
         // route, and a fresh engine would start cold and record silence. Only if arming fails
