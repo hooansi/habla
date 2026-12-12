@@ -8,6 +8,10 @@ struct ActionsView: View {
     /// The action awaiting delete confirmation, with its name in the dialog.
     @State private var pendingDelete: AIAction?
     @State private var confirmRestore = false
+    /// Actions whose Instructions editor is open. The DisclosureGroup label
+    /// only toggled from the chevron, so the header is a plain Button that
+    /// owns the whole row instead.
+    @State private var expandedActions: Set<UUID> = []
 
     private let icons = ["wand.and.stars", "sparkles", "checkmark.circle", "scissors", "briefcase",
                          "face.smiling", "list.bullet", "globe", "text.line.first.and.arrowtriangle.forward",
@@ -79,13 +83,27 @@ struct ActionsView: View {
                 .accessibilityLabel("Delete \(action.name)")
             }
             Caption("A general rewrite prompt. It runs on the cleanup model your current mode uses.")
-            DisclosureGroup("Instructions") {
+            Button {
+                if expandedActions.contains(action.id) { expandedActions.remove(action.id) }
+                else { expandedActions.insert(action.id) }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: expandedActions.contains(action.id) ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("Instructions")
+                    Spacer()
+                }
+                .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(expandedActions.contains(action.id) ? "Hide instructions" : "Show instructions")
+            if expandedActions.contains(action.id) {
                 TextEditor(text: instructionsBinding(action))
                     .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                     .editorBox(minHeight: 90)
                     .padding(.top, 4)
             }
-            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
         }
         .padding(Metrics.cardPad)
         .flatCardSurface()
