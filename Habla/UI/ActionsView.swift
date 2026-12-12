@@ -15,6 +15,16 @@ struct ActionsView: View {
             Text("AI Actions rewrite whatever text you've selected in any app: improve it, fix grammar, make it shorter, summarize, translate - all entirely on device. Run them from any app: select your text, open the menu bar, and hit Regenerate; you'll see these actions there. They also work on the Utility page.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft).fixedSize(horizontal: false, vertical: true)
 
+            if let message = state.actions.validationMessage {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(NothingColor.alert)
+                    Text(message)
+                        .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             CardSection("Where to run them") {
                 Caption("Run these on any text from the Utility page. To rewrite SELECTED text in another app, use the menu bar's Regenerate menu and pick a mode.")
             }

@@ -11,6 +11,22 @@ struct ModesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                if let message = state.modeStore.validationMessage {
+                    Section {
+                        HStack(alignment: .top, spacing: 7) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12)).foregroundStyle(NothingColor.alert)
+                            Text(message)
+                                .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .flatCardSurface()
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 5, trailing: 12))
+                    }
+                }
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         @Bindable var settings = state.settings

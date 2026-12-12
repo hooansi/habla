@@ -41,6 +41,16 @@ struct CommandsView: View {
 
             SearchField(text: $searchText, prompt: String(localized: "Search \(category.label.lowercased()) commands"))
 
+            if let message = state.commands.validationMessage {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(NothingColor.alert)
+                    Text(message)
+                        .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             commandList
                 .opacity(state.commands.isEnabled ? 1 : 0.45)
                 .disabled(!state.commands.isEnabled)
@@ -165,7 +175,8 @@ struct CommandsView: View {
                        maxWidth: command.category == .snippet ? 210 : 90)
             if command.category == .emoji {
                 Button { emojiTarget = command.id } label: {
-                    Text("\u{1F600}").font(.system(size: 13))
+                    // Show the command's own emoji. The fixed face hid which emoji a row held.
+                    Text(emojiGlyph(command)).font(.system(size: 13))
                 }
                 .buttonStyle(.plain)
                 .help("Pick an emoji")
@@ -226,6 +237,11 @@ struct CommandsView: View {
 
     private func current(_ command: SpokenCommand) -> SpokenCommand? {
         state.commands.commands.first { $0.id == command.id }
+    }
+
+    private func emojiGlyph(_ command: SpokenCommand) -> String {
+        let output = current(command)?.output ?? command.output
+        return output.isEmpty ? "\u{1F600}" : output
     }
 
     private func triggerBinding(_ command: SpokenCommand) -> Binding<String> {

@@ -10,6 +10,9 @@ import Observation
 @Observable
 final class CommandStore {
     private(set) var commands: [SpokenCommand]
+
+    /// Last rejection or import note. Views show it. Nil after a clean save.
+    var validationMessage: String?
     var isEnabled: Bool { didSet { save() } }
     var requireInsertPrefix: Bool { didSet { save() } }
 
@@ -164,10 +167,40 @@ final class CommandStore {
         return command
     }
 
-    func update(_ command: SpokenCommand) {
-        guard let i = commands.firstIndex(where: { $0.id == command.id }) else { return }
+    /// Compare triggers with case and space runs removed. Matching ignores case and
+    /// space runs, so "Shrug Face" and "shrug  face" are the same trigger.
+    static func normalizedTrigger(_ trigger: String) -> String {
+        trigger.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
+    }
+
+    /// First trigger in `triggers` that duplicates one in the same list or in another
+    /// command. Nil when every trigger is free. Empty triggers do not conflict.
+    func triggerConflict(in triggers: [String], excludingID: UUID? = nil) -> String? {
+        var own = Set<String>()
+        for trigger in triggers {
+            let key = CommandStore.normalizedTrigger(trigger)
+            guard !key.isEmpty else { continue }
+            if !own.insert(key).inserted { return trigger }
+            let taken = commands.contains { other in
+                other.id != excludingID
+                    && other.triggers.contains { CommandStore.normalizedTrigger($0) == key }
+            }
+            if taken { return trigger }
+        }
+        return nil
+    }
+
+    @discardableResult
+    func update(_ command: SpokenCommand) -> Bool {
+        guard let i = commands.firstIndex(where: { $0.id == command.id }) else { return false }
+        if let clash = triggerConflict(in: command.triggers, excludingID: command.id) {
+            validationMessage = String(localized: "\u{201C}\(clash)\u{201D} is already used by a command. Each trigger phrase can appear once.")
+            return false
+        }
         commands[i] = command
+        validationMessage = nil
         save()
+        return true
     }
 
     func delete(_ command: SpokenCommand) {
@@ -182,10 +215,27 @@ final class CommandStore {
     }
 
     /// Replace the whole command set from an imported snapshot (Export All / Import).
+    /// Duplicate triggers in the file lose. The first command keeps the trigger.
+    /// The view shows a note with the count of triggers that were removed.
     func replaceAll(with snapshot: Snapshot) {
         isEnabled = snapshot.isEnabled
         requireInsertPrefix = snapshot.requireInsertPrefix ?? requireInsertPrefix
-        commands = snapshot.commands
+        var seen = Set<String>()
+        var dropped = 0
+        commands = snapshot.commands.map { command in
+            var copy = command
+            copy.triggers = command.triggers.filter { trigger in
+                let key = CommandStore.normalizedTrigger(trigger)
+                guard !key.isEmpty else { return true }
+                if seen.insert(key).inserted { return true }
+                dropped += 1
+                return false
+            }
+            return copy
+        }
+        validationMessage = dropped > 0
+            ? String(localized: "Removed \(dropped) duplicate trigger\(dropped == 1 ? "" : "s") from the import. Each trigger phrase can appear once.")
+            : nil
         flush()
     }
 

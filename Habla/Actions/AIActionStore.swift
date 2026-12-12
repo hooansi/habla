@@ -8,6 +8,9 @@ import Observation
 final class AIActionStore {
     private(set) var actions: [AIAction]
 
+    /// Last rejection or rename note. Views show it. Nil after a clean save.
+    var validationMessage: String?
+
     @ObservationIgnored private static let fileName = "aiactions.json"
     @ObservationIgnored private var saveTask: Task<Void, Never>?
 
@@ -25,18 +28,53 @@ final class AIActionStore {
 
     // MARK: Mutations
 
+    /// Compare names with case and space runs removed. Two actions must not share one.
+    static func normalizedName(_ name: String) -> String {
+        name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
+    }
+
+    func nameConflict(_ name: String, excludingID: UUID? = nil) -> Bool {
+        let key = AIActionStore.normalizedName(name)
+        guard !key.isEmpty else { return false }
+        return actions.contains { $0.id != excludingID && AIActionStore.normalizedName($0.name) == key }
+    }
+
+    func uniqueActionName(_ base: String) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidate = trimmed
+        var suffix = 2
+        while nameConflict(candidate) {
+            candidate = "\(trimmed) \(suffix)"
+            suffix += 1
+        }
+        return candidate
+    }
+
+    /// Add an action. A taken name gets a number suffix that the user sees in the list.
     @discardableResult
     func add() -> AIAction {
-        let action = AIAction(name: String(localized: "New Action"), iconSystemName: "wand.and.stars", instructions: "")
+        let base = String(localized: "New Action")
+        let name = uniqueActionName(base)
+        if name != base {
+            validationMessage = String(localized: "An action named \u{201C}\(base)\u{201D} already exists. The new action is called \u{201C}\(name)\u{201D}.")
+        }
+        let action = AIAction(name: name, iconSystemName: "wand.and.stars", instructions: "")
         actions.append(action)
         save()
         return action
     }
 
-    func update(_ action: AIAction) {
-        guard let i = actions.firstIndex(where: { $0.id == action.id }) else { return }
+    @discardableResult
+    func update(_ action: AIAction) -> Bool {
+        guard let i = actions.firstIndex(where: { $0.id == action.id }) else { return false }
+        guard !nameConflict(action.name, excludingID: action.id) else {
+            validationMessage = String(localized: "An action named \u{201C}\(action.name)\u{201D} already exists. Pick a different name.")
+            return false
+        }
         actions[i] = action
+        validationMessage = nil
         save()
+        return true
     }
 
     func delete(_ action: AIAction) {

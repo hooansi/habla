@@ -15,6 +15,16 @@ struct VocabularySettingsView: View {
             Text("Dictionaries substitute words and phrases detected in transcripts. Use them to fix the spelling of names, casing, and homophones - like turning \"swift ui\" into \"SwiftUI\". Turn a dictionary off to pause it without deleting it.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft).fixedSize(horizontal: false, vertical: true)
 
+            if let message = state.vocabulary.validationMessage {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(NothingColor.alert)
+                    Text(message)
+                        .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             @Bindable var settings = state.settings
             Toggle("Suggest fixes from my dictations", isOn: $settings.smartDictionary)
                 .toggleStyle(.switch).controlSize(.small)
@@ -62,9 +72,11 @@ struct VocabularySettingsView: View {
                     Text("\u{00D7}\(s.count)").font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                         .help("Seen \(s.count) times in your history")
                     Button {
-                        state.vocabulary.addReplacement(Replacement(from: s.from, to: s.to))
-                        SmartDictionary.dismiss(s)
-                        suggestions.removeAll { $0.id == s.id }
+                        // Keep the suggestion on screen when the store refuses a duplicate.
+                        if state.vocabulary.addReplacement(Replacement(from: s.from, to: s.to)) {
+                            SmartDictionary.dismiss(s)
+                            suggestions.removeAll { $0.id == s.id }
+                        }
                     } label: { Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(NothingColor.ink).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Add to your first dictionary").accessibilityLabel("Add to your first dictionary")
                     Button {
@@ -328,7 +340,8 @@ struct VocabularySettingsView: View {
 }
 
 private struct AddReplacementRow: View {
-    let onAdd: (Replacement) -> Void
+    /// True when the store took the entry. The fields clear only then.
+    let onAdd: (Replacement) -> Bool
     @State private var from = ""
     @State private var to = ""
     @State private var wholeWord = true
@@ -350,8 +363,9 @@ private struct AddReplacementRow: View {
             Button("Add") {
                 let f = from.trimmingCharacters(in: .whitespaces)
                 guard !f.isEmpty else { return }
-                onAdd(Replacement(from: f, to: to, caseSensitive: caseSensitive, wholeWord: wholeWord))
-                from = ""; to = ""
+                if onAdd(Replacement(from: f, to: to, caseSensitive: caseSensitive, wholeWord: wholeWord)) {
+                    from = ""; to = ""
+                }
             }
             .buttonStyle(FlatSmallButtonStyle())
             .disabled(from.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -364,7 +378,8 @@ private struct AddReplacementRow: View {
 /// Inside an open folder: one field to add another heard spelling for the same target.
 private struct AddSpellingRow: View {
     let target: String
-    let onAdd: (String) -> Void
+    /// True when the store took the spelling. The field clears only then.
+    let onAdd: (String) -> Bool
     @State private var heard = ""
 
     var body: some View {
@@ -384,7 +399,7 @@ private struct AddSpellingRow: View {
     private func add() {
         let h = heard.trimmingCharacters(in: .whitespaces)
         guard !h.isEmpty else { return }
-        onAdd(h); heard = ""
+        if onAdd(h) { heard = "" }
     }
 }
 

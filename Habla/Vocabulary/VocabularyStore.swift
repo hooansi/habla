@@ -32,6 +32,9 @@ struct VocabDictionary: Codable, Identifiable, Equatable, Hashable {
 @Observable
 final class VocabularyStore {
     private(set) var dictionaries: [VocabDictionary]
+
+    /// Last rejection or rename note. Views show it. Nil after a clean save.
+    var validationMessage: String?
     /// Repeated voice corrections, counted. When one hits the threshold it becomes a suggestion.
     private(set) var learned: [LearnedCorrection] = []
     /// A correction the user has made enough times to be worth making permanent. The UI watches
@@ -202,18 +205,53 @@ final class VocabularyStore {
 
     // MARK: Dictionaries
 
+    /// Compare names and heard phrases with case and space runs removed.
+    static func normalizedKey(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
+    }
+
+    func dictionaryNameConflict(_ name: String, excludingID: UUID? = nil) -> Bool {
+        let key = VocabularyStore.normalizedKey(name)
+        guard !key.isEmpty else { return false }
+        return dictionaries.contains { $0.id != excludingID && VocabularyStore.normalizedKey($0.name) == key }
+    }
+
+    func uniqueDictionaryName(_ base: String) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidate = trimmed
+        var suffix = 2
+        while dictionaryNameConflict(candidate) {
+            candidate = "\(trimmed) \(suffix)"
+            suffix += 1
+        }
+        return candidate
+    }
+
+    /// Add a dictionary. A taken name gets a number suffix that the user sees in the list.
     @discardableResult
     func addDictionary(name: String) -> VocabDictionary {
-        let dict = VocabDictionary(name: name.trimmingCharacters(in: .whitespaces).isEmpty ? String(localized: "Dictionary") : name)
+        let base = name.trimmingCharacters(in: .whitespaces).isEmpty ? String(localized: "Dictionary") : name
+        let unique = uniqueDictionaryName(base)
+        if unique != base {
+            validationMessage = String(localized: "A dictionary named \u{201C}\(base)\u{201D} already exists. The new dictionary is called \u{201C}\(unique)\u{201D}.")
+        }
+        let dict = VocabDictionary(name: unique)
         dictionaries.append(dict)
         save()
         return dict
     }
 
-    func rename(_ dict: VocabDictionary, to name: String) {
-        guard let i = index(of: dict) else { return }
+    @discardableResult
+    func rename(_ dict: VocabDictionary, to name: String) -> Bool {
+        guard let i = index(of: dict) else { return false }
+        guard !dictionaryNameConflict(name, excludingID: dict.id) else {
+            validationMessage = String(localized: "A dictionary named \u{201C}\(name)\u{201D} already exists. Pick a different name.")
+            return false
+        }
         dictionaries[i].name = name
+        validationMessage = nil
         save()
+        return true
     }
 
     func setEnabled(_ dict: VocabDictionary, _ enabled: Bool) {
@@ -230,27 +268,52 @@ final class VocabularyStore {
 
     // MARK: Replacements
 
-    func addReplacement(_ r: Replacement, to dictID: UUID) {
-        guard let i = dictionaries.firstIndex(where: { $0.id == dictID }) else { return }
+    /// True when `from` already stands in the dictionary. The heard phrase is the key:
+    /// two entries with one heard phrase fight, and the first one wins.
+    private func heardPhraseTaken(_ from: String, in dictID: UUID, excludingID: UUID? = nil) -> Bool {
+        let key = VocabularyStore.normalizedKey(from)
+        guard !key.isEmpty else { return false }
+        guard let d = dictionaries.first(where: { $0.id == dictID }) else { return false }
+        return d.replacements.contains { $0.id != excludingID && VocabularyStore.normalizedKey($0.from) == key }
+    }
+
+    @discardableResult
+    func addReplacement(_ r: Replacement, to dictID: UUID) -> Bool {
+        guard let i = dictionaries.firstIndex(where: { $0.id == dictID }) else { return false }
+        guard !heardPhraseTaken(r.from, in: dictID) else {
+            validationMessage = String(localized: "\u{201C}\(r.from)\u{201D} is already in this dictionary. Each heard phrase can appear once.")
+            return false
+        }
         dictionaries[i].replacements.append(r)
+        validationMessage = nil
         save()
+        return true
     }
 
     /// Edit an existing substitution in place, keyed by its stable ID.
-    func updateReplacement(_ r: Replacement, in dictID: UUID) {
+    @discardableResult
+    func updateReplacement(_ r: Replacement, in dictID: UUID) -> Bool {
         guard let d = dictionaries.firstIndex(where: { $0.id == dictID }),
-              let i = dictionaries[d].replacements.firstIndex(where: { $0.id == r.id }) else { return }
+              let i = dictionaries[d].replacements.firstIndex(where: { $0.id == r.id }) else { return false }
+        guard !heardPhraseTaken(r.from, in: dictID, excludingID: r.id) else {
+            validationMessage = String(localized: "\u{201C}\(r.from)\u{201D} is already in this dictionary. Each heard phrase can appear once.")
+            return false
+        }
         dictionaries[d].replacements[i] = r
+        validationMessage = nil
         save()
+        return true
     }
 
     /// Insert a copy of `r` right below it - handy for building families of similar fixes.
+    /// The copy starts as a duplicate. The view warns the user to change its heard phrase.
     func duplicateReplacement(_ r: Replacement, in dictID: UUID) {
         guard let d = dictionaries.firstIndex(where: { $0.id == dictID }),
               let i = dictionaries[d].replacements.firstIndex(where: { $0.id == r.id }) else { return }
         var copy = r
         copy.id = UUID()
         dictionaries[d].replacements.insert(copy, at: i + 1)
+        validationMessage = String(localized: "Duplicate created. Change the heard phrase. Each heard phrase can appear once in a dictionary.")
         save()
     }
 
@@ -276,10 +339,10 @@ final class VocabularyStore {
     }
 
     /// Convenience: add to the first dictionary (used for quick adds and by tests).
-    func addReplacement(_ r: Replacement) {
+    @discardableResult
+    func addReplacement(_ r: Replacement) -> Bool {
         if dictionaries.isEmpty { dictionaries = [VocabDictionary(name: String(localized: "General"))] }
-        dictionaries[0].replacements.append(r)
-        save()
+        return addReplacement(r, to: dictionaries[0].id)
     }
 
     private func index(of dict: VocabDictionary) -> Int? {
@@ -323,7 +386,10 @@ final class VocabularyStore {
         guard let s = pendingSuggestion else { return }
         let replacement = Replacement(from: s.from, to: s.to)
         if let i = dictionaries.firstIndex(where: { $0.name == "Learned" }) {
-            dictionaries[i].replacements.append(replacement)
+            // The same heard phrase must not stand twice. Skip the second copy.
+            if !heardPhraseTaken(s.from, in: dictionaries[i].id) {
+                dictionaries[i].replacements.append(replacement)
+            }
         } else {
             dictionaries.append(VocabDictionary(name: "Learned", enabled: true, replacements: [replacement]))
         }
