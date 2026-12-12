@@ -176,6 +176,15 @@ struct ModeDetailView: View {
                     .innerWell(radius: 7)
                     .frame(maxWidth: 260)
             }
+            if state.modeStore.nameConflict(draft.name, excludingID: draft.id) {
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12)).foregroundStyle(NothingColor.alert)
+                    Text("A mode with this name already exists. Pick a different name.")
+                        .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             LabeledContent("Icon") {
                 Picker("Icon", selection: $draft.iconSystemName) {
                     ForEach(icons, id: \.self) { Image(systemName: $0).tag($0) }

@@ -8,6 +8,9 @@ import Observation
 final class ModeStore {
     private(set) var modes: [Mode]
 
+    /// Last rejection or rename note. Views show it. Nil after a clean save.
+    var validationMessage: String?
+
     @ObservationIgnored private static let fileName = "modes.json"
 
     init() {
@@ -78,28 +81,68 @@ final class ModeStore {
 
     // MARK: Mutations (any mode, built-in or custom)
 
-    func update(_ mode: Mode) {
+    /// Compare names with case and space runs removed. Two modes must not share one.
+    static func normalizedName(_ name: String) -> String {
+        name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").lowercased()
+    }
+
+    func nameConflict(_ name: String, excludingID: UUID? = nil) -> Bool {
+        let key = ModeStore.normalizedName(name)
+        guard !key.isEmpty else { return false }
+        return modes.contains { $0.id != excludingID && ModeStore.normalizedName($0.name) == key }
+    }
+
+    /// First free name for `base`: base, then "base 2", "base 3", and so on.
+    func uniqueModeName(_ base: String) -> String {
+        let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        var candidate = trimmed
+        var suffix = 2
+        while nameConflict(candidate) {
+            candidate = "\(trimmed) \(suffix)"
+            suffix += 1
+        }
+        return candidate
+    }
+
+    @discardableResult
+    func update(_ mode: Mode) -> Bool {
+        guard !nameConflict(mode.name, excludingID: mode.id) else {
+            validationMessage = String(localized: "A mode named \u{201C}\(mode.name)\u{201D} already exists. Pick a different name.")
+            return false
+        }
         guard let idx = modes.firstIndex(where: { $0.id == mode.id }) else {
             // First edit of a virtual mode (Auto): adopt it into the store so the change persists.
             rememberForUndo()
             modes.insert(mode, at: 0)
+            validationMessage = nil
             save()
-            return
+            return true
         }
         // Draft edits stream in per keystroke; snapshot only when a NEW edit burst begins
         // (>2s since the last), so Undo steps back a whole edit, not one character.
         if Date().timeIntervalSince(lastEditAt) > 2 { rememberForUndo() }
         lastEditAt = Date()
         modes[idx] = mode
+        validationMessage = nil
         save()
+        return true
     }
     private var lastEditAt = Date.distantPast
 
-    func addCustomMode(_ mode: Mode) {
+    /// Add a custom mode. A name that is taken gets a number suffix. The stored copy
+    /// (same ID, distinct name) is returned. The view navigates by ID, so it still works.
+    @discardableResult
+    func addCustomMode(_ mode: Mode) -> Mode {
         var m = mode
         m.isBuiltIn = false
+        if nameConflict(m.name) {
+            let unique = uniqueModeName(m.name)
+            validationMessage = String(localized: "A mode named \u{201C}\(m.name)\u{201D} already exists. The new mode is called \u{201C}\(unique)\u{201D}.")
+            m.name = unique
+        }
         modes.append(m)
         save()
+        return m
     }
 
     /// Delete a custom mode. Built-in modes are reset to their default instead of removed, so a
@@ -149,7 +192,8 @@ final class ModeStore {
     func duplicate(_ mode: Mode) -> Mode {
         var copy = mode
         copy.id = UUID()
-        copy.name = String(localized: "\(mode.name) Copy")
+        // A second copy gets a number. The name stays distinct and the user sees it.
+        copy.name = uniqueModeName(String(localized: "\(mode.name) Copy"))
         copy.isBuiltIn = false
         modes.append(copy)
         save()
