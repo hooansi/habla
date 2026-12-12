@@ -91,10 +91,10 @@ struct WelcomeView: View {
         // under the Continue button. It clips at the scroll edge instead.
         GeometryReader { geo in
             let compact = geo.size.height < 560        // welcome hero shrink
-            let controlsCompact = geo.size.height < 700 // tall step; default window is 640
+            let shortWindow = geo.size.height < 700 // tall steps compact; default window is 640
             VStack(spacing: 0) {
                 ScrollView(.vertical, showsIndicators: true) {
-                    stepContent(compact: compact, controlsCompact: controlsCompact)
+                    stepContent(compact: compact, shortWindow: shortWindow)
                         .frame(maxWidth: 720)
                         // 200 = bottom chrome 130 + content pads 70.
                         .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - 200), alignment: .center)
@@ -235,16 +235,16 @@ struct WelcomeView: View {
 
     // MARK: Steps
 
-    @ViewBuilder private func stepContent(compact: Bool, controlsCompact: Bool) -> some View {
+    @ViewBuilder private func stepContent(compact: Bool, shortWindow: Bool) -> some View {
         switch step {
         case .welcome: welcomeStep(compact: compact)
-        case .permissions: permissionsStep
+        case .permissions: permissionsStep(compact: shortWindow)
         case .demo: demoStep
         case .quickEdit: quickEditStep
         case .appearance: appearanceStep
-        case .controls: controlsStep(compact: controlsCompact)
+        case .controls: controlsStep(compact: shortWindow)
         case .privacy: privacyStep
-        case .ready: readyStep
+        case .ready: readyStep(compact: shortWindow)
         }
     }
 
@@ -278,12 +278,14 @@ struct WelcomeView: View {
         }
     }
 
-    // Page 2 - permissions.
-    private var permissionsStep: some View {
+    // Page 2 - permissions. Compact at short windows: one-line title, tighter
+    // stack. The denied strip must stay legible at rest, above the chrome.
+    private func permissionsStep(compact: Bool) -> some View {
         stepScaffold(step: .permissions,
-                     title: serifTitle("Two permissions,\nthen you\u{2019}re ", italic: "set."),
+                     title: serifTitle(compact ? "Two permissions, then you\u{2019}re " : "Two permissions,\nthen you\u{2019}re ",
+                                       italic: "set.", size: compact ? 30 : 34),
                      subtitle: String(localized: "Habla needs to hear you, and it needs permission to put text where your cursor is. Nothing else.")) {
-            VStack(spacing: 12) {
+            VStack(spacing: compact ? 10 : 12) {
                 permissionCard(.microphone, granted: state.permissions.microphoneGranted) {
                     Task {
                         // After a denial the prompt never shows again. Send
@@ -582,15 +584,18 @@ struct WelcomeView: View {
     }
 
     // Final page: the honest verdict, the one gesture to remember, and a clearly-labeled name prompt.
-    private var readyStep: some View {
+    // Compact at short windows: smaller mark and heading, tighter stack, and
+    // both warnings side by side. Bullets and the name field stay legible at
+    // rest, above the chrome.
+    private func readyStep(compact: Bool) -> some View {
         let missing = Self.readyMissing(microphoneGranted: state.permissions.microphoneGranted,
                                         accessibilityGranted: state.permissions.accessibilityGranted)
-        return VStack(spacing: 22) {
-            AnimatedMark(size: 56, tint: NothingColor.ink)
-            VStack(spacing: 12) {
+        return VStack(spacing: compact ? 6 : 22) {
+            AnimatedMark(size: compact ? 20 : 56, tint: NothingColor.ink)
+            VStack(spacing: compact ? 8 : 12) {
                 Text(Self.readyHeading(microphoneGranted: state.permissions.microphoneGranted,
                                        accessibilityGranted: state.permissions.accessibilityGranted))
-                    .font(NothingFont.display(52))
+                    .font(NothingFont.display(compact ? 38 : 52))
                     .foregroundStyle(NothingColor.ink)
                     .multilineTextAlignment(.center)
                 HStack(spacing: 8) {
@@ -603,39 +608,40 @@ struct WelcomeView: View {
                 .multilineTextAlignment(.center)
             }
             // A missing grant must not hide behind the success heading.
-            // Name each gap and put its fix one click away.
+            // Name each gap and put its fix one click away. Two gaps at a
+            // short window sit side by side, or the bullets fall below fold.
             if !missing.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    if missing.contains("microphone") {
-                        readyWarning(title: String(localized: "Microphone is off"),
-                                     detail: String(localized: "Dictation needs the microphone. Turn it on to start talking."),
-                                     action: String(localized: "Open System Settings")) {
-                            state.permissions.openMicrophoneSettings()
+                if compact, missing.count > 1 {
+                    HStack(alignment: .top, spacing: 10) {
+                        microphoneReadyWarning(compact: compact)
+                        accessibilityReadyWarning(compact: compact)
+                    }
+                    .frame(maxWidth: 720)
+                } else {
+                    VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+                        if missing.contains("microphone") {
+                            microphoneReadyWarning(compact: compact)
+                        }
+                        if missing.contains("accessibility") {
+                            accessibilityReadyWarning(compact: compact)
                         }
                     }
-                    if missing.contains("accessibility") {
-                        readyWarning(title: String(localized: "Accessibility is off"),
-                                     detail: String(localized: "Habla copies text to the clipboard instead of pasting it. Turn Accessibility on to paste automatically."),
-                                     action: String(localized: "Open System Settings")) {
-                            state.permissions.promptAccessibility()
-                        }
-                    }
+                    .frame(maxWidth: 440)
                 }
-                .frame(maxWidth: 440)
             }
             VStack(alignment: .leading, spacing: 0) {
                 readyBullet(lead: String(localized: "Everything here can be changed later in Settings"),
-                            rest: String(localized: ": key, modes, layout, all of it."))
+                            rest: String(localized: ": key, modes, layout, all of it."), compact: compact)
                 FlatHairline()
                 readyBullet(lead: String(localized: "Don\u{2019}t let the panels overwhelm you"),
-                            rest: String(localized: ", dictate from day one, and learn the rest as you go."))
+                            rest: String(localized: ", dictate from day one, and learn the rest as you go."), compact: compact)
             }
-            .frame(maxWidth: 440)
+            .frame(maxWidth: compact ? 720 : 440)
             HStack(spacing: 14) {
                 Text("What should we call you?")
                     .font(NothingFont.ui(14, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
-                nameField
+                nameField(compact: compact)
                     .frame(width: 300)
             }
             .accessibilityLabel("What should we call you? Optional: signs your emails")
@@ -645,14 +651,30 @@ struct WelcomeView: View {
         .onAppear { state.permissions.refresh() }
     }
 
-    private func readyWarning(title: String, detail: String, action: String,
+    private func microphoneReadyWarning(compact: Bool) -> some View {
+        readyWarning(title: String(localized: "Microphone is off"),
+                     detail: String(localized: "Dictation needs the microphone. Turn it on to start talking."),
+                     action: String(localized: "Open System Settings"), compact: compact) {
+            state.permissions.openMicrophoneSettings()
+        }
+    }
+
+    private func accessibilityReadyWarning(compact: Bool) -> some View {
+        readyWarning(title: String(localized: "Accessibility is off"),
+                     detail: String(localized: "Habla copies text to the clipboard instead of pasting it. Turn Accessibility on to paste automatically."),
+                     action: String(localized: "Open System Settings"), compact: compact) {
+            state.permissions.promptAccessibility()
+        }
+    }
+
+    private func readyWarning(title: String, detail: String, action: String, compact: Bool,
                               perform: @escaping () -> Void) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(NothingColor.alert)
                 .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: compact ? 2 : 4) {
                 Text(title)
                     .font(NothingFont.ui(14, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
@@ -662,16 +684,16 @@ struct WelcomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Button(action) { perform() }
                     .buttonStyle(FlatSmallButtonStyle())
-                    .padding(.top, 2)
+                    .padding(.top, compact ? 0 : 2)
             }
             Spacer(minLength: 0)
         }
-        .padding(12)
+        .padding(compact ? 9 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .flatCardSurface()
     }
 
-    private func readyBullet(lead: String, rest: String) -> some View {
+    private func readyBullet(lead: String, rest: String, compact: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Text("\u{2192}")
                 .font(NothingFont.ui(14)).foregroundStyle(NothingColor.soft)
@@ -681,7 +703,7 @@ struct WelcomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, compact ? 6 : 12)
     }
 
     // MARK: Building blocks
@@ -821,7 +843,7 @@ struct WelcomeView: View {
     /// when their detail text wraps to different line counts.
     /// Optional name captured up front so AI modes (like Email) can sign off with it instead of a
     /// "[Your Name]" placeholder.
-    private var nameField: some View {
+    private func nameField(compact: Bool) -> some View {
         // A visibly recessed text box so it clearly reads as "type here", not a label.
         TextField(String(localized: "Optional: signs your emails"), text: Binding(
             get: { state.settings.userName },
@@ -830,7 +852,7 @@ struct WelcomeView: View {
             .font(NothingFont.ui(14))
             .foregroundStyle(NothingColor.ink)
             .padding(.horizontal, 12)
-            .frame(height: 38)
+            .frame(height: compact ? 32 : 38)
             .innerWell(radius: NothingRadius.button)
             .accessibilityLabel(String(localized: "Your name, optional"))
     }
