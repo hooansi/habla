@@ -1,0 +1,46 @@
+import XCTest
+
+/// QA round 2: mode rows selected but never opened the editor, and the Modes
+/// toolbar (New, Undo) never rendered. Root causes, found in a VM lane:
+/// `NavigationLink(value:)` taps do not fire in this shell, and window
+/// toolbar items do not render reliably here (nested-stack items never
+/// arrive; root items vanish on windows recreated by the welcome swap).
+/// So rows append to the stack path, and the pane carries its own action
+/// bar. SwiftUI cannot be read back, so pin the source.
+final class ModesNavigationTests: XCTestCase {
+    private enum File: String {
+        case modes = "Habla/UI/ModesView.swift"
+        case detail = "Habla/UI/ModeDetailView.swift"
+        case content = "Habla/UI/ContentView.swift"
+
+        private static let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+
+        func count(_ needle: String) -> Int {
+            let url = Self.root.appendingPathComponent(rawValue)
+            let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            if text.isEmpty { XCTFail("Unreadable source: \(rawValue)") }
+            return text.components(separatedBy: needle).count - 1
+        }
+    }
+
+    func testModeRowsAppendToStackPath() {
+        XCTAssertEqual(File.modes.count("path.append(mode.id)"), 1)
+        XCTAssertEqual(File.modes.count("path.append(BuiltInModes.auto.id)"), 1)
+        XCTAssertEqual(File.modes.count("NavigationLink(value:"), 0)
+    }
+
+    func testModesActionsLiveInThePane() {
+        XCTAssertEqual(File.modes.count("modesActionBar"), 2)
+        XCTAssertEqual(File.modes.count("arrow.uturn.backward"), 1)
+        XCTAssertEqual(File.modes.count(".toolbar {"), 0)
+        XCTAssertEqual(File.content.count(".toolbar {"), 0)
+    }
+
+    func testDetailReliesOnStackBackButton() {
+        // No in-content duplicate: the stack back button renders in the
+        // window toolbar whenever the editor is pushed.
+        XCTAssertEqual(File.detail.count("Back to modes"), 0)
+        XCTAssertEqual(File.detail.count("var onBack"), 0)
+    }
+}

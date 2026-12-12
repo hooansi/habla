@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// The Modes pathway: a list of modes in the middle pane; selecting one pushes its editor.
-/// New / Import / Restore live in the toolbar here rather than in the app-wide sidebar.
+/// New / Import / Restore live in the action bar above the list, not the app-wide sidebar.
 struct ModesView: View {
     @Environment(AppState.self) private var state
     @Binding var path: [UUID]
@@ -104,13 +104,16 @@ struct ModesView: View {
                             state.modeStore.moveModes(fromOffsets: source, toOffset: destination)
                         }
                 }
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            // Breathing room under the last row; row insets alone left it
-            // flush with the window edge.
-            .contentMargins(.bottom, 24, for: .scrollContent)
-            .navigationDestination(for: UUID.self) { id in
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                // Breathing room under the last row; row insets alone left it
+                // flush with the window edge.
+                .contentMargins(.bottom, 24, for: .scrollContent)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    modesActionBar
+                }
+                .navigationDestination(for: UUID.self) { id in
                 if let mode = state.modeStore.mode(withID: id) {
                     ModeDetailView(mode: mode, onSelect: { path = [$0] })
                 } else if id == BuiltInModes.auto.id {
@@ -123,26 +126,6 @@ struct ModesView: View {
                     // never leave the user on this placeholder.
                     ContentUnavailableView("Mode not found", systemImage: "questionmark.circle")
                         .task { path.removeAll { $0 == id } }
-                }
-            }
-            .toolbar {
-                ToolbarItem {
-                    Button {
-                        state.modeStore.undoLastChange()
-                    } label: { Image(systemName: "arrow.uturn.backward") }
-                        .disabled(!state.modeStore.canUndo)
-                        .help("Undo the last mode change (rename, prompt edit, reorder, delete)").accessibilityLabel("Undo the last mode change (rename, prompt edit, reorder, delete)")
-                }
-                ToolbarItem {
-                    Menu {
-                        Button("New Mode") { newMode() }
-                        Button("Import Mode…") { importMode() }
-                        Divider()
-                        Button("Restore Built-in Modes") { confirmRestoreBuiltIns = true }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .help("Add or restore modes")
                 }
             }
         }
@@ -163,13 +146,56 @@ struct ModesView: View {
         }
     }
 
+    /// Undo and New / Import / Restore, pinned above the list. In-content on
+    /// purpose: window-toolbar items do not render reliably in this shell
+    /// (items in the nested stack never arrive; root items vanish on windows
+    /// recreated by the welcome swap), so the pane carries its own actions.
+    private var modesActionBar: some View {
+        HStack(spacing: 8) {
+            Spacer()
+            Button {
+                state.modeStore.undoLastChange()
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(NothingColor.soft)
+            .disabled(!state.modeStore.canUndo)
+            .help("Undo the last mode change (rename, prompt edit, reorder, delete)")
+            .accessibilityLabel("Undo the last mode change (rename, prompt edit, reorder, delete)")
+            Menu {
+                Button("New Mode") { newMode() }
+                Button("Import Mode…") { importMode() }
+                Divider()
+                Button("Restore Built-in Modes") { confirmRestoreBuiltIns = true }
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .foregroundStyle(NothingColor.soft)
+            .help("Add or restore modes")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(NothingColor.ground)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(NothingColor.lineSoft).frame(height: 1)
+        }
+    }
+
     /// Auto mode lives at the top of the mode list, whether it's on or off. Turning it on gives
     /// it slot 1 in every switcher; turning it off removes it from switchers but never from here.
     private var autoModeRow: some View {
         @Bindable var settings = state.settings
-        // A NavigationLink like every other mode: Auto opens in the editor too. The toggle
-        // still flips it on/off without navigating.
-        return NavigationLink(value: BuiltInModes.auto.id) {
+        // A plain button like every other mode row: Auto opens in the editor too. The toggle
+        // still flips it on/off without navigating. (Not NavigationLink: in this
+        // shell its tap never fires - the row only selects. The stack path is the
+        // one reliable route, and the action-bar New Mode push uses it too.)
+        return Button { path.append(BuiltInModes.auto.id) } label: {
             HStack(spacing: 10) {
                 Image(systemName: "wand.and.sparkles")
                     .font(.system(size: 15)).foregroundStyle(NothingColor.soft).frame(width: 22)
@@ -195,6 +221,7 @@ struct ModesView: View {
             .flatCardSurface()
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func modeRow(_ mode: Mode) -> some View {
@@ -205,7 +232,7 @@ struct ModesView: View {
         let digit = state.settings.digitModeSwitching
             ? state.controller.switchableModes.prefix(9).firstIndex(where: { $0.id == mode.id }).map { $0 + 1 }
             : nil
-        return NavigationLink(value: mode.id) {
+        return Button { path.append(mode.id) } label: {
             HStack(spacing: 10) {
                 IconBadge(symbol: mode.iconSystemName,
                           tint: isActive ? NothingColor.ready : NothingColor.soft, size: 26)
@@ -256,6 +283,7 @@ struct ModesView: View {
             .flatCardSurface()
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
