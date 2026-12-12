@@ -21,11 +21,13 @@ final class ShellEndingTests: XCTestCase {
 
     func testCopiedOutcomes() {
         for outcome in ["copied to clipboard",
-                        "failed: no paste target, copied instead",
-                        "failed: needs Accessibility, copied instead"] {
+                        "failed: no paste target, copied instead"] {
             XCTAssertEqual(ShellStatusBar.endingText(for: record(outcome: outcome), at: justAfter),
                            "Copied, paste anywhere", outcome)
         }
+        // A missing Accessibility grant must be named as the cause.
+        XCTAssertEqual(ShellStatusBar.endingText(for: record(outcome: "failed: needs Accessibility, copied instead"), at: justAfter),
+                       "Copied, needs Accessibility to paste")
     }
 
     func testInsertedOutcomes() {

@@ -39,6 +39,7 @@ struct DictationRow: View {
     @FocusState private var focused: Bool
     @State private var showDetails = false
     @State private var copied = false
+    @State private var insertNotice = false
     @State private var editing = false
     @State private var draft = ""
 
@@ -85,7 +86,7 @@ struct DictationRow: View {
         .accessibilityHint(String(localized: "Tap to copy"))
         .accessibilityAction(named: String(localized: "Copy")) { copy() }
         .accessibilityAction(named: String(localized: "Insert")) {
-            Self.insert(record, settings: state.settings)
+            insert()
         }
     }
 
@@ -135,7 +136,14 @@ struct DictationRow: View {
                 Text("→ \(app)").lineLimit(1)
             }
             Spacer(minLength: 8)
-            if copied {
+            if insertNotice {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 10, weight: .semibold))
+                    Text(String(localized: "Copied — needs Accessibility to paste"))
+                }
+                .font(NothingFont.ui(11.5, weight: .medium))
+                .foregroundStyle(NothingColor.alert)
+            } else if copied {
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
                     Text(String(localized: "Copied"))
@@ -151,7 +159,7 @@ struct DictationRow: View {
                     Button(String(localized: "Copy")) { copy() }
                         .buttonStyle(FlatSmallButtonStyle())
                         .help(String(localized: "Copy to the clipboard"))
-                    Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
+                    Button(String(localized: "Insert")) { insert() }
                         .buttonStyle(FlatSmallButtonStyle())
                         .help(String(localized: "Insert into the previous app"))
                 }
@@ -264,7 +272,7 @@ struct DictationRow: View {
                 .buttonStyle(FlatSmallButtonStyle())
                 .help(String(localized: "Copy the cleaned text"))
             if showsExport {
-                Button(String(localized: "Insert")) { Self.insert(record, settings: state.settings) }
+                Button(String(localized: "Insert")) { insert() }
                     .buttonStyle(FlatSmallButtonStyle())
                     .help(String(localized: "Insert into the previous app"))
             }
@@ -487,8 +495,41 @@ struct DictationRow: View {
         }
     }
 
+    /// What Insert does first. Without Accessibility trust macOS drops
+    /// the synthetic paste, so the text goes to the clipboard instead.
+    enum InsertPlan: Equatable {
+        case paste
+        case copyNeedsAccessibility
+    }
+
+    static func insertPlan(accessibilityTrusted: Bool, method: InsertionMethod) -> InsertPlan {
+        (method != .clipboardOnly && !accessibilityTrusted) ? .copyNeedsAccessibility : .paste
+    }
+
+    private func insert() {
+        state.permissions.refresh()
+        switch Self.insertPlan(accessibilityTrusted: state.permissions.accessibilityGranted,
+                               method: state.settings.insertionMethod) {
+        case .copyNeedsAccessibility:
+            // Do not hide the window for a paste that cannot land. Put
+            // the text on the clipboard and say why, in the row.
+            TextInserter.setClipboard(record.finalText)
+            insertNotice = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                insertNotice = false
+            }
+        case .paste:
+            Self.insert(record, settings: state.settings,
+                        flash: { state.controller.flashStatus($0) },
+                        announce: { state.controller.announceStatus($0) })
+        }
+    }
+
     /// Insert into the app in front before Habla. Same path as the History row.
-    static func insert(_ record: DictationRecord, settings: AppSettings) {
+    static func insert(_ record: DictationRecord, settings: AppSettings,
+                       flash: @escaping (String) -> Void = { _ in },
+                       announce: @escaping (String) -> Void = { _ in }) {
         let text = record.finalText
         let method = settings.insertionMethod
         let restore = settings.restoreClipboard
@@ -498,7 +539,15 @@ struct DictationRow: View {
                 try? await Task.sleep(nanoseconds: 25_000_000)
                 if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier { break }
             }
-            await TextInserter.deliver(text, target: .insertAtCursor, method: method, restoreClipboard: restore)
+            let outcome = await TextInserter.deliver(text, target: .insertAtCursor, method: method, restoreClipboard: restore)
+            switch outcome {
+            case .inserted:
+                break
+            case .copiedNoPasteTarget:
+                flash(String(localized: "Couldn't paste there. Copied to clipboard."))
+            case .copied:
+                announce(String(localized: "Copied to clipboard"))
+            }
         }
     }
 }

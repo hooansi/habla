@@ -452,7 +452,7 @@ struct HomeView: View {
 
     private func deliveryBody(for record: DictationRecord) -> String {
         if record.ending == .copied {
-            return String(localized: "That app didn't accept a direct insert, so the text is on your clipboard instead. Nothing was lost.")
+            return ShellStatusBar.copiedBodyText(for: record)
         }
         let words = record.finalText.split(whereSeparator: \.isWhitespace).count
         var excerpt = String(record.finalText.prefix(110))

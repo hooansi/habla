@@ -398,6 +398,9 @@ final class DictationController {
             let granted = await permissions.requestMicrophone()
             guard granted else {
                 startInFlight = false
+                // A denial never prompts again. Open the pane where the
+                // grant turns back on, and keep the visible error beside it.
+                permissions.openMicrophoneSettings()
                 setError(String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone."))
                 return
             }
