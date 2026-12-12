@@ -99,17 +99,18 @@ enum MenuBarIconStyle: String, CaseIterable, Identifiable {
         case .dot: return String(localized: "Minimal dot")
         }
     }
+    static var selectableCases: [MenuBarIconStyle] { allCases.filter { $0 != .waveform } }
 }
 
 extension MenuBarIconStyle: Codable {
-    /// Custom decode so saved settings keep working across renames: the old
-    /// default case was stored as "capybara" and now decodes as .habla. An
-    /// unknown raw value would fail the whole settings snapshot decode, so
-    /// any unrecognized string also falls back to .habla.
+    /// Saved settings keep working across renames and removals: "capybara"
+    /// (old default) and "waveform" (disabled mini waveform) decode as
+    /// .habla, as does any unknown value, so one bad string cannot fail
+    /// the whole settings snapshot decode.
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         switch raw {
-        case "capybara": self = .habla
+        case "capybara", "waveform": self = .habla
         default: self = MenuBarIconStyle(rawValue: raw) ?? .habla
         }
     }

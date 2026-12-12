@@ -54,8 +54,8 @@ struct HablaApp: App {
     }
 }
 
-/// Renders the menu bar mark as a fixed-size NSImage. The Habla dot-waveform mark is drawn in
-/// the menu bar's own color; its tint reflects the live dictation stage:
+/// Renders the menu bar mark as a fixed-size NSImage. The Habla mark itself is always
+/// static (see the `.habla` case in `image`); the symbol styles still reflect the stage:
 ///  - idle: the normal (adaptive) mark
 ///  - recording: the mark turns red and breathes (a recording light)
 ///  - processing (transcribing / AI cleanup): a small loader spins at the mark's top-right
@@ -101,7 +101,8 @@ enum MenuBarIcon {
         }
         switch style {
         case .habla:
-            return renderMark(phase: phase, pulse: pulse, spin: spin, colored: colored)
+            // Always the one static idle mark: live state belongs to the popover.
+            return renderMark(phase: .idle, pulse: 0, spin: 0, colored: false)
         case .microphone:
             return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:
@@ -323,9 +324,9 @@ enum MenuBarIcon {
     /// The square art canvas positioned so its CONTENT box fills `rect`. The canvas extends
     /// past `rect` on all sides; only transparent margin gets cropped.
     private static func fitted(_ rect: NSRect) -> NSRect {
-        // Art size is pinned to a 21pt reference, NOT the canvas height: the canvas is taller
-        // (23pt) purely as headroom so the mark can't crop against its own image edge.
-        let side = min(rect.width / contentW, 21.0 / contentH)
+        // Pinned to 16.5pt (not the 23pt canvas) so the mark sits smaller
+        // with padding, about the size of the neighbouring Spotlight icon.
+        let side = min(rect.width / contentW, 16.5 / contentH)
         // Content center in bottom-up canvas coordinates is (contentCX, 1 - contentCY).
         // Snap to the retina pixel grid (0.5pt) - fractional offsets resample every edge and
         // made the whole mark blurry.
