@@ -151,6 +151,8 @@ struct HistorySettingsView: View {
                     Button { query = "" } label: {
                         Image(systemName: "xmark").foregroundStyle(NothingColor.soft)
                             .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 26, height: 26)
+                            .contentShape(Rectangle())
                     }.accessibilityLabel("Clear search")
                         .buttonStyle(.plain)
                 }
