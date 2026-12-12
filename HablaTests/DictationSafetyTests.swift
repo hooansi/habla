@@ -233,6 +233,19 @@ final class DictationSafetyTests: XCTestCase {
         XCTAssertEqual(RecordingPanelView.compactStatusLabel(isPaused: true, elapsed: 26), "Paused")
         XCTAssertEqual(RecordingPanelView.compactStatusLabel(isPaused: false, elapsed: 65), "1:05")
     }
+
+    /// The digit tap and Escape key arm when the phase BECOMES .recording (the
+    /// panel and its mode chips are already up), not when the speech session
+    /// finishes arming seconds later - a digit in that window typed into the
+    /// target app instead of switching modes (QA2 shots 020-023).
+    func testRecordingHooksArmOnRecordingPhase() {
+        XCTAssertTrue(DictationController.armsRecordingHooks(phase: .recording, isPreviewInstance: false))
+        XCTAssertFalse(DictationController.armsRecordingHooks(phase: .transcribing, isPreviewInstance: false))
+        XCTAssertFalse(DictationController.armsRecordingHooks(phase: .inserting, isPreviewInstance: false))
+        XCTAssertFalse(DictationController.armsRecordingHooks(phase: .idle, isPreviewInstance: false))
+        XCTAssertFalse(DictationController.armsRecordingHooks(phase: .recording, isPreviewInstance: true),
+                       "preview panels are inert and must not arm global key taps")
+    }
 }
 
 // MARK: Review window keys

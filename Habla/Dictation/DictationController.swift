@@ -176,6 +176,17 @@ final class DictationController {
     /// double-Escape cancel key only while the user is actually dictating.
     var onRecordingDidStart: (() -> Void)?
     var onRecordingDidStop: (() -> Void)?
+
+    /// The digit mode-switch tap and the Escape cancel key arm when the phase
+    /// BECOMES .recording - the panel and its mode chips are on screen from
+    /// that instant, while the speech session is still arming in the
+    /// background (capture-first). Arming only once the session finished
+    /// arming left a seconds-long window where a digit typed into the target
+    /// app instead of switching modes, and Escape did nothing.
+    static func armsRecordingHooks(phase: Phase, isPreviewInstance: Bool) -> Bool {
+        phase == .recording && !isPreviewInstance
+    }
+
     /// Fired when the whole pipeline returns to idle (after recording AND any processing). Used to
     /// keep the Escape cancel key armed through transcription/cleanup so a stuck run can be killed.
     var onDidBecomeIdle: (() -> Void)?
@@ -763,7 +774,9 @@ final class DictationController {
             yapdiag("beginRecording: session armed; flushed \(queued.count) buffered chunks")
             startAutoStopMonitor()
             startInFlight = false
-            onRecordingDidStart?()
+            // onRecordingDidStart fired when the phase became .recording
+            // (announceTransition): the Escape/digit hooks have been armed
+            // since the panel appeared, not only now that the session is armed.
             // Recording is live and the file is filling: drop the crash-recovery marker so a
             // sudden quit can be recovered on the next launch.
             writeRecoveryMarker(RecoveryMarker(audioFileName: audioName, startedAt: sessionStart,
@@ -782,6 +795,10 @@ final class DictationController {
             clearRecoveryMarker()
             AudioStore.delete(sessionAudioFileName)
             sessionAudioFileName = nil
+            // The recording hooks armed when the phase became .recording;
+            // disarm them here or the digit tap would keep swallowing keys
+            // into a dead session.
+            onRecordingDidStop?()
             onDismissPanel?()   // unconditional: if the setting was toggled off mid-session, the panel must still go away
             setError(Self.message(for: error))
         }
@@ -2998,7 +3015,14 @@ final class DictationController {
     }
 
     private func announceTransition(from old: Phase, to new: Phase) {
-        guard old != new, !isPreviewInstance else { return }
+        guard old != new else { return }
+        // Arm the Escape/digit hooks the instant recording begins (see
+        // armsRecordingHooks) - before the preview guard, which only speaks
+        // to announcements and the menu-bar animation.
+        if Self.armsRecordingHooks(phase: new, isPreviewInstance: isPreviewInstance) {
+            onRecordingDidStart?()
+        }
+        guard !isPreviewInstance else { return }
         updateMenuAnimation(for: new)
         if new == .idle { onDidBecomeIdle?() }
         switch new {

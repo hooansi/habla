@@ -80,6 +80,46 @@ final class PanelDotWaveTests: XCTestCase {
 
     /// The ribbon runs only in the menu icon's processing phases. Inserting
     /// just lets the voice rows decay, as the icon does.
+    // MARK: Cold-show processing chrome (RecordingPanel)
+    //
+    // A panel first shown while already processing (file transcription, the
+    // debug stagepanel hook) has no recording->transcribing transition to run
+    // the condense choreography, so show() renders the condensed pill chrome
+    // directly. The pill must land centered on the wave band: QA2 shots
+    // 026/027 showed the wave floating over an empty pill instead.
+
+    private func waveCenterFromCardTop(width: CGFloat) -> CGFloat {
+        11 * (width / 380) + SpectrumDotWave.height / 2
+    }
+
+    func testColdProcessingChromeExpandedBottomCenterLandsOnWave() {
+        let full: CGFloat = 200
+        let cold = RecordingPanel.coldProcessingChrome(style: .expanded, alignment: .bottom,
+                                                       lastExpandedHeight: full, width: 336)
+        XCTAssertEqual(cold.size.width, 336, accuracy: 0.001)
+        XCTAssertEqual(cold.size.height, 54, accuracy: 0.001)
+        // Anchored to the card's bottom edge, the pill's center sits
+        // (full - 27)pt below the card top before the slide offset.
+        XCTAssertEqual(full - 27 + cold.offset.height, waveCenterFromCardTop(width: 336), accuracy: 0.001)
+    }
+
+    func testColdProcessingChromeExpandedTopCenterLandsOnWave() {
+        let full: CGFloat = 200
+        let cold = RecordingPanel.coldProcessingChrome(style: .expanded, alignment: .top,
+                                                       lastExpandedHeight: full, width: 336)
+        // Anchored to the top edge, the pill's center sits 27pt below the card
+        // top before the slide offset.
+        XCTAssertEqual(27 + cold.offset.height, waveCenterFromCardTop(width: 336), accuracy: 0.001)
+    }
+
+    func testColdProcessingChromeCompactNeedsNoSlide() {
+        let cold = RecordingPanel.coldProcessingChrome(style: .compact, alignment: .bottom,
+                                                       lastExpandedHeight: 200, width: 336)
+        XCTAssertEqual(cold.size.width, 336, accuracy: 0.001)
+        XCTAssertEqual(cold.size.height, 54, accuracy: 0.001)
+        XCTAssertEqual(cold.offset.height, 0, accuracy: 0.001)
+    }
+
     func testShowsLoadingCurvePhases() {
         XCTAssertTrue(SpectrumDotWave.showsLoadingCurve(phase: .transcribing))
         XCTAssertTrue(SpectrumDotWave.showsLoadingCurve(phase: .transforming))
