@@ -9,6 +9,14 @@ struct ModeDetailView: View {
     var onSelect: (UUID) -> Void
 
     @State private var draft: Mode
+    @FocusState private var nameFieldFocused: Bool
+    /// Set when an empty rename is reverted on commit, so the revert is
+    /// visible instead of silent. Clears on the next non-empty edit.
+    @State private var emptyNameHint = false
+    /// The last non-empty name typed or loaded. Draft edits stream into
+    /// the store per keystroke, so by commit time the stored name may
+    /// already be empty; this keeps the name worth reverting to.
+    @State private var lastGoodName: String
     @State private var sampleText = ""
     @State private var previewOutput: String?
     @State private var previewError: String?
@@ -20,6 +28,7 @@ struct ModeDetailView: View {
         self.mode = mode
         self.onSelect = onSelect
         _draft = State(initialValue: mode)
+        _lastGoodName = State(initialValue: mode.name)
     }
 
     private let icons = ["wand.and.stars", "sparkles", "waveform", "text.bubble", "note.text", "envelope",
@@ -178,6 +187,23 @@ struct ModeDetailView: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .innerWell(radius: 7)
                     .frame(maxWidth: 260)
+                    .focused($nameFieldFocused)
+                    .onSubmit { commitName() }
+            }
+            .onChange(of: nameFieldFocused) { _, focused in
+                if !focused { commitName() }
+            }
+            .onChange(of: draft.name) {
+                if !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    lastGoodName = draft.name
+                    emptyNameHint = false
+                }
+            }
+            if emptyNameHint {
+                Text("Name can't be empty. Kept \u{201C}\(draft.name)\u{201D}.")
+                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.alert)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Name can't be empty. Kept \(draft.name).")
             }
             if state.modeStore.nameConflict(draft.name, excludingID: draft.id) {
                 HStack(alignment: .top, spacing: 7) {
@@ -614,6 +640,25 @@ struct ModeDetailView: View {
             }
             .buttonStyle(FlatSmallButtonStyle())
         }
+    }
+
+    /// Revert an empty or whitespace-only name on commit (submit or focus
+    /// loss) and say so. A non-empty name passes through untouched.
+    static func committedName(_ draft: String, fallback: String) -> (name: String, reverted: Bool) {
+        guard draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return (draft, false)
+        }
+        let kept = fallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? String(localized: "Untitled Mode") : fallback
+        return (kept, true)
+    }
+
+    private func commitName() {
+        let result = Self.committedName(draft.name, fallback: lastGoodName)
+        guard result.reverted else { return }
+        draft.name = result.name
+        lastGoodName = result.name
+        emptyNameHint = true
     }
 
     // MARK: Bindings for optional fields

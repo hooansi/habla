@@ -18,4 +18,30 @@ final class QAPolishTests: XCTestCase {
             BuiltInModes.effectiveModeID(activeID: BuiltInModes.rawTranscriptionID, autoContextMode: false),
             BuiltInModes.rawTranscriptionID)
     }
+
+    // MARK: Item 4 — an empty rename reverts with feedback
+
+    func testCommittedNameKeepsNonEmptyName() {
+        let result = ModeDetailView.committedName("Clean Up", fallback: "Raw Transcription")
+        XCTAssertEqual(result.name, "Clean Up")
+        XCTAssertFalse(result.reverted)
+    }
+
+    func testCommittedNameRevertsEmptyNameToFallback() {
+        let result = ModeDetailView.committedName("", fallback: "Raw Transcription")
+        XCTAssertEqual(result.name, "Raw Transcription")
+        XCTAssertTrue(result.reverted)
+    }
+
+    func testCommittedNameRevertsWhitespaceOnlyName() {
+        let result = ModeDetailView.committedName("  ", fallback: "Raw Transcription")
+        XCTAssertEqual(result.name, "Raw Transcription")
+        XCTAssertTrue(result.reverted)
+    }
+
+    func testCommittedNameFallsBackToUntitledWhenFallbackIsEmpty() {
+        let result = ModeDetailView.committedName("", fallback: "")
+        XCTAssertEqual(result.name, String(localized: "Untitled Mode"))
+        XCTAssertTrue(result.reverted)
+    }
 }
