@@ -203,7 +203,7 @@ struct ShellStatusBar: View {
             // names the landing, a fallback names why it fell back.
             if let fresh = freshRecord {
                 if fresh.ending == .copied {
-                    return String(localized: "Insert wasn't available in that app")
+                    return Self.copiedHeaderText(for: fresh)
                 }
                 if Self.endingText(for: fresh, at: Date()) != nil {
                     return String(localized: "Last dictation landed · \(mode)")
@@ -231,12 +231,29 @@ struct ShellStatusBar: View {
         return last
     }
 
+    /// Why a copied ending was copied, as the header names it. The cause
+    /// must match the History fact line. A missing Accessibility grant is
+    /// Habla's own missing trust, not the target app's refusal.
+    static func copiedHeaderText(for record: DictationRecord) -> String {
+        let outcome = record.outcome ?? ""
+        if outcome.contains("needs Accessibility") {
+            return String(localized: "Needs Accessibility to paste")
+        }
+        if outcome.contains("no paste target") {
+            return String(localized: "Insert wasn't available in that app")
+        }
+        return String(localized: "Copied to clipboard")
+    }
+
     /// Map one record to its ending line. Keep this pure. Tests pin it. The
     /// Home delivery banner titles itself from this while it is fresh.
     static func endingText(for record: DictationRecord, at now: Date) -> String? {
         guard (0..<7).contains(now.timeIntervalSince(deliveryInstant(of: record))) else { return nil }
         switch record.ending {
-        case .copied: return String(localized: "Copied, paste anywhere")
+        case .copied:
+            return (record.outcome ?? "").contains("needs Accessibility")
+                ? String(localized: "Copied, needs Accessibility to paste")
+                : String(localized: "Copied, paste anywhere")
         case .pasted(let app): return app.map { String(localized: "Pasted into \($0)") } ?? String(localized: "Pasted")
         case .recovered, nil: return nil
         }

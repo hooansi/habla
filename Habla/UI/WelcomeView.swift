@@ -234,7 +234,12 @@ struct WelcomeView: View {
     private var continueTitle: String {
         switch step {
         case .welcome: return String(localized: "Get Started")
-        case .ready: return String(localized: "Start Dictating")
+        case .ready:
+            // Dictation cannot start without the microphone. Say so on
+            // the button the user presses to finish.
+            return state.permissions.microphoneGranted
+                ? String(localized: "Start Dictating")
+                : String(localized: "Continue anyway")
         default: return String(localized: "Continue")
         }
     }
@@ -291,7 +296,12 @@ struct WelcomeView: View {
                      subtitle: String(localized: "Habla needs to hear you, and it needs permission to put text where your cursor is. Nothing else.")) {
             VStack(spacing: 12) {
                 permissionCard(.microphone, granted: state.permissions.microphoneGranted) {
-                    Task { await state.permissions.requestMicrophone() }
+                    Task {
+                        // After a denial the prompt never shows again. Send
+                        // the user to the pane where the grant turns back on.
+                        let granted = await state.permissions.requestMicrophone()
+                        if !granted { state.permissions.openMicrophoneSettings() }
+                    }
                 }
                 permissionCard(.accessibility, granted: state.permissions.accessibilityGranted) {
                     state.permissions.promptAccessibility()
@@ -318,6 +328,20 @@ struct WelcomeView: View {
                     Spacer()
                 }
                 .padding(.top, 2)
+                // A hard denial closed the prompt path. Name the fix in
+                // place, with the pane one click away.
+                if state.permissions.microphoneDenied {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone."))
+                            .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button(String(localized: "Open System Settings")) {
+                            state.permissions.openMicrophoneSettings()
+                        }
+                        .buttonStyle(FlatSmallButtonStyle())
+                    }
+                }
             }
             .frame(maxWidth: .infinity)
         }
@@ -552,12 +576,30 @@ struct WelcomeView: View {
         .padding(.vertical, 11)
     }
 
-    // Final page: you're set, the one gesture to remember, and a clearly-labeled name prompt.
+    /// The final heading. It claims success only when both grants hold.
+    static func readyHeading(microphoneGranted: Bool, accessibilityGranted: Bool) -> String {
+        (microphoneGranted && accessibilityGranted)
+            ? String(localized: "You're all set")
+            : String(localized: "Almost there")
+    }
+
+    /// Missing grants for the final page, as stable keys the view branches on.
+    static func readyMissing(microphoneGranted: Bool, accessibilityGranted: Bool) -> [String] {
+        var missing: [String] = []
+        if !microphoneGranted { missing.append("microphone") }
+        if !accessibilityGranted { missing.append("accessibility") }
+        return missing
+    }
+
+    // Final page: the honest verdict, the one gesture to remember, and a clearly-labeled name prompt.
     private var readyStep: some View {
-        VStack(spacing: 22) {
+        let missing = Self.readyMissing(microphoneGranted: state.permissions.microphoneGranted,
+                                        accessibilityGranted: state.permissions.accessibilityGranted)
+        return VStack(spacing: 22) {
             AnimatedMark(size: 56, tint: NothingColor.ink)
             VStack(spacing: 12) {
-                Text("You\u{2019}re all set")
+                Text(Self.readyHeading(microphoneGranted: state.permissions.microphoneGranted,
+                                       accessibilityGranted: state.permissions.accessibilityGranted))
                     .font(NothingFont.display(52))
                     .foregroundStyle(NothingColor.ink)
                     .multilineTextAlignment(.center)
@@ -569,6 +611,27 @@ struct WelcomeView: View {
                         .font(NothingFont.ui(16)).foregroundStyle(NothingColor.soft)
                 }
                 .multilineTextAlignment(.center)
+            }
+            // A missing grant must not hide behind the success heading.
+            // Name each gap and put its fix one click away.
+            if !missing.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    if missing.contains("microphone") {
+                        readyWarning(title: String(localized: "Microphone is off"),
+                                     detail: String(localized: "Dictation needs the microphone. Turn it on to start talking."),
+                                     action: String(localized: "Open System Settings")) {
+                            state.permissions.openMicrophoneSettings()
+                        }
+                    }
+                    if missing.contains("accessibility") {
+                        readyWarning(title: String(localized: "Accessibility is off"),
+                                     detail: String(localized: "Habla copies text to the clipboard instead of pasting it. Turn Accessibility on to paste automatically."),
+                                     action: String(localized: "Open System Settings")) {
+                            state.permissions.promptAccessibility()
+                        }
+                    }
+                }
+                .frame(maxWidth: 440)
             }
             VStack(alignment: .leading, spacing: 0) {
                 readyBullet(lead: String(localized: "Everything here can be changed later in Settings"),
@@ -587,6 +650,35 @@ struct WelcomeView: View {
             }
             .accessibilityLabel("What should we call you? Optional: signs your emails")
         }
+        // Grants flip in System Settings without a push. Re-read on entry
+        // so the verdict matches the panes the user just left.
+        .onAppear { state.permissions.refresh() }
+    }
+
+    private func readyWarning(title: String, detail: String, action: String,
+                              perform: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(NothingColor.alert)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(NothingFont.ui(14, weight: .semibold))
+                    .foregroundStyle(NothingColor.ink)
+                Text(detail)
+                    .font(NothingFont.ui(13))
+                    .foregroundStyle(NothingColor.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action) { perform() }
+                    .buttonStyle(FlatSmallButtonStyle())
+                    .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .flatCardSurface()
     }
 
     private func readyBullet(lead: String, rest: String) -> some View {
@@ -658,7 +750,7 @@ struct WelcomeView: View {
             case .accessibility: return String(localized: "Accessibility")
             }
         }
-        var required: Bool { self == .accessibility }
+        var required: Bool { true }
         var detail: String {
             switch self {
             case .microphone:
@@ -794,7 +886,7 @@ struct WelcomeView: View {
         guard let next = Step(rawValue: step.rawValue + 1) else { finish(); return }
         forward = true
         withAnimation(.easeInOut(duration: 0.3)) { step = next }
-        if next == .permissions { state.permissions.refresh() }
+        if next == .permissions || next == .ready { state.permissions.refresh() }
     }
 
     private func goBack() {
