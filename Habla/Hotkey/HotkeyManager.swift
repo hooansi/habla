@@ -98,6 +98,10 @@ final class HotkeyManager {
             }
             let kind = GetEventKind(eventRef)
             DispatchQueue.main.async {
+                // A recorder field is armed: the key belongs to the field, not the
+                // trigger. This delivery was queued before the stand-down landed.
+                let armed = MainActor.assumeIsolated { KeyRecorderHub.shared.isAnyRecorderArmed }
+                guard !armed else { return }
                 if kind == UInt32(kEventHotKeyPressed) {
                     manager.onKeyDown?()
                 } else if kind == UInt32(kEventHotKeyReleased) {

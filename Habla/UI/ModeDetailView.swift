@@ -271,13 +271,7 @@ struct ModeDetailView: View {
     }
 
     private func assignAppFromPanel() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.application]
-        panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        guard panel.runModalInFront() == .OK, let url = panel.url,
-              let id = Bundle(url: url)?.bundleIdentifier,
-              id != Bundle.main.bundleIdentifier else { return }
+        guard let id = AppCatalog.chooseInstalledAppBundleID() else { return }
         state.settings.perAppModeOverrides[id] = mode.id   // reassigning from another mode is fine
     }
 

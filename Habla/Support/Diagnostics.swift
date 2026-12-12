@@ -63,10 +63,17 @@ enum Diagnostics {
         return lines.joined(separator: "\n")
     }
 
-    static func copyToClipboard(state: AppState) {
+    /// Returns whether the pasteboard took the text, so the button can confirm it.
+    @discardableResult
+    static func copyToClipboard(state: AppState) -> Bool {
+        copyToClipboard(report(state: state))
+    }
+
+    @discardableResult
+    static func copyToClipboard(_ text: String) -> Bool {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(report(state: state), forType: .string)
+        return pb.setString(text, forType: .string)
     }
 
     /// The app's current real memory footprint (what Activity Monitor's "Memory" shows).

@@ -168,7 +168,13 @@ final class RecorderNSView: NSView {
     }
 
     private func startRecording() {
+        guard !isRecording else { return }
         isRecording = true
+        // Stand the live triggers down, exactly like the hub recorders: without
+        // this, the combo being recorded (often the dictation hotkey itself)
+        // fires its Carbon shortcut and starts a dictation instead.
+        MainActor.assumeIsolated { KeyRecorderHub.shared.noteExternalRecorder(armed: true) }
+        NotificationCenter.default.post(name: KeyRecorderHub.recordingBegan, object: nil)
         window?.makeFirstResponder(self)
         // Capture via a LOCAL key monitor, not just the responder chain: inside a SwiftUI overlay
         // (e.g. onboarding) the view may never become first responder, so keyDown never fires. The
@@ -213,9 +219,24 @@ final class RecorderNSView: NSView {
     }
 
     private func endRecording() {
+        let wasRecording = isRecording
         isRecording = false
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
+        if wasRecording {
+            MainActor.assumeIsolated { KeyRecorderHub.shared.noteExternalRecorder(armed: false) }
+            NotificationCenter.default.post(name: KeyRecorderHub.recordingEnded, object: nil)
+        }
         updateAppearance()
+    }
+
+    deinit {
+        guard isRecording else { return }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        // A destroyed armed field must still restore the triggers it stood down.
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { KeyRecorderHub.shared.noteExternalRecorder(armed: false) }
+            NotificationCenter.default.post(name: KeyRecorderHub.recordingEnded, object: nil)
+        }
     }
 
     override func resignFirstResponder() -> Bool {

@@ -14,11 +14,21 @@ struct ModelsSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.data]
         panel.message = String(localized: "Choose a whisper.cpp speech model (.bin) or a llama.cpp cleanup model (.gguf)")
-        guard panel.runModalInFront() == .OK, let url = panel.url else { return }
-        do {
-            try state.models.addUserModel(from: url)
-        } catch {
-            addModelError = error.localizedDescription
+        let finish: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try state.models.addUserModel(from: url)
+            } catch {
+                addModelError = error.localizedDescription
+            }
+        }
+        // A sheet dies with its window. A floating modal panel outlived a closed
+        // main window and could not be cancelled (QA). Fall back to the modal
+        // panel only when no window is on screen to attach to.
+        if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+            panel.beginSheetModal(for: window) { finish($0) }
+        } else {
+            finish(panel.runModalInFront())
         }
     }
 

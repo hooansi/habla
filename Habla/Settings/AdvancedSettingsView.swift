@@ -207,6 +207,13 @@ struct AdvancedSettingsView: View {
                 ForEach(AppCatalog.runningApps().filter { settings.appInsertionOverrides[$0.bundleID] == nil }, id: \.bundleID) { app in
                     Button(app.name) { settings.appInsertionOverrides[app.bundleID] = .type }
                 }
+                Divider()
+                Button("Choose App\u{2026}") {
+                    if let id = AppCatalog.chooseInstalledAppBundleID(),
+                       settings.appInsertionOverrides[id] == nil {
+                        settings.appInsertionOverrides[id] = .type
+                    }
+                }
             } label: {
                 Label("Add App Override", systemImage: "plus")
             }
@@ -238,6 +245,13 @@ struct AdvancedSettingsView: View {
             Menu {
                 ForEach(AppCatalog.runningApps().filter { settings.appAfterInsert[$0.bundleID] == nil }, id: \.bundleID) { app in
                     Button(app.name) { settings.appAfterInsert[app.bundleID] = .returnKey }
+                }
+                Divider()
+                Button("Choose App\u{2026}") {
+                    if let id = AppCatalog.chooseInstalledAppBundleID(),
+                       settings.appAfterInsert[id] == nil {
+                        settings.appAfterInsert[id] = .returnKey
+                    }
                 }
             } label: {
                 Label("Add App", systemImage: "plus")

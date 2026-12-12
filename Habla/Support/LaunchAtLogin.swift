@@ -5,15 +5,25 @@ import ServiceManagement
 enum LaunchAtLogin {
     static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
 
-    static func set(_ enabled: Bool) {
+    /// Test seams: replace to simulate a refused registration.
+    static var registerAction: () throws -> Void = { try SMAppService.mainApp.register() }
+    static var unregisterAction: () throws -> Void = { try SMAppService.mainApp.unregister() }
+
+    /// Applies the wanted state. Returns the error when the system refused, nil on
+    /// success. The caller must surface the error and revert to `isEnabled`;
+    /// swallowing it left the toggle showing a state that never took effect.
+    @discardableResult
+    static func set(_ enabled: Bool) -> Error? {
         do {
             if enabled {
-                if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
+                if SMAppService.mainApp.status != .enabled { try registerAction() }
             } else {
-                if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+                if SMAppService.mainApp.status == .enabled { try unregisterAction() }
             }
+            return nil
         } catch {
             NSLog("Habla: launch-at-login toggle failed: \(error.localizedDescription)")
+            return error
         }
     }
 }
