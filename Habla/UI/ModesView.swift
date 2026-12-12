@@ -7,6 +7,9 @@ import UniformTypeIdentifiers
 struct ModesView: View {
     @Environment(AppState.self) private var state
     @Binding var path: [UUID]
+    /// The mode awaiting delete confirmation, with its name in the dialog.
+    @State private var modeToDelete: Mode?
+    @State private var confirmRestoreBuiltIns = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -99,7 +102,11 @@ struct ModesView: View {
                     // definition (ModeStore.update adopts it on the first change).
                     ModeDetailView(mode: BuiltInModes.auto, onSelect: { path = [$0] })
                 } else {
+                    // The path points at a mode that no longer exists (deleted elsewhere, or
+                    // an undo removed it). Drop the dead entry and land back on the mode list;
+                    // never leave the user on this placeholder.
                     ContentUnavailableView("Mode not found", systemImage: "questionmark.circle")
+                        .task { path.removeAll { $0 == id } }
                 }
             }
             .toolbar {
@@ -115,13 +122,28 @@ struct ModesView: View {
                         Button("New Mode") { newMode() }
                         Button("Import Mode…") { importMode() }
                         Divider()
-                        Button("Restore Built-in Modes") { state.modeStore.restoreBuiltIns() }
+                        Button("Restore Built-in Modes") { confirmRestoreBuiltIns = true }
                     } label: {
                         Image(systemName: "plus")
                     }
                     .help("Add or restore modes")
                 }
             }
+        }
+        .confirmationDialog("Delete this mode?", isPresented: Binding(
+            get: { modeToDelete != nil },
+            set: { if !$0 { modeToDelete = nil } }),
+            titleVisibility: .visible, presenting: modeToDelete) { mode in
+            Button("Delete Mode", role: .destructive) { delete(mode) }
+            Button("Cancel", role: .cancel) {}
+        } message: { mode in
+            Text("\u{201C}\(mode.name)\u{201D}, its prompt, and its settings are deleted. Undo brings it back until you make another mode change.")
+        }
+        .confirmationDialog("Restore built-in modes to defaults?", isPresented: $confirmRestoreBuiltIns, titleVisibility: .visible) {
+            Button("Restore Built-in Modes", role: .destructive) { state.modeStore.restoreBuiltIns() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every built-in mode goes back to its shipped prompt and settings. Custom modes stay as they are.")
         }
     }
 
@@ -231,7 +253,7 @@ struct ModesView: View {
             if BuiltInModes.isBuiltIn(mode.id) {
                 Button("Reset to Default") { state.modeStore.resetToDefault(mode) }
             } else {
-                Button("Delete", role: .destructive) { delete(mode) }
+                Button("Delete", role: .destructive) { modeToDelete = mode }
             }
         }
     }
@@ -246,9 +268,16 @@ struct ModesView: View {
     }
 
     private func delete(_ mode: Mode) {
+        // Resolve the landing spot before the store changes: the fallback sibling replaces the
+        // deleted entry in the path, so the editor never points at a mode that is gone.
+        let newPath = state.modeStore.pathAfterDeleting(mode.id, in: path)
+        let fallback = state.modeStore.fallbackModeID(afterDeleting: mode.id)
         state.modeStore.delete(mode)
         state.settings.perAppModeOverrides = state.settings.perAppModeOverrides.filter { $0.value != mode.id }
-        path.removeAll { $0 == mode.id }
+        if state.settings.activeModeID == mode.id, let fallback {
+            state.settings.activeModeID = fallback
+        }
+        path = newPath
     }
 
     private func export(_ mode: Mode) {

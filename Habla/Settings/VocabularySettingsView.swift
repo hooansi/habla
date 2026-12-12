@@ -9,6 +9,10 @@ struct VocabularySettingsView: View {
     /// Per-dictionary search: which cards have the field open, and each card's query.
     @State private var searchOpen: Set<UUID> = []
     @State private var dictSearch: [UUID: String] = [:]
+    /// Deletes awaiting confirmation. Each dialog names its item before anything goes.
+    @State private var dictionaryToDelete: VocabDictionary?
+    @State private var replacementToDelete: PendingReplacementDelete?
+    @State private var groupToDelete: PendingGroupDelete?
 
     var body: some View {
         SettingsPage {
@@ -39,6 +43,47 @@ struct VocabularySettingsView: View {
             .buttonStyle(FlatSmallButtonStyle())
         }
         .onAppear { refreshSuggestions() }
+        .confirmationDialog("Delete this dictionary?", isPresented: Binding(
+            get: { dictionaryToDelete != nil },
+            set: { if !$0 { dictionaryToDelete = nil } }),
+            titleVisibility: .visible, presenting: dictionaryToDelete) { dict in
+            Button("Delete Dictionary", role: .destructive) { deleteDictionaryConfirmed(dict) }
+            Button("Cancel", role: .cancel) {}
+        } message: { dict in
+            Text("Every substitution in \u{201C}\(dict.name)\u{201D} is deleted. Turn a dictionary off to pause it and keep it.")
+        }
+        .confirmationDialog("Delete this substitution?", isPresented: Binding(
+            get: { replacementToDelete != nil },
+            set: { if !$0 { replacementToDelete = nil } }),
+            titleVisibility: .visible, presenting: replacementToDelete) { pending in
+            Button("Delete", role: .destructive) {
+                state.vocabulary.deleteReplacement(pending.replacement, in: pending.dictID)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text("\u{201C}\(pending.replacement.from)\u{201D} \u{2192} \u{201C}\(pending.replacement.to)\u{201D} is deleted from this dictionary.")
+        }
+        .confirmationDialog("Delete every spelling?", isPresented: Binding(
+            get: { groupToDelete != nil },
+            set: { if !$0 { groupToDelete = nil } }),
+            titleVisibility: .visible, presenting: groupToDelete) { pending in
+            Button("Delete \(pending.items.count) Spellings", role: .destructive) {
+                for r in pending.items { state.vocabulary.deleteReplacement(r, in: pending.dictID) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { pending in
+            Text("All \(pending.items.count) substitutions that lead to \u{201C}\(pending.target)\u{201D} are deleted from this dictionary.")
+        }
+    }
+
+    private func deleteDictionaryConfirmed(_ dict: VocabDictionary) {
+        state.vocabulary.deleteDictionary(dict)
+        // Drop the dictionary from every mode that pinned it, so no mode keeps a dead reference.
+        for mode in state.modeStore.modes where mode.dictionaryIDs?.contains(dict.id) == true {
+            var updated = mode
+            updated.dictionaryIDs?.removeAll { $0 == dict.id }
+            state.modeStore.update(updated)
+        }
     }
 
     /// Fixes the app keeps making for you, offered once each as a permanent substitution.
@@ -114,7 +159,7 @@ struct VocabularySettingsView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([Persistence.url("vocabulary.json")])
                     }
                     Divider()
-                    Button("Delete Dictionary", role: .destructive) { state.vocabulary.deleteDictionary(dict) }
+                    Button("Delete Dictionary", role: .destructive) { dictionaryToDelete = dict }
                 } label: { Image(systemName: "ellipsis.circle").font(.system(size: 13)).foregroundStyle(NothingColor.soft) }
                     .menuStyle(.borderlessButton).fixedSize()
             }
@@ -206,7 +251,7 @@ struct VocabularySettingsView: View {
             }
             .buttonStyle(.plain)
             .help("Duplicate this substitution").accessibilityLabel("Duplicate this substitution")
-            Button { state.vocabulary.deleteReplacement(r, in: dict.id) } label: {
+            Button { replacementToDelete = PendingReplacementDelete(replacement: r, dictID: dict.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -249,7 +294,7 @@ struct VocabularySettingsView: View {
                     .buttonStyle(FlatSmallButtonStyle())
                     .help("Ask the on-device model for likely mishearings of \u{201C}\(target)\u{201D} and map them here")
                 Button {
-                    for r in items { state.vocabulary.deleteReplacement(r, in: dict.id) }
+                    groupToDelete = PendingGroupDelete(target: target, items: items, dictID: dict.id)
                 } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
@@ -266,7 +311,7 @@ struct VocabularySettingsView: View {
                                 .textFieldStyle(.plain).frame(maxWidth: .infinity, alignment: .leading)
                             if r.wholeWord { tag(String(localized: "word")) }
                             if r.caseSensitive { tag(String(localized: "Aa")) }
-                            Button { state.vocabulary.deleteReplacement(r, in: dict.id) } label: {
+                            Button { replacementToDelete = PendingReplacementDelete(replacement: r, dictID: dict.id) } label: {
                                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -325,6 +370,19 @@ struct VocabularySettingsView: View {
         Binding(get: { state.vocabulary.dictionaries.first { $0.id == dict.id }?.enabled ?? dict.enabled },
                 set: { state.vocabulary.setEnabled(dict, $0) })
     }
+}
+
+/// One substitution awaiting delete confirmation, with the dictionary that holds it.
+private struct PendingReplacementDelete {
+    var replacement: Replacement
+    var dictID: UUID
+}
+
+/// Every spelling for one target word, awaiting delete confirmation as a group.
+private struct PendingGroupDelete {
+    var target: String
+    var items: [Replacement]
+    var dictID: UUID
 }
 
 private struct AddReplacementRow: View {

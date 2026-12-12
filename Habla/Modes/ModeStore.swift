@@ -114,6 +114,37 @@ final class ModeStore {
         }
     }
 
+    /// The mode to land on after `id` goes away: the next mode, else the previous one, else the
+    /// first remaining mode. Nil only when the store holds no other mode, so a caller can always
+    /// move selection to a live mode instead of a dead one.
+    func fallbackModeID(afterDeleting id: UUID) -> UUID? {
+        Self.fallbackID(in: modes, deleting: id)
+    }
+
+    private static func fallbackID(in list: [Mode], deleting id: UUID) -> UUID? {
+        guard let idx = list.firstIndex(where: { $0.id == id }) else { return list.first?.id }
+        if list.indices.contains(idx + 1) { return list[idx + 1].id }
+        if list.indices.contains(idx - 1) { return list[idx - 1].id }
+        return nil
+    }
+
+    /// Navigation path with `deletedID` replaced by its fallback sibling. Call before the delete,
+    /// while the current list still holds the mode. Paths without the id pass through unchanged.
+    func pathAfterDeleting(_ deletedID: UUID, in path: [UUID]) -> [UUID] {
+        Self.pathAfterDeleting(deletedID, in: path, modes: modes)
+    }
+
+    static func pathAfterDeleting(_ deletedID: UUID, in path: [UUID], modes: [Mode]) -> [UUID] {
+        guard path.contains(deletedID) else { return path }
+        let fallback = fallbackID(in: modes, deleting: deletedID)
+        var result: [UUID] = []
+        for id in path {
+            let next = id == deletedID ? fallback : id
+            if let next, !result.contains(next) { result.append(next) }
+        }
+        return result
+    }
+
     @discardableResult
     func duplicate(_ mode: Mode) -> Mode {
         var copy = mode

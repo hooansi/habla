@@ -12,6 +12,9 @@ struct HistorySettingsView: View {
     @State private var modeFilter: String?
     @State private var aiOnly = false
     @State private var showStats = false
+    /// The record awaiting delete confirmation, with its text in the dialog.
+    @State private var recordToDelete: DictationRecord?
+    @State private var confirmClearAll = false
     /// The record deleted most recently, held for Undo.
     @State private var pendingDelete: DictationRecord?
     @State private var deleteTask: Task<Void, Never>?
@@ -63,6 +66,34 @@ struct HistorySettingsView: View {
         // never resurrect a record through it).
         .onDisappear { commitPending() }
         .sheet(isPresented: $showStats) { StatsView().environment(state) }
+        .confirmationDialog("Delete this dictation?", isPresented: Binding(
+            get: { recordToDelete != nil },
+            set: { if !$0 { recordToDelete = nil } }),
+            titleVisibility: .visible, presenting: recordToDelete) { record in
+            Button("Delete", role: .destructive) { delete(record) }
+            Button("Cancel", role: .cancel) {}
+        } message: { record in
+            Text("\u{201C}\(previewText(record))\u{201D} is deleted. You can undo for a few seconds after you confirm.")
+        }
+        .confirmationDialog("Clear all history?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+            Button("Clear All", role: .destructive) { clearAllConfirmed() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All \(state.history.records.count) dictations and their saved audio are deleted. This cannot be undone.")
+        }
+    }
+
+    /// Short preview of one record for the delete dialog, capped at 80 characters.
+    private func previewText(_ record: DictationRecord) -> String {
+        let text = record.finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count > 80 else { return text }
+        return String(text.prefix(80)) + "\u{2026}"
+    }
+
+    private func clearAllConfirmed() {
+        // Settle any pending delete first, or its Undo would resurrect one record right after the clear.
+        commitPending()
+        state.history.clear()
     }
 
     // MARK: Filter bar
@@ -163,7 +194,7 @@ struct HistorySettingsView: View {
                 List {
                     ForEach(results) { record in
                         DictationRow(record: record,
-                                     context: .history(onDelete: { delete(record) },
+                                     context: .history(onDelete: { recordToDelete = record },
                                                        expanded: record.id == expandTargetID))
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
@@ -256,12 +287,7 @@ struct HistorySettingsView: View {
             Button("Export…") { export() }
                 .buttonStyle(FlatSmallButtonStyle())
                 .disabled(results.isEmpty)
-            Button("Clear All") {
-                // Settle any pending delete first, or its Undo would
-                // resurrect one record right after the clear.
-                commitPending()
-                state.history.clear()
-            }
+            Button("Clear All") { confirmClearAll = true }
                 .buttonStyle(FlatSmallButtonStyle(destructive: true))
                 .disabled(state.history.records.isEmpty)
         }

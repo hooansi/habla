@@ -5,6 +5,9 @@ import SwiftUI
 /// shortcut set in Settings.
 struct ActionsView: View {
     @Environment(AppState.self) private var state
+    /// The action awaiting delete confirmation, with its name in the dialog.
+    @State private var pendingDelete: AIAction?
+    @State private var confirmRestore = false
 
     private let icons = ["wand.and.stars", "sparkles", "checkmark.circle", "scissors", "briefcase",
                          "face.smiling", "list.bullet", "globe", "text.line.first.and.arrowtriangle.forward",
@@ -27,9 +30,24 @@ struct ActionsView: View {
                 Button { _ = state.actions.add() } label: { Label("New Action", systemImage: "plus") }
                     .buttonStyle(FlatSmallButtonStyle())
                 Spacer()
-                Button("Restore Defaults") { state.actions.restoreDefaults() }
+                Button("Restore Defaults") { confirmRestore = true }
                     .buttonStyle(FlatSmallButtonStyle())
             }
+        }
+        .confirmationDialog("Delete this AI action?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }),
+            titleVisibility: .visible, presenting: pendingDelete) { action in
+            Button("Delete \(action.name)", role: .destructive) { state.actions.delete(action) }
+            Button("Cancel", role: .cancel) {}
+        } message: { action in
+            Text("\u{201C}\(action.name)\u{201D} and its instructions are deleted. You can add a new action with the same prompt any time.")
+        }
+        .confirmationDialog("Restore the default AI actions?", isPresented: $confirmRestore, titleVisibility: .visible) {
+            Button("Restore Defaults", role: .destructive) { state.actions.restoreDefaults() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every custom action is deleted and the list goes back to the shipped defaults. Edits to default actions reset too.")
         }
     }
 
@@ -43,7 +61,7 @@ struct ActionsView: View {
                 TextField("Name", text: nameBinding(action))
                     .textFieldStyle(.plain).font(NothingFont.ui(14, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 Spacer()
-                Button { state.actions.delete(action) } label: {
+                Button { pendingDelete = action } label: {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -13,6 +13,8 @@ struct ModeDetailView: View {
     @State private var previewOutput: String?
     @State private var previewError: String?
     @State private var isPreviewing = false
+    @State private var confirmDeleteMode = false
+    @State private var confirmResetDefault = false
 
     init(mode: Mode, onSelect: @escaping (UUID) -> Void) {
         self.mode = mode
@@ -55,6 +57,36 @@ struct ModeDetailView: View {
             draft = mode
             previewOutput = nil
             previewError = nil
+        }
+        .confirmationDialog("Delete this mode?", isPresented: $confirmDeleteMode, titleVisibility: .visible) {
+            Button("Delete Mode", role: .destructive) { deleteConfirmed() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\u{201C}\(draft.name)\u{201D}, its prompt, and its settings are deleted.")
+        }
+        .confirmationDialog("Reset this mode to the default?", isPresented: $confirmResetDefault, titleVisibility: .visible) {
+            Button("Reset to Default", role: .destructive) {
+                if let def = BuiltInModes.all.first(where: { $0.id == mode.id }) { draft = def }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every prompt and setting in \u{201C}\(draft.name)\u{201D} goes back to the shipped default. The mode stays in your list.")
+        }
+    }
+
+    /// Delete this mode and land on a live one: the fallback sibling takes its place in the
+    /// navigation path, so the editor never keeps showing a mode that is gone.
+    private func deleteConfirmed() {
+        let fallback = state.modeStore.fallbackModeID(afterDeleting: mode.id)
+        state.modeStore.delete(mode)
+        state.settings.perAppModeOverrides = state.settings.perAppModeOverrides.filter { $0.value != mode.id }
+        if state.settings.activeModeID == mode.id, let fallback {
+            state.settings.activeModeID = fallback
+        }
+        if let fallback {
+            onSelect(fallback)
+        } else {
+            NotificationCenter.default.post(name: .yapShowHome, object: nil)
         }
     }
 
@@ -557,16 +589,10 @@ struct ModeDetailView: View {
     private var footerActions: some View {
         HStack {
             if isBuiltIn {
-                Button("Reset to Default") {
-                    if let def = BuiltInModes.all.first(where: { $0.id == mode.id }) { draft = def }
-                }
+                Button("Reset to Default") { confirmResetDefault = true }
                 .buttonStyle(FlatSmallButtonStyle())
             } else {
-                Button("Delete Mode", role: .destructive) {
-                    state.modeStore.delete(mode)
-                    state.settings.perAppModeOverrides = state.settings.perAppModeOverrides.filter { $0.value != mode.id }
-                    NotificationCenter.default.post(name: .yapShowHome, object: nil)
-                }
+                Button("Delete Mode", role: .destructive) { confirmDeleteMode = true }
                 .buttonStyle(FlatSmallButtonStyle(destructive: true))
             }
             Spacer()
