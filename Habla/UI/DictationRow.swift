@@ -43,7 +43,6 @@ struct DictationRow: View {
     @State private var editing = false
     @State private var draft = ""
 
-    private var isPlaying: Bool { HistoryAudioPlayer.shared.playingID == record.id }
     private var isRegenerating: Bool { state.controller.regeneratingIDs.contains(record.id) }
     private var justUpdated: Bool { state.controller.lastRegeneratedID == record.id }
     private var canRegenerate: Bool { state.controller.regenerationMode(for: record) != nil }
@@ -90,8 +89,9 @@ struct DictationRow: View {
         }
     }
 
-    // The copy target: text, meta, playback progress. Details sit
-    // outside it, so clicks on stage text or the editor never copy.
+    // The copy target: text and meta. Details sit outside it, so
+    // clicks on stage text or the editor never copy. Playback
+    // progress lives only on the transport slider in Details.
     // The text selects on drag/double-click; taps elsewhere copy all.
     private var copyTarget: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -102,7 +102,6 @@ struct DictationRow: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             metaLine
-            if isPlaying { progressLine }
         }
         .contentShape(Rectangle())
         .onTapGesture { copy() }
@@ -172,17 +171,6 @@ struct DictationRow: View {
         .frame(height: 26)
         .font(NothingFont.mono(10.5))
         .foregroundStyle(NothingColor.soft)
-    }
-
-    private var progressLine: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(NothingColor.lineSoft)
-                Capsule().fill(NothingColor.soft)
-                    .frame(width: max(3, geo.size.width * HistoryAudioPlayer.shared.progress))
-            }
-        }
-        .frame(height: 3)
     }
 
     private var detailsButton: some View {
