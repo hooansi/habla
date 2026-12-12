@@ -174,9 +174,7 @@ struct GeneralSettingsView: View {
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showMenuBarIcon) { AppDelegate.shared?.reloadStatusItem() }
                 if settings.showMenuBarIcon {
-                    Picker("Menu bar icon", selection: Binding(
-                        get: { settings.menuBarIconStyle.effective },
-                        set: { v in settings.menuBarIconStyle = v; AppDelegate.shared?.refreshStatusIcon() })) {
+                    Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
                         ForEach(MenuBarIconStyle.selectableCases) { Text($0.label).tag($0) }
                     }
                     .onChange(of: settings.menuBarIconStyle) { AppDelegate.shared?.refreshStatusIcon() }

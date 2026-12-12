@@ -3,11 +3,15 @@ import AppKit
 @testable import Habla
 
 final class MenuBarIconStyleTests: XCTestCase {
-    /// Settings saved before the rebrand store the default style as "capybara".
-    /// That value must decode as .habla, not fail the whole settings snapshot.
+    /// Settings saved before the rebrand store the default style as "capybara",
+    /// and the disabled mini waveform stored "waveform". Both must decode as
+    /// .habla, not fail the whole settings snapshot.
     func testLegacyCapybaraValueDecodesAsHabla() throws {
-        let decoded = try JSONDecoder().decode(MenuBarIconStyle.self, from: Data("\"capybara\"".utf8))
-        XCTAssertEqual(decoded, .habla)
+        for legacy in ["capybara", "waveform"] {
+            let decoded = try JSONDecoder().decode(MenuBarIconStyle.self, from: Data("\"\(legacy)\"".utf8))
+            XCTAssertEqual(decoded, .habla)
+        }
+        XCTAssertEqual(MenuBarIconStyle.selectableCases, [.habla, .microphone, .bubble, .dot])
     }
 
     func testUnknownValueFallsBackToHabla() throws {
@@ -15,21 +19,8 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertEqual(decoded, .habla)
     }
 
-    /// The mini waveform is disabled: saved values render as the Habla
-    /// mark and the pickers no longer offer it. Other styles pass through.
-    func testWaveformStyleIsDisabled() {
-        XCTAssertEqual(MenuBarIconStyle.waveform.effective, .habla)
-        for style in MenuBarIconStyle.allCases where style != .waveform {
-            XCTAssertEqual(style.effective, style)
-        }
-        XCTAssertFalse(MenuBarIconStyle.selectableCases.contains(.waveform))
-        for style in MenuBarIconStyle.allCases where style != .waveform {
-            XCTAssertTrue(MenuBarIconStyle.selectableCases.contains(style))
-        }
-    }
-
     func testCurrentValuesRoundTrip() throws {
-        for style in MenuBarIconStyle.allCases {
+        for style in MenuBarIconStyle.allCases where style != .waveform {
             let data = try JSONEncoder().encode(style)
             XCTAssertEqual(try JSONDecoder().decode(MenuBarIconStyle.self, from: data), style)
         }
@@ -150,9 +141,10 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
-    /// The Habla mark never carries dictation state: every phase renders
-    /// the one static idle mark. No red pulse, no spinner, no tint.
-    func testHablaMarkIsAlwaysStatic() {
+    /// The Habla mark never carries dictation state (no tint, pulse, or
+    /// spinner in any phase) and sits smaller in its box with padding
+    /// on all sides, about the size of the neighbouring Spotlight icon.
+    func testHablaMarkIsStaticAndPadded() throws {
         let idle = MenuBarIcon.image(phase: .idle, pulse: 0, spin: 0, style: .habla, colored: true)
         XCTAssertTrue(idle.isTemplate)
         for phase in [DictationController.Phase.idle, .recording, .inserting, .error("boom"), .transcribing, .transforming] {
@@ -161,31 +153,17 @@ final class MenuBarIconStyleTests: XCTestCase {
                            "phase \(phase) must render the static idle Habla mark")
             XCTAssertTrue(frame.isTemplate, "phase \(phase) must stay a template image")
         }
-    }
-
-    /// The mark sits smaller in its box, with padding on all sides, at
-    /// about the size of the neighbouring Spotlight icon.
-    func testHablaMarkHasPaddingAroundIt() {
-        let image = MenuBarIcon.image(phase: .idle, pulse: 0, spin: 0, style: .habla, colored: true)
-        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else {
-            XCTFail("habla mark must render to a bitmap")
-            return
-        }
-        var minX = rep.pixelsWide, maxX = -1, minY = rep.pixelsHigh, maxY = -1
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(idle.tiffRepresentation)))
+        var minX = rep.pixelsWide, maxX = 0, minY = rep.pixelsHigh, maxY = 0
         for yCoord in 0..<rep.pixelsHigh {
-            for xCoord in 0..<rep.pixelsWide {
-                if (rep.colorAt(x: xCoord, y: yCoord)?.alphaComponent ?? 0) > 0.5 {
-                    minX = min(minX, xCoord); maxX = max(maxX, xCoord)
-                    minY = min(minY, yCoord); maxY = max(maxY, yCoord)
-                }
+            for xCoord in 0..<rep.pixelsWide where (rep.colorAt(x: xCoord, y: yCoord)?.alphaComponent ?? 0) > 0.5 {
+                minX = min(minX, xCoord); maxX = max(maxX, xCoord); minY = min(minY, yCoord); maxY = max(maxY, yCoord)
             }
         }
-        XCTAssertGreaterThan(maxX, minX)
-        let widthFraction = Double(maxX - minX + 1) / Double(rep.pixelsWide)
-        let heightFraction = Double(maxY - minY + 1) / Double(rep.pixelsHigh)
-        XCTAssertLessThan(heightFraction, 0.82, "mark must leave padding top and bottom, got \(heightFraction)")
-        XCTAssertGreaterThan(heightFraction, 0.55, "mark must stay clearly visible, got \(heightFraction)")
-        XCTAssertLessThan(widthFraction, 0.72, "mark must leave padding on the sides, got \(widthFraction)")
+        let width = Double(maxX - minX + 1) / Double(rep.pixelsWide)
+        let height = Double(maxY - minY + 1) / Double(rep.pixelsHigh)
+        XCTAssertTrue((0.55..<0.82).contains(height) && width < 0.72,
+                      "mark must sit padded in its box, got \(width)x\(height) of the box")
     }
 
     private static func opaquePixels(_ image: NSImage) -> Int {

@@ -164,7 +164,7 @@ struct AppearanceQuickPicker: View {
 
             HStack {
                 Picker("Menu bar icon", selection: Binding(
-                    get: { settings.menuBarIconStyle.effective },
+                    get: { settings.menuBarIconStyle },
                     set: { v in settings.menuBarIconStyle = v; AppDelegate.shared?.refreshStatusIcon() })) {
                     ForEach(MenuBarIconStyle.selectableCases) { Text($0.label).tag($0) }
                 }

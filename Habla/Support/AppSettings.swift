@@ -99,24 +99,18 @@ enum MenuBarIconStyle: String, CaseIterable, Identifiable {
         case .dot: return String(localized: "Minimal dot")
         }
     }
-    /// The style to draw in the status bar. The mini waveform is disabled.
-    /// The recording popover shows the live wave already. The status
-    /// item shows the Habla mark only. The waveform case and its renderer
-    /// stay in the code for a future re-enable.
-    var effective: MenuBarIconStyle { self == .waveform ? .habla : self }
-    /// Styles the pickers offer. The disabled waveform stays out.
     static var selectableCases: [MenuBarIconStyle] { allCases.filter { $0 != .waveform } }
 }
 
 extension MenuBarIconStyle: Codable {
-    /// Custom decode so saved settings keep working across renames: the old
-    /// default case was stored as "capybara" and now decodes as .habla. An
-    /// unknown raw value would fail the whole settings snapshot decode, so
-    /// any unrecognized string also falls back to .habla.
+    /// Saved settings keep working across renames and removals: "capybara"
+    /// (old default) and "waveform" (disabled mini waveform) decode as
+    /// .habla, as does any unknown value, so one bad string cannot fail
+    /// the whole settings snapshot decode.
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
         switch raw {
-        case "capybara": self = .habla
+        case "capybara", "waveform": self = .habla
         default: self = MenuBarIconStyle(rawValue: raw) ?? .habla
         }
     }
