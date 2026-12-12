@@ -457,6 +457,18 @@ final class AppSettings {
     /// through its AI pipeline, and insert the fresh result in its place.
     var redoLastHotkey: KeyCombo? { didSet { save() } }
     var rightCommandTrigger: ModifierTrigger { didSet { save() } }
+    /// Whether the effective dictation trigger is hold-to-talk (push-to-talk)
+    /// rather than tap-to-toggle. The primary trigger wins when it is on; the
+    /// backup hotkey's behavior applies only while the primary trigger is off.
+    /// Mirrors the key-name precedence in HomeView.dictationKeyName.
+    var dictationIsHold: Bool {
+        Self.dictationIsHold(primaryTrigger: rightCommandTrigger, hotkeyBehavior: hotkeyBehavior)
+    }
+
+    static func dictationIsHold(primaryTrigger: ModifierTrigger, hotkeyBehavior: HotkeyBehavior) -> Bool {
+        if primaryTrigger != .off { return primaryTrigger == .pushToTalk }
+        return hotkeyBehavior == .pushToTalk
+    }
     var fnKeyTrigger: ModifierTrigger { didSet { save() } }   // the Fn/Globe key as a dictation trigger
     var rightCommandSpaceSwitcher: Bool { didSet { save() } }   // Right Command + Space opens the mode switcher
     var cancelOnDoubleEscape: Bool { didSet { save() } }

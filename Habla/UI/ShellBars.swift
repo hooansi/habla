@@ -334,6 +334,9 @@ struct DictateStrip: View {
     var controller: DictationController
     /// Shared with the status bar. See ShellStatusBar.modeName.
     var modeName: String
+    /// Hold-to-talk trigger: the idle strip reads Hold to talk, not Tap
+    /// (QA3 029). Callers pass AppSettings.dictationIsHold.
+    var isHold = false
 
     var body: some View {
         // Paused taps resume; the mock reads PAUSED · TAP TO RESUME.
@@ -368,7 +371,7 @@ struct DictateStrip: View {
             if controller.isPaused { return String(localized: "Resume dictation") }
             if controller.isRecording { return String(localized: "Stop dictation") }
             if controller.isBusy { return ShellStatusBar.stateWord(controller) }
-            return String(localized: "Tap to talk")
+            return String(localized: isHold ? "Hold to talk" : "Tap to talk")
         }())
         .accessibilityValue(ShellStatusBar.stateWord(controller))
     }
@@ -397,7 +400,7 @@ struct DictateStrip: View {
             Rectangle()
                 .strokeBorder(NothingColor.accentText, lineWidth: 1.5)
                 .frame(width: 9, height: 9)
-            Text(String(localized: "Tap to talk").uppercased())
+            Text(String(localized: isHold ? "Hold to talk" : "Tap to talk").uppercased())
                 .font(NothingFont.dot(17))
                 .tracking(2)
                 .foregroundStyle(NothingColor.accentText)

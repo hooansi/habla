@@ -57,16 +57,30 @@ struct HomeView: View {
     }
 
     private var dictateSub: String {
-        if controller.isPaused {
+        Self.dictateSubText(isPaused: controller.isPaused, isRecording: controller.isRecording,
+                            isBusy: controller.isBusy, isHold: state.settings.dictationIsHold,
+                            keyName: dictationKeyName)
+    }
+
+    /// The hero subline follows the configured trigger: under hold-to-talk the
+    /// key is released to finish, never tapped again (QA3 029). Paused and
+    /// busy lines do not mention the key and stay mode-independent.
+    static func dictateSubText(isPaused: Bool, isRecording: Bool, isBusy: Bool,
+                               isHold: Bool, keyName: String) -> String {
+        if isPaused {
             return String(localized: "Your words so far are kept. Resume when you're ready, or finish and insert what you have.")
         }
-        if controller.isRecording {
-            return String(localized: "Keep talking. Tap \(dictationKeyName) again and the text lands where you left it.")
+        if isRecording {
+            return isHold
+                ? String(localized: "Keep talking. Release \(keyName) and the text lands where you left it.")
+                : String(localized: "Keep talking. Tap \(keyName) again and the text lands where you left it.")
         }
-        if controller.isBusy {
+        if isBusy {
             return String(localized: "On this Mac, nothing uploaded. Usually under two seconds.")
         }
-        return String(localized: "Press the key to talk, press again to insert.")
+        return isHold
+            ? String(localized: "Hold the key to talk. Release it to insert.")
+            : String(localized: "Press the key to talk, press again to insert.")
     }
 
     private var dictateCard: some View {
@@ -88,7 +102,7 @@ struct HomeView: View {
                     modeMenu
                 }
             }
-            DictateStrip(controller: controller, modeName: modeName)
+            DictateStrip(controller: controller, modeName: modeName, isHold: state.settings.dictationIsHold)
             liveLine
             cardFooter
         }
@@ -366,7 +380,7 @@ struct HomeView: View {
             Text(String(localized: "Nothing here yet."))
                 .font(NothingFont.display(20))
                 .foregroundStyle(NothingColor.ink)
-            (Text(String(localized: "Tap "))
+            (Text(String(localized: state.settings.dictationIsHold ? "Hold " : "Tap "))
              + Text(dictationKeyName).font(NothingFont.mono(12, weight: .medium))
              + Text(String(localized: " and talk. Your first dictation lands here, and in whatever app you were typing in.")))
                 .font(NothingFont.ui(12.5))

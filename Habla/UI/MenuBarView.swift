@@ -13,7 +13,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            DictateStrip(controller: controller, modeName: controller.activeMode.name)
+            DictateStrip(controller: controller, modeName: controller.activeMode.name, isHold: state.settings.dictationIsHold)
             selectors
             quickActions
             recentSection
