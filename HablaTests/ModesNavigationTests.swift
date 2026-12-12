@@ -30,6 +30,13 @@ final class ModesNavigationTests: XCTestCase {
         XCTAssertEqual(File.modes.count("NavigationLink(value:"), 0)
     }
 
+    func testKeyboardSelectionOpensRows() {
+        // Arrow keys need a selection binding; Return/Space then append to
+        // the path (mouse clicks go through the row buttons instead).
+        XCTAssertEqual(File.modes.count("List(selection: $selectedModeID)"), 1)
+        XCTAssertEqual(File.modes.count("onKeyPress(keys: [.return, .space])"), 1)
+    }
+
     func testModesActionsLiveInThePane() {
         XCTAssertEqual(File.modes.count("modesActionBar"), 2)
         XCTAssertEqual(File.modes.count("arrow.uturn.backward"), 1)

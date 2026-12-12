@@ -2,6 +2,26 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+/// Return/Space on the list opens the selected mode. Kept apart from the
+/// list chain: the compiler times out type-checking it inline.
+private struct ModesKeyboardSelection: ViewModifier {
+    @Binding var selectedModeID: UUID?
+    @Binding var path: [UUID]
+
+    func body(content: Content) -> some View {
+        content
+            .onKeyPress(keys: [.return, .space]) { _ in
+                guard let selectedModeID, path.last != selectedModeID else { return .ignored }
+                path.append(selectedModeID)
+                self.selectedModeID = nil
+                return .handled
+            }
+            .onChange(of: path) { newPath in
+                if !newPath.isEmpty { selectedModeID = nil }
+            }
+    }
+}
+
 /// The Modes pathway: a list of modes in the middle pane; selecting one pushes its editor.
 /// New / Import / Restore live in the action bar above the list, not the app-wide sidebar.
 struct ModesView: View {
@@ -10,10 +30,14 @@ struct ModesView: View {
     /// The mode awaiting delete confirmation, with its name in the dialog.
     @State private var modeToDelete: Mode?
     @State private var confirmRestoreBuiltIns = false
+    /// Keyboard selection. Without a binding the list ignores arrow keys, and
+    /// Return/Space on a selected plain-button row does nothing. Mouse clicks
+    /// still go through the row buttons; toggle clicks only move selection.
+    @State private var selectedModeID: UUID?
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
+            List(selection: $selectedModeID) {
                 if let message = state.modeStore.validationMessage {
                     Section {
                         HStack(alignment: .top, spacing: 7) {
@@ -113,6 +137,7 @@ struct ModesView: View {
                 .safeAreaInset(edge: .top, spacing: 0) {
                     modesActionBar
                 }
+                .modifier(ModesKeyboardSelection(selectedModeID: $selectedModeID, path: $path))
                 .navigationDestination(for: UUID.self) { id in
                 if let mode = state.modeStore.mode(withID: id) {
                     ModeDetailView(mode: mode, onSelect: { path = [$0] })
@@ -222,6 +247,7 @@ struct ModesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .tag(BuiltInModes.auto.id)
     }
 
     private func modeRow(_ mode: Mode) -> some View {
@@ -284,6 +310,7 @@ struct ModesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .tag(mode.id)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
