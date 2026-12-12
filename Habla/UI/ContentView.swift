@@ -215,18 +215,18 @@ struct ContentView: View {
     /// General, Quick Edit into Advanced, Models and Energy are tabs, and
     /// AI Actions and Voice Commands link from the mode editor.
 
-    /// The rail item that owns a page. A page with no rail item of its own
-    /// highlights the item that leads to it: folded pages live in Settings,
-    /// Statistics is part of History, and AI Actions and Commands open
-    /// from Modes. The highlight must match the visible page.
-    static func railParent(for destination: AppDestination) -> AppDestination {
+    /// The rail item that owns a page, or nil when the page has no rail item.
+    /// The Settings-folded pages render the Settings page itself, so Settings
+    /// stays lit for them. Statistics, AI Actions, and Commands are their own
+    /// pages: lighting History or Modes for them claimed the wrong page was on
+    /// screen (QA3 047/067/091), so they highlight nothing. The highlight must
+    /// match the visible page.
+    static func railParent(for destination: AppDestination) -> AppDestination? {
         switch destination {
         case .home, .utility, .history, .modes, .dictionaries, .settings:
             return destination
-        case .stats:
-            return .history
-        case .actions, .commands:
-            return .modes
+        case .stats, .actions, .commands:
+            return nil
         case .dictation, .quickEdit, .models, .energy:
             return .settings
         }
@@ -323,11 +323,15 @@ struct ContentView: View {
                         .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
                 }
             }
-            .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
+            // Hover darkens the label only. A hover pill looked like a second
+            // selection next to the lit item (QA3 114), so only the active
+            // item ever carries the pill fill.
+            .foregroundStyle(active ? NothingColor.accentText
+                           : (hoveredRail == dest ? NothingColor.ink : NothingColor.soft))
             .padding(.horizontal, 10)
             .frame(height: 38)
             .background(RoundedRectangle(cornerRadius: 8)
-                .fill(active ? NothingColor.card : (hoveredRail == dest ? NothingColor.cardHover : Color.clear)))
+                .fill(active ? NothingColor.card : Color.clear))
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
