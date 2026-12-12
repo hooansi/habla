@@ -3,6 +3,35 @@ import SwiftUI
 // The two shell bars. Keep both bars flat. Use hairlines, not shadows.
 // Yellow marks the live microphone only: the dot, the wave, the timer.
 
+/// THE ONE CONDENSE CLOCK: the pill's glass shrink and the wave's winding must flow as
+/// one motion, so both read this single timestamp - set exactly once when the condense
+/// begins. Two independent stopwatches (SwiftUI's onChange delivery vs a task sleep on
+/// the panel side) drifted apart under main-thread load, and the pill visibly led or
+/// lagged the line ends on some runs.
+@MainActor
+enum CondenseClock {
+    static var start: Date?
+}
+
+/// The wave's color treatment: which palette, how vivid, and the RGB dials.
+/// Kept for the settings surface and the Quick Edit verdict tint now that
+/// every recording wave draws as SpectrumDotWave dots.
+struct WaveStyle: Equatable {
+    /// nil (the implicit default) = the fixed grey palette.
+    var tint: Color?
+    /// Cycle the spectrum instead of using a fixed palette.
+    var rainbow: Bool = false
+    /// 0 = washed-out pastel, 1 = full saturation.
+    var strength: Double = 1
+    /// RGB only: cycle rate, and how far apart the ribbons sit in hue.
+    var rgbSpeed: Double = 1
+    var rgbSpread: Double = 0.12
+    /// Verdict mode: the tint applies EXACTLY, with no analogous spread -
+    /// a success/failure marker must read unmistakably green or red.
+    var uniformFamily: Bool = false
+    static let plain = WaveStyle()
+}
+
 /// The state dot. Pulse while the mic is live. Hold still under Reduce Motion.
 struct PulsingDot: View {
     var color: Color
@@ -282,18 +311,18 @@ struct DictateStrip: View {
         if controller.isRecording {
             let live = LiveState(controller)
             PulsingDot(color: live.dotColor, pulses: live.pulses)
-            DotWaveReadout(controller: controller, tint: live.waveTint)
+            SpectrumDotWave(controller: controller, tint: live.waveTint)
                 .frame(maxWidth: .infinity)
-                .frame(height: 27)
+                .frame(height: SpectrumDotWave.height)
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                 Text(ShellStatusBar.clock(controller.recordingElapsed))
                     .font(NothingFont.dot(15))
                     .foregroundStyle(live.clockColor)
             }
         } else if controller.isBusy {
-            DotWaveReadout(controller: controller, tint: NothingColor.soft, animated: true)
+            SpectrumDotWave(controller: controller, tint: NothingColor.soft)
                 .frame(maxWidth: .infinity)
-                .frame(height: 27)
+                .frame(height: SpectrumDotWave.height)
             Text(ShellStatusBar.stateWord(controller).uppercased())
                 .font(NothingFont.dot(13))
                 .foregroundStyle(NothingColor.soft)
@@ -311,60 +340,146 @@ struct DictateStrip: View {
     }
 }
 
-/// The live dot wave. Read the same level history as the recording panel.
-/// Draw five rows. Light rows out from the centre as the level rises.
-/// Set `animated` while work runs with no live mic: draw a slow grey wave.
-struct DotWaveReadout: View {
-    var controller: DictationController
-    var tint: Color
-    var animated = false
+/// The menu-bar dot waveform, used by every recording surface: the panel
+/// layouts, the status strip, the scratchpad, the onboarding demo, and
+/// Quick Edit. Same inputs and same math as MenuBarIcon.renderWaveform:
+/// the raw spectrum folds to 13 peak-relative targets, exponential easing
+/// smooths them, each column lights up to three rows each way from the
+/// centre, and while transcribing or cleaning up a travelling three-dot
+/// loading ribbon runs over the decaying voice rows. The 13 eased
+/// amplitudes interpolate across the drawn columns, so the shape fills
+/// the surface width at a fixed dot pitch. The loading ribbon keeps the
+/// icon's per-column step (about 7.4 columns per period at any width), so
+/// its wavelength stays compact instead of stretching one lazy wave
+/// across the whole surface. Dots draw in `tint` at full strength (white
+/// on the dark panel, as the template icon does on a dark bar).
+struct SpectrumDotWave: View {
+    private let controller: DictationController?
+    private let data: AudioVisualData
+    private let explicitPhase: DictationController.Phase?
+    private let explicitPaused: Bool
+    private let spinFromClock: Bool
+    var tint: Color = .white
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        if animated && !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { timeline in
-                canvas(at: timeline.date)
-            }
-        } else if animated {
-            // Reduce Motion: hold one still wave frame.
-            canvas(at: Date(timeIntervalSinceReferenceDate: 0))
-        } else {
-            canvas(at: nil)
+    init(controller: DictationController, tint: Color = .white) {
+        self.controller = controller
+        self.data = controller.visualData
+        self.explicitPhase = nil
+        self.explicitPaused = false
+        self.spinFromClock = false
+        self.tint = tint
+    }
+
+    /// Demo and preview surfaces drive the wave from synthetic data and a
+    /// mapped phase instead of a live controller.
+    init(data: AudioVisualData, phase: DictationController.Phase, isPaused: Bool = false,
+         tint: Color = .white, spinFromClock: Bool = false) {
+        self.controller = nil
+        self.data = data
+        self.explicitPhase = phase
+        self.explicitPaused = isPaused
+        self.spinFromClock = spinFromClock
+        self.tint = tint
+    }
+
+    private var phase: DictationController.Phase { controller?.phase ?? explicitPhase ?? .idle }
+    private var paused: Bool { controller?.isPaused ?? explicitPaused }
+
+    /// Reference-type easing state: the Canvas draw mutates it every frame.
+    /// A value-type @State write there would publish mid-render.
+    final class EaseState {
+        var amps: [Float] = []
+        var lastFrame: Date?
+    }
+    @State private var ease = EaseState()
+
+    static let pitch: CGFloat = 4.5
+    static let dotSide: CGFloat = 3.1
+    /// Seven rows (three each way) on the fixed pitch.
+    static var height: CGFloat { CGFloat(2 * MenuBarIcon.dotWaveMaxHalf) * pitch + dotSide }
+
+    /// The loading ribbon runs only while transcribing or cleaning up.
+    /// This matches the menu-bar icon's processing phases exactly.
+    static func showsLoadingCurve(phase: DictationController.Phase) -> Bool {
+        phase == .transcribing || phase == .transforming
+    }
+
+    /// Loading ribbon height for one column, in rows from the centre.
+    /// The icon steps 2pi * 1.75 / 13 per column (about 7.4 columns per
+    /// period over its 13 columns). Keep that per-column step at panel
+    /// width: the wavelength stays compact, and wider layouts simply
+    /// show more periods. Phase travels with the spin clock.
+    static func loadingCurve(column: Int, spin: Double) -> Double {
+        let steps = 2 * Double.pi * 1.75 / Double(MenuBarIcon.dotWaveColumns)
+        return sin(Double(column) * steps - (spin.isFinite ? spin : 0) * 3.75)
+    }
+
+    /// Spread eased amplitudes across the drawn columns. Linear between
+    /// neighbours, clamped at both ends. Non-finite reads as zero.
+    static func interpolatedAmps(_ amps: [Float], columns: Int) -> [Float] {
+        guard columns > 0 else { return [] }
+        guard !amps.isEmpty else { return [Float](repeating: 0, count: columns) }
+        func clamped(_ value: Float) -> Float { value.isFinite ? min(max(value, 0), 1) : 0 }
+        if amps.count == 1 { return [Float](repeating: clamped(amps[0]), count: columns) }
+        return (0..<columns).map { col in
+            let pos = (Double(col) + 0.5) / Double(columns) * Double(amps.count) - 0.5
+            let lowIdx = max(0, min(amps.count - 1, Int(pos.rounded(.down))))
+            let highIdx = min(amps.count - 1, lowIdx + 1)
+            let frac = Float(max(0, min(1, pos - Double(lowIdx))))
+            return clamped(amps[lowIdx]) * (1 - frac) + clamped(amps[highIdx]) * frac
         }
     }
 
-    private func canvas(at date: Date?) -> some View {
-        Canvas { context, size in
-            let levels = controller.levelHistory
-            guard date != nil || !levels.isEmpty, size.width > 12 else { return }
-            let dot: CGFloat = 3
-            let gap: CGFloat = 3
-            let step = dot + gap
-            let columns = max(8, Int(size.width / step))
-            let rows = 5
-            let centre = rows / 2
-            let totalHeight = CGFloat(rows) * dot + CGFloat(rows - 1) * gap
-            let top = (size.height - totalHeight) / 2
-            for column in 0..<columns {
-                let level: CGFloat
-                if let date {
-                    // No live mic. Run a slow sine so the bar still reads as working.
-                    let time = date.timeIntervalSinceReferenceDate
-                    level = 0.35 + 0.3 * CGFloat(sin(time * 3 - Double(column) * 0.35))
-                } else {
-                    // Spread the whole history across the full width.
-                    // The newest level stays at the right edge.
-                    let index = min(levels.count - 1,
-                                    Int(Double(column + 1) / Double(columns) * Double(levels.count)))
-                    level = CGFloat(levels[index])
+    private var isRunning: Bool {
+        switch phase {
+        case .idle, .error: return false
+        default: return true
+        }
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isRunning)) { timeline in
+            Canvas { context, size in
+                // Ease toward this frame's targets. Wall-time based, so the
+                // shape matches the menu-bar icon on the same audio.
+                let now = timeline.date
+                let recording = phase == .recording && !paused
+                let target = MenuBarIcon.dotWaveTargets(spectrum: data.bands.raw,
+                                                        level: data.level,
+                                                        recording: recording)
+                let elapsed = ease.lastFrame.map { now.timeIntervalSince($0) } ?? (1.0 / 30.0)
+                ease.lastFrame = now
+                ease.amps = MenuBarIcon.easedDotWaveLevels(current: ease.amps, target: target, elapsed: elapsed)
+                let columns = max(8, Int(size.width / Self.pitch))
+                let heights = MenuBarIcon.dotHalfHeights(Self.interpolatedAmps(ease.amps, columns: columns))
+                let curveOn = Self.showsLoadingCurve(phase: phase)
+                // Preview and demo surfaces never advance menuSpin (no
+                // timers); derive the same spin rate from the timeline
+                // clock there. Reduce Motion freezes the ribbon in place;
+                // the voice rows still ease, as the menu icon does.
+                let useClockSpin = spinFromClock || controller?.isPreviewInstance == true
+                let spin = reduceMotion ? 0
+                    : useClockSpin ? now.timeIntervalSinceReferenceDate * 0.786
+                    : (controller?.menuSpin ?? 0)
+                let centreY = size.height / 2
+                func dot(column: Int, row: Double) {
+                    // Snap origins to the half-point grid, as the icon does.
+                    let originX = ((CGFloat(column) * Self.pitch + (Self.pitch - Self.dotSide) / 2) * 2).rounded() / 2
+                    let originY = ((centreY + CGFloat(row) * Self.pitch - Self.dotSide / 2) * 2).rounded() / 2
+                    let rect = CGRect(x: originX, y: originY, width: Self.dotSide, height: Self.dotSide)
+                    context.fill(Path(ellipseIn: rect), with: .color(tint))
                 }
-                let lit = min(centre, Int((level * CGFloat(centre) * 1.6).rounded()))
-                for row in 0..<rows {
-                    let distance = abs(row - centre)
-                    guard distance <= lit || row == centre else { continue }
-                    let opacity = row == centre ? max(0.35, 1 - Double(level) * 0.3) : 1 - Double(distance) * 0.22
-                    let rect = CGRect(x: CGFloat(column) * step, y: top + CGFloat(row) * step, width: dot, height: dot)
-                    context.fill(Path(ellipseIn: rect), with: .color(tint.opacity(opacity)))
+                for column in 0..<columns {
+                    let half = heights[column]
+                    // Voice rows, unless the column is flat under the ribbon.
+                    if half > 0 || !curveOn {
+                        for row in -half...half { dot(column: column, row: Double(row)) }
+                    }
+                    if curveOn {
+                        let curve = Self.loadingCurve(column: column, spin: spin)
+                        for delta in [-1.0, 0.0, 1.0] { dot(column: column, row: curve + delta) }
+                    }
                 }
             }
         }

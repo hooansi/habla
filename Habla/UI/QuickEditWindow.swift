@@ -324,13 +324,19 @@ struct QuickEditPopupView: View {
     private var isResult: Bool { if case .result = model.stage { return true }; return false }
     private var isInfo: Bool { if case .info = model.stage { return true }; return false }
     private var resultSuccess: Bool? { if case .result(_, let ok) = model.stage { return ok }; return nil }
-    /// The wave carries the verdict: the user's own style while live and applying, then
-    /// the whole ring turns green (worked) or red (didn't).
-    private var waveStyle: WaveStyle {
-        if let ok = resultSuccess {
-            return WaveStyle(tint: ok ? .green : .red, strength: 1, uniformFamily: true)
-        }
-        return settings?.quickEditWaveStyle ?? .plain
+    /// Stage on the shared wave: listening records, working loads, the
+    /// result lets the rows settle flat. The wave carries the verdict:
+    /// the user's tint while live, then green (worked) or red (didn't).
+    private var dotPhase: DictationController.Phase {
+        if isWorking { return .transcribing }
+        if isResult { return .inserting }
+        if isInfo { return .idle }
+        return .recording
+    }
+    private var dotTint: Color {
+        if let ok = resultSuccess { return ok ? .green : .red }
+        // The card forces the dark scheme, so the fallback is white.
+        return settings?.quickEditWaveStyle.tint ?? .white
     }
     /// The glass wash behind the card. Rainbow reads the phase the window integrates while
     /// the card is up; every other style resolves straight from the settings.
@@ -358,17 +364,16 @@ struct QuickEditPopupView: View {
     var body: some View {
         VStack(spacing: 6) {
             // THE WAVE IS THE STATUS - always mounted, one structure across every stage:
-            //  listening: the live wave dancing to the voice
-            //  working:   the signature condense - the wave winds into the spinning ring
-            //  result:    the ring holds while the outcome seals underneath it
+            //  listening: the shared spectrum wave dancing to the voice
+            //  working:   the loading ribbon runs while the edit applies
+            //  result:    the rows settle flat as the outcome seals
             //  info:      a calm idle line
             ZStack {
-                WaveformView(data: previewData ?? controller.visualData,
-                             isActive: previewData != nil ? isListening : (isListening && controller.isRecording && !controller.isPaused),
-                             style: waveStyle,
-                             freeze: isWorking || isResult,
-                             sucking: isWorking || isResult,
-                             usesSharedClock: false)
+                SpectrumDotWave(data: previewData ?? controller.visualData,
+                                phase: dotPhase,
+                                isPaused: previewData == nil && controller.isPaused,
+                                tint: dotTint,
+                                spinFromClock: previewData != nil)
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
                     .opacity(isInfo ? 0.35 : 1)

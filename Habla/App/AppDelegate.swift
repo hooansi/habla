@@ -549,9 +549,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.freezeMenuIcon"), object: nil, queue: .main) { _ in
             MenuBarIcon.frozenForDiagnostics.toggle()
         }
-        dnc.addObserver(forName: .init("yap.debug.freezeWave"), object: nil, queue: .main) { _ in
-            WaveformView.frozenForDiagnostics.toggle()
-        }
         dnc.addObserver(forName: .init("yap.debug.freezeTypewriter"), object: nil, queue: .main) { _ in
             TypewriterText.frozenForDiagnostics.toggle()
         }
@@ -592,17 +589,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // wave's own clock to the same t, so the rendered frame depends only on t. Object is
         // "t|energy", or "off" to hand the clock back to the timeline.
         dnc.addObserver(forName: .init("yap.debug.stageframe"), object: nil, queue: .main) { [weak self] note in
-            guard let self, let raw = note.object as? String else { return }
-            if raw == "off" { WaveformView.frameClock = nil; return }
+            guard let self, let raw = note.object as? String, raw != "off" else { return }
             let parts = raw.components(separatedBy: "|")
             guard let t = Double(parts[0]) else { return }
             let energy = parts.count > 1 ? (Double(parts[1]) ?? 1) : 1
             if let c = self.stagingController { PreviewSpeech.fill(c.visualData, t: t, energy: energy) }
-            WaveformView.frameClock = Date(timeIntervalSinceReferenceDate: 0).timeIntervalSinceReferenceDate + t
-        }
-        dnc.addObserver(forName: .init("yap.debug.waveboost"), object: nil, queue: .main) { note in
-            // Marketing shots: crank the drawn wave amplitude (object = multiplier string).
-            WaveformView.demoAmpBoost = Double((note.object as? String) ?? "1") ?? 1
         }
         dnc.addObserver(forName: .init("yap.debug.qedemo"), object: nil, queue: .main) { [weak self] _ in
             // Walk the Quick Edit popup through its stages for visual verification.

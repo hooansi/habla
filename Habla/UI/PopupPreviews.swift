@@ -22,6 +22,8 @@ enum PreviewSpeech {
             bands[i] = Float(max(0.0, 0.12 * shape + burst * shape * ripple))
         }
         data.bands.whitened = bands
+        // The menu-bar dot matrix (and now the panel) reads the raw bands.
+        data.bands.raw = bands
     }
 }
 

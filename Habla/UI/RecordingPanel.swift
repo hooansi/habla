@@ -229,7 +229,7 @@ final class RecordingPanel {
             let from = self.chromeSize
             guard from.width > 1 else { return }
             // Share the wave's exact clock: zero skew between line ends and glass edge.
-            // Same 5s staleness bound the wave applies (WaveformView): if the stamp is
+            // Same 5s staleness bound the wave applies: if the stamp is
             // ancient the wave starts its own fresh clock, and the glass must not instead
             // snap shut in one frame against a stopwatch from minutes ago.
             let stamp = CondenseClock.start
@@ -258,8 +258,8 @@ final class RecordingPanel {
                 guard gen == self.condenseGeneration, !self.controller.isRecording else {
                     self.condenseLink?.invalidate(); self.condenseLink = nil; return
                 }
-                // The pill's width follows the SAME consumption curve as the line feed
-                // (WaveformView), +8px breathing room: the glass hugs the retreating
+                // The pill's width follows the SAME consumption curve as the line feed,
+                // +8px breathing room: the glass hugs the retreating
                 // material every frame instead of running its own timer curve.
                 let nowD = Date()
                 teInt = min(nowD.timeIntervalSince(started), teInt + min(max(0, nowD.timeIntervalSince(lastFrame)), 0.05))
