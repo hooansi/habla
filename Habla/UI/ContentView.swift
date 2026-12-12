@@ -34,6 +34,8 @@ extension Notification.Name {
     static let yapShowWelcome = Notification.Name("yapShowWelcome")
     static let yapShowMode = Notification.Name("yapShowMode")   // object: the mode's UUID
     static let yapShowHistory = Notification.Name("yapShowHistory")
+    static let yapShowUtility = Notification.Name("yapShowUtility")
+    static let yapShowStats = Notification.Name("yapShowStats")
     static let yapShowSettings = Notification.Name("yapShowSettings")
     /// Fired after navigating to Settings from an "Edit binding" link: the Shortcuts card
     /// glows green for a moment - "hey, it's over here."
@@ -165,6 +167,8 @@ struct ContentView: View {
             modePath = [id]
         }
         .onReceive(publisher(.yapShowHistory)) { _ in destination = .history }
+        .onReceive(publisher(.yapShowUtility)) { _ in destination = .utility }
+        .onReceive(publisher(.yapShowStats)) { _ in destination = .stats }
         .onReceive(publisher(.yapShowSettings)) { note in
             if let tab = note.object as? SettingsView.SettingsTab { settingsTab = tab }
             destination = .settings
@@ -192,13 +196,30 @@ struct ContentView: View {
         NotificationCenter.default.publisher(for: name)
     }
 
-    // MARK: Rail (five places)
+    // MARK: Rail (six places)
 
-    /// The five rail places, in mock order. Show one job per place.
-    private static let railDestinations: [AppDestination] = [.home, .history, .modes, .dictionaries, .settings]
-    /// Pages with no rail item live in Settings now: Dictation folds into
+    /// The six rail places, in mock order. Show one job per place.
+    static let railDestinations: [AppDestination] = [.home, .utility, .history, .modes, .dictionaries, .settings]
+    /// Pages with no rail item live elsewhere now: Dictation folds into
     /// General, Quick Edit into Advanced, Models and Energy are tabs, and
     /// AI Actions and Voice Commands link from the mode editor.
+
+    /// The rail item that owns a page. A page with no rail item of its own
+    /// highlights the item that leads to it: folded pages live in Settings,
+    /// Statistics is part of History, and AI Actions and Commands open
+    /// from Modes. The highlight must match the visible page.
+    static func railParent(for destination: AppDestination) -> AppDestination {
+        switch destination {
+        case .home, .utility, .history, .modes, .dictionaries, .settings:
+            return destination
+        case .stats:
+            return .history
+        case .actions, .commands:
+            return .modes
+        case .dictation, .quickEdit, .models, .energy:
+            return .settings
+        }
+    }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -276,8 +297,8 @@ struct ContentView: View {
     }
 
     private func railItem(_ dest: AppDestination) -> some View {
-        // Mark Settings active on each hidden page. The user came from there.
-        let active = destination == dest || (dest == .settings && !Self.railDestinations.contains(destination))
+        // Highlight the rail item that owns the visible page.
+        let active = Self.railParent(for: destination) == dest
         return Button { destination = dest } label: {
             HStack(spacing: 10) {
                 Image(systemName: dest.icon)

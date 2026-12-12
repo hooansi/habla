@@ -21,6 +21,7 @@ final class HelpWindowController {
             .environment(state)
             .background(AppWindowBackground()))
         let win = NSWindow(contentViewController: hosting)
+        win.identifier = NSUserInterfaceItemIdentifier(AppDelegate.helpWindowID)
         win.title = String(localized: "Habla Help")
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         win.titlebarAppearsTransparent = true
@@ -53,6 +54,7 @@ struct HelpArticle: Identifiable {
         for block in blocks {
             switch block {
             case .paragraph(let t), .tip(let t), .heading(let t): parts.append(String(localized: t))
+            case .openPage(let dest): parts.append(dest.label)
             case .steps(let items): parts.append(contentsOf: items.map { String(localized: $0) })
             case .keys(let rows): parts.append(contentsOf: rows.map { "\($0.0) \(String(localized: $0.1))" })
             }
@@ -64,6 +66,9 @@ struct HelpArticle: Identifiable {
 enum HelpBlock {
     case heading(LocalizedStringResource)
     case paragraph(LocalizedStringResource)
+    /// A button that opens a page of the main window (through the delegate,
+    /// which recreates the window when it was closed).
+    case openPage(AppDestination)
     case steps([LocalizedStringResource])
     case keys([(String, LocalizedStringResource)])   // (shortcut, what it does)
     case tip(LocalizedStringResource)
@@ -213,6 +218,7 @@ enum HelpContent {
             summary: "A workbench for text that is not a live dictation.",
             blocks: [
                 .paragraph("Dictate into the scratchpad, paste anything and run it through a mode, or drop an audio or video file on it to transcribe the whole thing."),
+                .openPage(.utility),
             ]),
 
         HelpArticle(
@@ -383,6 +389,19 @@ struct HelpView: View {
         case .paragraph(let t):
             Text(String(localized: t)).font(.body).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
+        case .openPage(let dest):
+            Button {
+                AppDelegate.shared?.showMainWindow(destination: .yapShowDestination, object: dest.rawValue)
+            } label: {
+                Label {
+                    Text(verbatim: "Open \(dest.label)")
+                } icon: {
+                    Image(systemName: dest.icon)
+                }
+                .frame(minWidth: 140)
+            }
+            .buttonStyle(.solid)
+            .help("Open \(dest.label)")
         case .steps(let items):
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, item in
