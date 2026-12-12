@@ -36,6 +36,10 @@ final class RecordingPanel {
     private var condenseLink: CADisplayLink?
     /// Last known full height of the expanded card, for the show() snap-back.
     private var lastExpandedCardHeight: CGFloat = 170
+    /// A cold mid-processing show rendered the pill from a guessed expanded
+    /// height (the 170pt default above); the first settled geometry push
+    /// replaces the guess and re-renders the pill (bridge, suppressed branch).
+    private var coldShowPending = false
     private let condenseDriver = DisplayLinkDriver()
     /// RGB glass: integrated hue phase (rate*dt - the speed slider changes pace without
     /// jumping the color) advanced by a 10Hz timer of DISCRETE single chrome renders
@@ -225,6 +229,34 @@ final class RecordingPanel {
                     self.condenseGeneration += 1
                     self.suppressGeometryUntil = .distantPast
                 } else {
+                    // Learn the settled full height even while suppressed: a
+                    // cold mid-processing show guessed it (the 170pt default)
+                    // and the pill must land on the wave, which needs the
+                    // true height. This push is debounced, hence settled.
+                    if self.settings.panelStyle == .expanded, size.height > 60 {
+                        self.lastExpandedCardHeight = size.height
+                    }
+                    if self.coldShowPending, self.controller.isBusy, !self.controller.isRecording {
+                        self.coldShowPending = false
+                        let cold = Self.coldProcessingChrome(style: self.settings.panelStyle,
+                                                             alignment: self.settings.panelPosition.cardAlignment,
+                                                             lastExpandedHeight: self.lastExpandedCardHeight,
+                                                             width: Self.panelWidth)
+                        self.chromeSize = cold.size
+                        self.chromeOffset = cold.offset
+                        // The settled measurement wins over a condense that
+                        // fired on the view's not-yet-measured height: cancel
+                        // it instead of letting its frames glide the pill
+                        // back off the wave.
+                        self.condenseLink?.invalidate(); self.condenseLink = nil
+                        self.condenseGeneration += 1
+                        self.chromeHosting.rootView = PanelChrome(size: cold.size,
+                                                                  alignment: self.settings.panelPosition.cardAlignment,
+                                                                  margin: Self.shadowMargin,
+                                                                  offset: cold.offset,
+                                                                  tint: self.effectivePanelTint,
+                                                                  tintStrength: self.settings.panelTintStrength)
+                    }
                     // While a condensed pill is on screen (busy, not
                     // recording) the stored size must stay the pill's: the
                     // condense reads it as its start size, and storing the
@@ -279,6 +311,10 @@ final class RecordingPanel {
             // mid-processing renders it directly): restarting the shrink
             // would first frame the pill at offset zero, off the wave.
             if from == size, self.chromeOffset == slide { return }
+            // Glide from wherever the chrome already sits (a cold show may
+            // have rendered the pill at a guessed offset) instead of
+            // restarting the slide from zero under the wave.
+            let startOff = self.chromeOffset
             self.condenseLink?.invalidate()
             self.styleMorphLink?.invalidate(); self.styleMorphLink = nil
             self.chromeHosting.layer?.removeAnimation(forKey: "chromeMorph")
@@ -322,8 +358,8 @@ final class RecordingPanel {
                 let h = from.height + (size.height - from.height) * CGFloat(wc)
                 // The SLIDE: the pill drifts toward the wave's spot as it shrinks, so
                 // the ring never moves - the glass comes to it (compact); zero on mini.
-                let off = CGSize(width: slide.width * CGFloat(wc),
-                                 height: slide.height * CGFloat(wc))
+                let off = CGSize(width: startOff.width + (slide.width - startOff.width) * CGFloat(wc),
+                                 height: startOff.height + (slide.height - startOff.height) * CGFloat(wc))
                 self.chromeOffset = off
                 self.chromeSize = CGSize(width: w, height: h)
                 self.chromeHosting.rootView = PanelChrome(size: self.chromeSize,
@@ -466,6 +502,7 @@ final class RecordingPanel {
         closeLink?.invalidate(); closeLink = nil
         styleMorphLink?.invalidate(); styleMorphLink = nil
         chromeOffset = .zero
+        coldShowPending = false
         controller.panelIsClosing = false
         controller.closeIsCancel = false
         // CANONICAL CONDENSE CANCEL - runs on EVERY show, in any state. A new dictation
@@ -508,6 +545,7 @@ final class RecordingPanel {
                                                  width: Self.panelWidth)
             chromeSize = cold.size
             chromeOffset = cold.offset
+            coldShowPending = true
             suppressGeometryUntil = Date().addingTimeInterval(2)
             chromeHosting.rootView = PanelChrome(size: cold.size, alignment: alignment,
                                                  margin: Self.shadowMargin,
