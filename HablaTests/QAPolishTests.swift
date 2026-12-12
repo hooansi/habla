@@ -1,4 +1,5 @@
 import XCTest
+import UniformTypeIdentifiers
 @testable import Habla
 
 /// Pins for the QA polish fixes. Pure helpers only; visual items are
@@ -43,5 +44,16 @@ final class QAPolishTests: XCTestCase {
         let result = ModeDetailView.committedName("", fallback: "")
         XCTAssertEqual(result.name, String(localized: "Untitled Mode"))
         XCTAssertTrue(result.reverted)
+    }
+
+    // MARK: Item 7 — the export filename matches the panel promise
+
+    func testExportFileNameEndsWithHablacommands() {
+        XCTAssertEqual(URL(fileURLWithPath: CommandsView.exportFileName).pathExtension, "hablacommands")
+    }
+
+    func testHablaCommandsTypeIsJSONWithHablacommandsExtension() {
+        XCTAssertEqual(UTType.hablaCommands.preferredFilenameExtension, "hablacommands")
+        XCTAssertTrue(UTType.hablaCommands.conforms(to: .json))
     }
 }
