@@ -86,27 +86,23 @@ struct WelcomeView: View {
     }
 
     private var bodyContent: some View {
-        // Flat ground (AppWindowBackground below). The page content is vertically
-        // centered when it fits and scrollable when it does not, clear of the bottom
-        // chrome. The fixed Spacer sandwich this replaces clipped the tall steps
-        // (controls, demo) against the Continue button in a short window.
+        // Content centers when it fits and scrolls when it does not. The bottom
+        // chrome sits below the scroll view, not over it. Content never draws
+        // under the Continue button. It clips at the scroll edge instead.
         GeometryReader { geo in
-            // Below this height the tall steps shrink their hero elements instead of
-            // relying on the scroll alone, so a laptop-height window still shows a
-            // whole step at a glance.
-            let compact = geo.size.height < 560
-            ScrollView(.vertical, showsIndicators: false) {
-                stepContent(compact: compact)
-                    .frame(maxWidth: 720)
-                    .frame(maxWidth: .infinity, minHeight: geo.size.height - 170, alignment: .center)
-                    // A plain crossfade, NOT a slide: sliding content of differing heights
-                    // animates an AppKit view-tree relayout (_layoutSubtreeWithOldSize).
-                    // Opacity-only changes no geometry, so the relayout animation never runs.
-                    .transition(.opacity)
-                    .id(step)
-                    .padding(.horizontal, 44)
-                    .padding(.top, 46)
-                    .padding(.bottom, 142)
+            let compact = geo.size.height < 560        // welcome hero shrink
+            let controlsCompact = geo.size.height < 700 // tall step; default window is 640
+            VStack(spacing: 0) {
+                ScrollView(.vertical, showsIndicators: true) {
+                    stepContent(compact: compact, controlsCompact: controlsCompact)
+                        .frame(maxWidth: 720)
+                        // 200 = bottom chrome 130 + content pads 70.
+                        .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - 200), alignment: .center)
+                        // Opacity crossfade only. A slide triggers _layoutSubtreeWithOldSize relayout.
+                        .transition(.opacity).id(step)
+                        .padding(.horizontal, 44).padding(.top, 46).padding(.bottom, 24)
+                }
+                VStack(spacing: 12) { primaryButton; pageDots; footerBar }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -127,13 +123,6 @@ struct WelcomeView: View {
                 }
                 .frame(height: 2)
                 .padding(.top, 28)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 12) {
-                primaryButton
-                pageDots
-                footerBar
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -241,14 +230,14 @@ struct WelcomeView: View {
 
     // MARK: Steps
 
-    @ViewBuilder private func stepContent(compact: Bool) -> some View {
+    @ViewBuilder private func stepContent(compact: Bool, controlsCompact: Bool) -> some View {
         switch step {
         case .welcome: welcomeStep(compact: compact)
         case .permissions: permissionsStep
         case .demo: demoStep
         case .quickEdit: quickEditStep
         case .appearance: appearanceStep
-        case .controls: controlsStep(compact: compact)
+        case .controls: controlsStep(compact: controlsCompact)
         case .privacy: privacyStep
         case .ready: readyStep
         }
@@ -414,7 +403,7 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: compact ? 10 : 14) {
             stepCaption(.controls)
             VStack(alignment: .leading, spacing: 10) {
-                serifTitle("Pick your\ndictation ", italic: "key.")
+                serifTitle(compact ? "Pick your dictation " : "Pick your\ndictation ", italic: "key.")
                     .fixedSize(horizontal: false, vertical: true)
                 Text("One key starts and stops dictation, from any app. Pick how it behaves, you can change it later in Settings.")
                     .font(NothingFont.ui(14.5))
@@ -424,10 +413,11 @@ struct WelcomeView: View {
             }
             dictationKeyCard(compact: compact)
 
-            VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 escRow
-                customShortcut(isOn: $useCustomDictation, combo: $customDictation,
-                               label: String(localized: "Use a custom shortcut instead of the dictation key"))
+                    .frame(maxWidth: .infinity)
+                customShortcut(isOn: $useCustomDictation, combo: $customDictation, label: String(localized: "Use a custom shortcut instead of the dictation key"))
+                    .frame(maxWidth: .infinity)
             }
             .frame(maxWidth: .infinity)
         }
@@ -436,7 +426,7 @@ struct WelcomeView: View {
     /// One unit: the real dictation-key row (the same control the Dictation page uses)
     /// with the live demo letterboxed beneath it.
     private func dictationKeyCard(compact: Bool) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: compact ? 9 : 12) {
             AdaptiveRow {
                 HStack(spacing: 8) {
                     Image(systemName: "mic.fill").font(.caption).foregroundStyle(NothingColor.soft).frame(width: 16)
@@ -463,15 +453,15 @@ struct WelcomeView: View {
                  : "Tap \(state.settings.primaryTriggerKey.label) to start, tap again to stop.")
                 .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            ControlsPopupDemo(pushToTalk: pushToTalk)
-                .frame(maxWidth: .infinity)
-                .frame(height: compact ? 190 : 250)
+            // The demo scales to this box. The clip guards the box edge.
+            ControlsPopupDemo(pushToTalk: pushToTalk, height: compact ? 275 : 337)
+                .frame(maxWidth: .infinity).frame(height: compact ? 275 : 337).clipped()
                 .background(NothingColor.cardAlt,
                             in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
                     .stroke(NothingColor.line, lineWidth: 1))
         }
-        .padding(12)
+        .padding(compact ? 10 : 12)
         .flatCardSurface()
         .frame(maxWidth: .infinity)
     }
@@ -772,7 +762,8 @@ struct WelcomeView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.horizontal, 2)
+        .padding(13)
+        .flatCardSurface()
         .animation(.easeInOut(duration: 0.2), value: isOn.wrappedValue)
     }
 
@@ -852,8 +843,12 @@ struct WelcomeView: View {
 private struct ControlsPopupDemo: View {
     @Environment(AppState.self) private var state
     let pushToTalk: Bool
+    /// Total height the caller grants. Keycap + arrow + 280 pt preview = 337 pt at scale 1.
+    var height: CGFloat = 337
     @State private var phase: DictationPopupPreview.DemoPhase = .idle
     @State private var keyPressed = false
+
+    private static let designHeight: CGFloat = 337
 
     var body: some View {
         VStack(spacing: 6) {
@@ -861,9 +856,14 @@ private struct ControlsPopupDemo: View {
             Image(systemName: "arrow.down").font(.caption2).foregroundStyle(NothingColor.soft).opacity(0.7)
             // THE panel, not a stand-in: the genuine recording pop-up in the user's layout and
             // colors, walked through listening and transcribing by the key above.
-            DictationPopupPreview(settings: state.settings, demoPhase: phase)
+            // Preview box 280 pt, not the real window's 320 pt. The card needs about 220 pt plus margin.
+            DictationPopupPreview(settings: state.settings, demoPhase: phase, boxHeight: 280)
         }
         .frame(maxWidth: 420)
+        // Scale to the granted height, fix layout to it, clip at the box edge.
+        .scaleEffect(height / Self.designHeight)
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+        .clipped()
         // Restart the playback whenever the chosen style changes, so the animation always matches.
         .task(id: pushToTalk) { await runLoop() }
         .accessibilityHidden(true)
