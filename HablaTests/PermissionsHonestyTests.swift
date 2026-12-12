@@ -39,6 +39,24 @@ final class PermissionsHonestyTests: XCTestCase {
             "Copied to clipboard")
     }
 
+    func testCopiedBodyNamesAccessibilityCause() {
+        XCTAssertEqual(
+            ShellStatusBar.copiedBodyText(for: record(outcome: "failed: needs Accessibility, copied instead")),
+            "Habla needs Accessibility to paste into other apps, so the text is on your clipboard instead. Nothing was lost.")
+    }
+
+    func testCopiedBodyNamesNoPasteTarget() {
+        XCTAssertEqual(
+            ShellStatusBar.copiedBodyText(for: record(outcome: "failed: no paste target, copied instead")),
+            "That app didn't accept a direct insert, so the text is on your clipboard instead. Nothing was lost.")
+    }
+
+    func testCopiedBodyDeliberateCopy() {
+        XCTAssertEqual(
+            ShellStatusBar.copiedBodyText(for: record(outcome: "copied to clipboard")),
+            "The text is on your clipboard. Paste it anywhere.")
+    }
+
     func testEndingTextNamesAccessibilityCause() {
         XCTAssertEqual(
             ShellStatusBar.endingText(for: record(outcome: "failed: needs Accessibility, copied instead"), at: justAfter),

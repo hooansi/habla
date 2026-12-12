@@ -245,6 +245,20 @@ struct ShellStatusBar: View {
         return String(localized: "Copied to clipboard")
     }
 
+    /// Body line for a copied delivery banner. It names the recorded
+    /// cause, so the banner never blames the target app for a missing
+    /// Accessibility grant.
+    static func copiedBodyText(for record: DictationRecord) -> String {
+        let outcome = record.outcome ?? ""
+        if outcome.contains("needs Accessibility") {
+            return String(localized: "Habla needs Accessibility to paste into other apps, so the text is on your clipboard instead. Nothing was lost.")
+        }
+        if outcome.contains("no paste target") {
+            return String(localized: "That app didn't accept a direct insert, so the text is on your clipboard instead. Nothing was lost.")
+        }
+        return String(localized: "The text is on your clipboard. Paste it anywhere.")
+    }
+
     /// Map one record to its ending line. Keep this pure. Tests pin it. The
     /// Home delivery banner titles itself from this while it is fresh.
     static func endingText(for record: DictationRecord, at now: Date) -> String? {
