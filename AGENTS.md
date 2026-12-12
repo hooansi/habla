@@ -12,6 +12,20 @@ Run unit tests on the host: `xcodebuild test`. Unit tests need no VM.
 A test build on the host can quit the installed app, share its settings,
 and fight its hotkeys.
 
+## Host installs: signed builds only
+
+Install on the host with `./build.sh --install` only. It signs the app
+with the stable certificate, replaces `/Applications/Habla.app` as a
+whole, and verifies the installed copy.
+
+Do not install a plain `xcodebuild` Release product. Do not copy the app
+by hand. Do not merge-copy over the existing app. A plain product keeps
+the ad-hoc signature. Its code hash changes at every build. macOS then
+drops the Microphone and system audio grants at the next install, and
+the permission prompts return. Product facts: `FORK.md`, section
+"Why the permission prompts repeat". The guard test is
+`HablaTests/BuildIdentityTests.swift`.
+
 Facts:
 
 - Tart 2.42.0: `/Applications/tart.app`. CLI: `/opt/homebrew/bin/tart`.

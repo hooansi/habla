@@ -21,7 +21,8 @@ desktop.
 Run one command:
 
 ```sh
-./build.sh
+./build.sh            # build and sign only
+./build.sh --install  # build, sign, verify, replace /Applications/Habla.app
 ```
 
 Product: `build/Build/Products/Release/Habla.app`
@@ -37,6 +38,33 @@ Product: `build/Build/Products/Release/Habla.app`
    An ad-hoc signature changes at every build and macOS drops the TCC
    permissions. The certificate gives a stable designated requirement.
    That requirement keeps the Microphone and Accessibility grants.
+3. With `--install`: quit the running app, remove `/Applications/Habla.app`,
+   copy the signed product with `ditto`, and verify the installed copy.
+   The check rejects an ad-hoc signature and a wrong team.
+
+## Why the permission prompts repeat
+
+macOS stores each TCC grant with the designated requirement of the app.
+The `build.sh` product has one stable requirement: bundle ID plus
+certificate. Grants persist across installs of that product.
+
+A plain `xcodebuild` product (Xcode UI or CLI, no re-sign step) keeps the
+ad-hoc signature. Its requirement holds the code hash. The hash changes
+at every build. TCC then reports "Failed to match existing code
+requirement" and macOS drops the grants. The Microphone prompt and the
+system audio prompt (AudioCapture, for the muffle tap) both return at
+the next install. No app code can prevent that. Only the signed install
+path prevents it.
+
+Rules:
+
+- Install only with `./build.sh --install`.
+- Do not merge-copy over `/Applications/Habla.app` (`cp -R` into the
+  existing bundle). Stale files break the sealed resources.
+- Do not install a plain `xcodebuild` Release product.
+- The Debug app (`com.whoansi.habla.debug`, ad-hoc) has its own grants.
+  They reset at each rebuild. That reset is expected. It does not touch
+  the Release grants.
 
 To check the result:
 
@@ -121,7 +149,9 @@ Cleanup time is not part of the three parts above.
 
 Do these steps by hand. Grant each permission only when you decide to.
 
-1. Copy the app to a stable place: `cp -R build/Build/Products/Release/Habla.app /Applications/`
+1. Install the signed app: `./build.sh --install`. It replaces
+   `/Applications/Habla.app` as a whole and verifies the copy.
+   Do not copy the app by hand. See "Why the permission prompts repeat".
 2. Start the app from `/Applications/Habla.app`.
 3. Finish onboarding. Grant Microphone when the app asks.
 4. Grant Accessibility in System Settings > Privacy & Security > Accessibility.
@@ -192,9 +222,10 @@ This list covers each path in `git status`. No other file has a change.
 
 | Status | File | What changed | Why | What it affects |
 |---|---|---|---|---|
-| A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models and the Core ML encoder folder. The header comment names all three staged items. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. | Build only. No effect on app logic. |
+| A | `build.sh` | New build script. It builds Release with the fork bundle ID and re-signs the app with the local Apple Development certificate and the hardened runtime. The Release phase bundles the two staged models and the Core ML encoder folder. The header comment names all three staged items. `--install` quits the running app, replaces `/Applications/Habla.app` as a whole with `ditto`, and verifies the installed copy (strict codesign, bundle ID, team, no ad-hoc signature). It prints the designated requirement. | Xcode cannot sign this target with the certificate from the command line. An ad-hoc build loses TCC grants at each rebuild. A plain `xcodebuild` install in Dec 2026 reset the Microphone and system audio grants at each reinstall (TCC: "Failed to match existing code requirement"). | Build and install only. No effect on app logic. |
 | A | `FORK.md` | This file. | Record identity, procedure, and decisions in one place. | Documentation only. |
-| A | `AGENTS.md` | Agent instructions: hands-on runs in the Tart VM, and PR screenshots by attachment. | Keep agent process rules out of the fork record. Give agents one entry point. | No product effect. |
+| A | `HablaTests/BuildIdentityTests.swift` | New test. It reads `build.sh` and checks the certificate hash, the re-sign and verify commands, and the `--install` clean-replace contract (remove old app, `ditto`, team check, no merge copy). | A plain ad-hoc install reset the TCC grants in Dec 2026. Keep the signed install path from regress. | Test only. |
+| A | `AGENTS.md` | Agent instructions: hands-on runs in the Tart VM, PR screenshots by attachment, and host installs with `./build.sh --install` only (never a plain `xcodebuild` product or a hand copy). | Keep agent process rules out of the fork record. Give agents one entry point. Stop an ad-hoc install from resetting the TCC grants. | No product effect. |
 | M | `Habla/Models/ModelCatalog.swift` | Whisper URL helper uses commit `5359861c739e955e79d9a303bcbc70fb988958b1`. Each of the 17 downloadable entries sets `sha256`. Six language-model URLs use fixed commits. A comment records the hash source and the update rule. | `resolve/main` is mutable. The downloader had a hash check but no hash values. | Model downloads only. A changed file at the source now fails with a checksum error. It does not change model choice or transcription. |
 | M | `Habla/Support/AppSettings.swift` | Fresh-install default of `saveAudio` is now `false`. The settings key is `com.whoansi.habla.settings`. The restore scratch suite is `com.whoansi.habla.restore-scratch`. Load now forces the stored pop-up color values to `#0F0F0F` and `#9E9E9E`. | Do not store audio by default. Do not use the upstream settings key. Use one fixed theme. | New installs get no audio files. Text history stays on. A stored `true` value of an old install still wins; this fork has no old install. Presets of the upstream build do not import. Old color values do not change the pop-up look. |
 | M | `Habla/Support/PresetPorter.swift` | The settings key is `com.whoansi.habla.settings`. | The key must match `AppSettings`. | Preset export and import of this fork only. |

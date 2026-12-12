@@ -25,11 +25,48 @@
 #   encoder folder the build warns and transcription uses the slow encoder.
 #   Verify a staged file with: shasum -a 256 <file>
 #   (compare FORK.md / ModelCatalog.swift).
+#
+# Install: run `./build.sh --install`. It builds, signs, verifies, then
+# replaces /Applications/Habla.app as a whole and verifies the installed
+# copy. Do not copy a plain xcodebuild product to /Applications. A plain
+# product keeps the ad-hoc signature ("-"). Its designated requirement
+# holds the code hash. The hash changes at every build. macOS then drops
+# the Microphone and system audio grants at the next install, and the
+# prompts return. Do not merge-copy over the old app either (`cp -R`
+# into an existing bundle). Stale files break the sealed resources.
+# The install step removes the old app first. It copies with ditto.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 APP="build/Build/Products/Release/Habla.app"
+INSTALL_APP="/Applications/Habla.app"
+EXPECTED_ID="com.whoansi.habla"
+EXPECTED_TEAM="WNKA29C7J3"
 SIGN_IDENTITY="AF507C74BF2B2E80EEE0D9116722D721F210DEB1" # Apple Development: juan.goncalves@hey.com (32N5MNV6WA)
+
+INSTALL=0
+for arg in "$@"; do
+  case "$arg" in
+    --install) INSTALL=1 ;;
+    *) echo "Usage: ./build.sh [--install]"; exit 2 ;;
+  esac
+done
+
+# Fail unless the app has the stable certificate identity. Print the
+# designated requirement so each install shows the identity TCC keeps.
+verify_signed_app() {
+  local app="$1"
+  codesign --verify --deep --strict "$app"
+  local info
+  info="$(codesign -dvv "$app" 2>&1)"
+  if echo "$info" | grep -q "adhoc"; then
+    echo "FATAL: $app has an ad-hoc signature. TCC grants will not persist." >&2
+    exit 1
+  fi
+  echo "$info" | grep -q "Identifier=$EXPECTED_ID"
+  echo "$info" | grep -q "TeamIdentifier=$EXPECTED_TEAM"
+  echo "Designated requirement: $(codesign -d -r- "$app" 2>&1 | tail -n 1 | sed 's/^designated => //')"
+}
 
 xcodebuild \
   -project Habla.xcodeproj \
@@ -47,5 +84,18 @@ codesign --force --deep --options runtime --sign "$SIGN_IDENTITY" \
   --entitlements Habla.entitlements "$APP"
 codesign --verify --deep --strict "$APP"
 
+verify_signed_app "$APP"
+
 echo "Built and signed: $APP"
 codesign -dv "$APP" 2>&1 | grep -E "Identifier|TeamIdentifier|Authority|flags" || true
+
+if [ "$INSTALL" = 1 ]; then
+  if pgrep -x Habla >/dev/null 2>&1; then
+    osascript -e 'tell application id "com.whoansi.habla" to quit' >/dev/null 2>&1 || true
+    sleep 2
+  fi
+  rm -rf "$INSTALL_APP"
+  ditto "$APP" "$INSTALL_APP"
+  verify_signed_app "$INSTALL_APP"
+  echo "Installed and verified: $INSTALL_APP"
+fi
