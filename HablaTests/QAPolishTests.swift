@@ -56,4 +56,16 @@ final class QAPolishTests: XCTestCase {
         XCTAssertEqual(UTType.hablaCommands.preferredFilenameExtension, "hablacommands")
         XCTAssertTrue(UTType.hablaCommands.conforms(to: .json))
     }
+
+    // MARK: Item 9 — the error word routes to the fixing pane
+
+    func testModelErrorRoutesToModels() {
+        XCTAssertEqual(ShellStatusBar.destination(forErrorMessage: "No language model is downloaded."), .models)
+        XCTAssertEqual(ShellStatusBar.destination(forErrorMessage: "Whisper model missing"), .models)
+    }
+
+    func testOtherErrorsRouteToHome() {
+        XCTAssertEqual(ShellStatusBar.destination(forErrorMessage: "Microphone access is needed."), .home)
+        XCTAssertEqual(ShellStatusBar.destination(forErrorMessage: "Didn't catch that. Nothing was transcribed."), .home)
+    }
 }
