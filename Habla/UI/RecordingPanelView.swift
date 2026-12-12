@@ -185,7 +185,7 @@ struct RecordingPanelView: View {
         .onChange(of: miniCondensed) { _, condensed in
             if !condensed, settings.panelStyle == .mini {
                 pendingCardSize = nil
-                onCardSize?(CGSize(width: width * 0.42, height: 40))
+                onCardSize?(CGSize(width: width * 0.42, height: 44))
             }
             // COMPACT and EXPANDED both settle into the processing pill through the
             // same display-link glass shrink the mini uses. (The mini triggers this
@@ -216,8 +216,8 @@ struct RecordingPanelView: View {
             pendingCardSize = nil
             let predicted: CGSize
             switch new {
-            case .mini:     predicted = CGSize(width: width * 0.42, height: 40)
-            case .compact:  predicted = CGSize(width: width, height: 54)
+            case .mini:     predicted = CGSize(width: width * 0.42, height: 44)
+            case .compact:  predicted = CGSize(width: width, height: 48)
             case .expanded: predicted = CGSize(width: width, height: lastExpandedHeight)
             }
             onCardSize?(predicted)
@@ -246,24 +246,26 @@ struct RecordingPanelView: View {
     /// reached from every layout when recording stops.
     private var processingPillSize: CGSize { CGSize(width: width, height: 54) }
 
+    /// Dot wave height: seven rows on the menu-bar wave's fixed pitch.
+    private var dotWaveHeight: CGFloat { SpectrumDotWave.height }
+
+    /// The menu-bar dot waveform in every layout: spectrum shape, eased,
+    /// with the travelling loading ribbon while work runs. See
+    /// SpectrumDotWave (ShellBars) for the shared math.
+    private var panelDotWave: some View {
+        SpectrumDotWave(controller: controller)
+    }
+
     /// Big layout: the wave is the hero, full width at the top; live transcript beneath; ONE
     /// compact bottom bar with everything else (no separate header row = no wasted space).
     private var expandedLayout: some View {
         VStack(alignment: .leading, spacing: 6 * scale) {
-            // The wave condenses into the spinning ring (same gate choreography as the
-            // mini); the current pipeline stage rides quietly in the corner.
-            // The ring IS the status - no side captions competing with it. Waveform sits
-            // higher (36pt band, was 44) so the text below gets the room.
-            WaveformView(data: controller.visualData,
-                         isActive: controller.isRecording && !controller.isPaused,
-                         scale: scale * 0.82,
-                         style: settings.waveStyle,
-                         freeze: miniCondensed,
-                         sucking: miniCondensed,
-                         birthAt: waveBirthAt,
-                         dotsMaxHalf: 2,
-                         levels: controller.levelHistory)
+            // While processing, the dots run the menu-bar loading ribbon; the
+            // current pipeline stage rides quietly in the corner. The dots ARE
+            // the status - no side captions competing with them.
+            panelDotWave
                 .frame(maxWidth: .infinity)
+                .frame(height: dotWaveHeight)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
             stateRow
                 .opacity(controller.panelIsClosing || miniCondensed ? 0 : 1)
@@ -323,7 +325,7 @@ struct RecordingPanelView: View {
     /// up there instead of settling at mid-card - that offset is exactly why the pill and
     /// the ring used to land misaligned.
     private var expandedRingSlide: CGSize {
-        let ringFromTop = 11 * scale + (44 * scale * 0.82) / 2
+        let ringFromTop = 11 * scale + dotWaveHeight / 2
         return CGSize(width: 0, height: ringFromTop - lastExpandedHeight / 2)
     }
 
@@ -376,9 +378,6 @@ struct RecordingPanelView: View {
     @State private var shootGeneration = 0
     /// Last observed "recording AND presented" value - nil until the first task run.
     @State private var lastLive: Bool?
-    /// Birth stamp of the current shoot: WaveformView holds the wave flat until the
-    /// lines have shot out, then blooms the live amplitude in (see birthAt there).
-    @State private var waveBirthAt: Date?
     /// Cancel choreography: the wave FLATTENS to a straight line first, then pulls into the
     /// center - the opening in exact reverse (dance -> flat line -> gone into the middle).
     @State private var waveFlat = false
@@ -412,7 +411,6 @@ struct RecordingPanelView: View {
         tx.disablesAnimations = true
         withTransaction(tx) {
             waveShot = false; waveFlat = false; waveGone = false; wavePulledIn = false
-            waveBirthAt = Date()   // amplitude is born flat and blooms after the shoot
         }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 40_000_000)
@@ -422,14 +420,7 @@ struct RecordingPanelView: View {
     }
 
     private var miniLayout: some View {
-        WaveformView(data: controller.visualData,
-                     isActive: controller.isRecording && !controller.isPaused,
-                     style: settings.waveStyle,
-                     freeze: miniCondensed,
-                     sucking: miniCondensed,
-                     birthAt: waveBirthAt,
-                     dotsMaxHalf: 2,
-                     levels: controller.levelHistory)
+        panelDotWave
             // Hover: the wave steps WAY back so the revealed buttons own the stage.
             // Processing: the wave SHRINKS toward the center as it fades, so the pill collapse
             // reads as one morph - the wave folds inward while the whirlwind spins up in its
@@ -442,15 +433,11 @@ struct RecordingPanelView: View {
             //  condense: the lines pull back INTO the middle first (fast x-collapse)...
             //  ...then:  the whirlwind spins up from that point, a beat later (see the
             //            delayed animation on the overlay below).
-            // Processing exit = the startup EXACTLY in reverse: the full-height wave
-            // squeezes horizontally into the THICK center line it was born from (no
-            // flattening - the compressed ribbons ARE the thick line), tilting as it
-            // arrives - left end dipping, right end rising - and the whirlwind blooms
-            // straight out of that tilted line. Cancel is the thin story instead:
+            // Processing: the loading sine runs in place while the glass pill
+            // condenses around the dots. Cancel is the thin story instead:
             // flatten, then pull in and fade (waveFlat only ever fires on cancel).
-            // The suck is GEOMETRY now (see WaveformView.sucking): the renderer spirals
-            // every ribbon point into the center. Only the open shoot-out (waveShot) and
-            // cancel flatten (waveFlat) remain as view transforms.
+            // Only the open shoot-out (waveShot) and cancel flatten (waveFlat)
+            // remain as view transforms.
             .scaleEffect(x: !waveShot ? 0.03 : 1,
                          y: waveFlat ? 0.05 : 1)
             // ONE animation per value, no duplicates: a second `.animation(value:
@@ -460,7 +447,7 @@ struct RecordingPanelView: View {
             .opacity(waveGone ? 0 : 1)
             .animation(.easeIn(duration: 0.28), value: waveGone)
             .frame(maxWidth: .infinity)
-            .frame(height: 26)
+            .frame(height: dotWaveHeight)
             .onChange(of: miniCondensed) { _, condensed in
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) { xAtCenter = condensed }
                 if condensed {
@@ -602,20 +589,13 @@ struct RecordingPanelView: View {
         AppDelegate.shared?.refreshPanelSize()
     }
 
-    /// Compact: a single row - dots, elapsed clock, stop - and NO transcript. The
-    /// pill stays wide and mostly empty; the live text belongs to the expanded layout.
+    /// Compact: a single row - dots filling the width, elapsed clock, stop -
+    /// and NO transcript. The live text belongs to the expanded layout.
     private var compactLayout: some View {
         HStack(spacing: 8) {
-            WaveformView(data: controller.visualData,
-                         isActive: controller.isRecording && !controller.isPaused,
-                         scale: scale,
-                         style: settings.waveStyle,
-                         freeze: miniCondensed,
-                         sucking: miniCondensed,
-                         birthAt: waveBirthAt,
-                         dotsMaxHalf: 1,
-                         levels: controller.levelHistory)
-                .frame(width: 90 * scale)
+            panelDotWave
+                .frame(maxWidth: .infinity)
+                .frame(height: dotWaveHeight)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
             // Clock + stop pack left after the dots; fade out on stop (processing
             // shows dots only) and on close, keeping their space while fading.

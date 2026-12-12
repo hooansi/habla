@@ -913,7 +913,7 @@ private struct ControlsPopupDemo: View {
 // MARK: - The live pipeline demo
 
 /// A working replica of the dictation panel that plays the whole pipeline on a loop, in ONE
-/// cohesive flat card: simulated speech animates the real WaveformView and types the raw
+/// cohesive flat card: simulated speech animates the real SpectrumDotWave and types the raw
 /// transcript, a number key visibly picks the post-processor, then the formatted result types out.
 private struct PipelineDemoView: View {
     @Environment(AppState.self) private var state
@@ -936,16 +936,16 @@ private struct PipelineDemoView: View {
     @State private var demoData = AudioVisualData(bands: 26)
     @State private var pressedKey: Int?
 
+    /// Demo phase on the shared wave: listening records, picking/processing load, result settles.
+    private var dotPhase: DictationController.Phase { phase == .listening ? .recording : phase == .result ? .inserting : .transcribing }
+
     var body: some View {
         VStack(spacing: 0) {
             // Top: the mini recording panel.
             VStack(alignment: .leading, spacing: 8) {
-                WaveformView(data: demoData, isActive: phase == .listening, scale: 0.9,
-                             style: state.settings.waveStyle,
-                             freeze: phase == .picking || phase == .processing,
-                             sucking: phase == .picking || phase == .processing,
-                             usesSharedClock: false)
+                SpectrumDotWave(data: demoData, phase: dotPhase, tint: NothingColor.ink, spinFromClock: true)
                     .frame(maxWidth: .infinity)
+                    .frame(height: SpectrumDotWave.height)
                 Group {
                     if typedTarget.isEmpty {
                         Text("Listening\u{2026}").foregroundStyle(NothingColor.soft)
@@ -1072,13 +1072,14 @@ private struct PipelineDemoView: View {
         for frame in 0..<frames {
             guard !Task.isCancelled else { return }
             let time = Double(wordSeed) * 0.9 + Double(frame) * 0.2
-            demoData.bands.whitened = (0..<26).map { band in
+            let bands = (0..<26).map { band in
                 let unit = Double(band) / 25.0
                 let hump1 = exp(-pow((unit - (0.25 + 0.15 * sin(time))) * 4.5, 2))
                 let hump2 = 0.6 * exp(-pow((unit - (0.65 + 0.12 * cos(time * 1.3))) * 5.0, 2))
                 let energy = 0.5 + 0.35 * sin(time * 2.1 + Double(wordSeed))
                 return Float(max(0, (hump1 + hump2) * energy))
             }
+            (demoData.bands.whitened, demoData.bands.raw) = (bands, bands)
             demoData.level = Float(0.55 + 0.35 * abs(sin(time * 2.4 + Double(wordSeed) * 0.7)))
             try? await Task.sleep(nanoseconds: 90_000_000)
         }
@@ -1088,11 +1089,11 @@ private struct PipelineDemoView: View {
     private func settleWave(frames: Int) async {
         for _ in 0..<frames {
             guard !Task.isCancelled else { return }
-            demoData.bands.whitened = demoData.bands.whitened.map { $0 * 0.6 }
+            (demoData.bands.whitened, demoData.bands.raw) = (demoData.bands.whitened.map { $0 * 0.6 }, demoData.bands.raw.map { $0 * 0.6 })
             demoData.level *= 0.6
             try? await Task.sleep(nanoseconds: 60_000_000)
         }
-        demoData.bands.whitened = Array(repeating: 0, count: 26)
+        (demoData.bands.whitened, demoData.bands.raw) = (Array(repeating: 0, count: 26), Array(repeating: 0, count: 26))
         demoData.level = 0
     }
 }

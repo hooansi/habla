@@ -165,13 +165,11 @@ struct UtilityView: View {
             // dictation happening in the background must never light this up.
             if controller.isScratchpadSession {
                 if controller.isRecording || isProcessing {
-                    // The wave stays mounted through the stop and condenses into the
-                    // spinning ring - same gate choreography as the panel.
-                    WaveformView(data: controller.visualData,
-                                 isActive: controller.isRecording && !controller.isPaused,
-                                 style: state.settings.waveStyle,
-                                 freeze: isProcessing, sucking: isProcessing)
+                    // The shared spectrum wave, mounted through the stop:
+                    // voice rows decay under the loading ribbon while busy.
+                    SpectrumDotWave(controller: controller, tint: NothingColor.ink)
                         .frame(maxWidth: .infinity)
+                        .frame(height: SpectrumDotWave.height)
                         .transition(.opacity)
                 }
                 if controller.isRecording, !controller.liveText.isEmpty {
