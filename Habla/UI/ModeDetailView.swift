@@ -436,6 +436,7 @@ struct ModeDetailView: View {
                     subtitle: draft.usesAI ? "Your words are rewritten before they're typed."
                                            : "Off. Your words are typed exactly as spoken.") {
             Toggle("Rewrite the transcript with AI", isOn: $draft.usesAI).toggleStyle(.switch).controlSize(.small)
+                .analysisGated(state)
             if draft.usesAI {
                 SubOptions {
                     Picker("Cleanup model", selection: $draft.languageModelID) {
