@@ -49,7 +49,7 @@ struct ModeDetailView: View {
     }
 
     var body: some View {
-        SettingsPage(headerFade: true) {
+        SettingsPage {
             header
             basics
             assignedApps
