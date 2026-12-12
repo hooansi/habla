@@ -322,9 +322,10 @@ enum MenuBarIcon {
     /// The square art canvas positioned so its CONTENT box fills `rect`. The canvas extends
     /// past `rect` on all sides; only transparent margin gets cropped.
     private static func fitted(_ rect: NSRect) -> NSRect {
-        // Art size is pinned to a 21pt reference, NOT the canvas height: the canvas is taller
-        // (23pt) purely as headroom so the mark can't crop against its own image edge.
-        let side = min(rect.width / contentW, 21.0 / contentH)
+        // Art size is pinned to a 16.5pt reference, NOT the canvas height: the canvas is
+        // taller (23pt) so the mark sits smaller with padding on all sides, about the
+        // size of the neighbouring Spotlight icon.
+        let side = min(rect.width / contentW, 16.5 / contentH)
         // Content center in bottom-up canvas coordinates is (contentCX, 1 - contentCY).
         // Snap to the retina pixel grid (0.5pt) - fractional offsets resample every edge and
         // made the whole mark blurry.

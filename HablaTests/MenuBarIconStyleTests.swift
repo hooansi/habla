@@ -163,6 +163,31 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
+    /// The mark sits smaller in its box, with padding on all sides, at
+    /// about the size of the neighbouring Spotlight icon.
+    func testHablaMarkHasPaddingAroundIt() {
+        let image = MenuBarIcon.image(phase: .idle, pulse: 0, spin: 0, style: .habla, colored: true)
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else {
+            XCTFail("habla mark must render to a bitmap")
+            return
+        }
+        var minX = rep.pixelsWide, maxX = -1, minY = rep.pixelsHigh, maxY = -1
+        for yCoord in 0..<rep.pixelsHigh {
+            for xCoord in 0..<rep.pixelsWide {
+                if (rep.colorAt(x: xCoord, y: yCoord)?.alphaComponent ?? 0) > 0.5 {
+                    minX = min(minX, xCoord); maxX = max(maxX, xCoord)
+                    minY = min(minY, yCoord); maxY = max(maxY, yCoord)
+                }
+            }
+        }
+        XCTAssertGreaterThan(maxX, minX)
+        let widthFraction = Double(maxX - minX + 1) / Double(rep.pixelsWide)
+        let heightFraction = Double(maxY - minY + 1) / Double(rep.pixelsHigh)
+        XCTAssertLessThan(heightFraction, 0.82, "mark must leave padding top and bottom, got \(heightFraction)")
+        XCTAssertGreaterThan(heightFraction, 0.55, "mark must stay clearly visible, got \(heightFraction)")
+        XCTAssertLessThan(widthFraction, 0.72, "mark must leave padding on the sides, got \(widthFraction)")
+    }
+
     private static func opaquePixels(_ image: NSImage) -> Int {
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return 0 }
         var count = 0
