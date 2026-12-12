@@ -193,6 +193,7 @@ struct ModeDetailView: View {
             .onChange(of: nameFieldFocused) { _, focused in
                 if !focused { commitName() }
             }
+            .onDisappear { commitName() }
             .onChange(of: draft.name) {
                 if !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     lastGoodName = draft.name
