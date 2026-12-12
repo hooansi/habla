@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let digitTap = DigitKeyTap()
     /// Registered only while dictating (opt-in): a bare Esc that cancels on a quick double tap.
     private let cancelKey = HotkeyManager()
+    /// Escape while a push-to-talk trigger is held: Carbon matches modifiers
+    /// exactly and never fires then, so this tap owns the held-modifier case.
+    private let escapeTap = EscapeKeyTap()
     private var lastEscapeAt: Date?
     private var panel: RecordingPanel?
     /// The last non-Habla app the user was in, so "Transcribe File" and dictations started
@@ -224,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.quickEditChordHotkey.unregister()
                 for manager in self.modeHotkeys.values { manager.unregister() }
                 self.cancelKey.unregister()
+                self.escapeTap.stop()
             }
         }
         NotificationCenter.default.addObserver(forName: KeyRecorderHub.recordingEnded,
@@ -253,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.state.controller.switchMode(modes[digit - 1])
         }
         cancelKey.onKeyDown = { [weak self] in self?.handleCancelKey() }
+        escapeTap.onEscape = { [weak self] in self?.handleCancelKey() }
         NotificationCenter.default.addObserver(forName: .yapTranscribeFile, object: nil, queue: .main) { [weak self] _ in
             self?.transcribeFileFromPicker()
         }
@@ -1805,10 +1810,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastEscapeAt = nil
         let ok = cancelKey.register(KeyCombo(keyCode: 53, modifiers: 0))   // Esc, no modifiers
         yapdiag("escKey: armed=\(ok)")
+        // Hold-mode Escape: Carbon cannot fire with trigger modifiers down.
+        escapeTap.heldModifiers = pushToTalkHeldModifiers()
+        if !escapeTap.start() {
+            yapdiag("escKey: hold-mode tap not created (Accessibility not trusted); Esc with the trigger held will not cancel")
+        }
     }
 
     private func disarmCancelKey() {
         cancelKey.unregister()
+        escapeTap.stop()
         lastEscapeAt = nil
     }
 
