@@ -2,6 +2,12 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+extension UTType {
+    /// The commands export format: JSON content under its own extension,
+    /// so the save panel promise and the written file agree.
+    static let hablaCommands = UTType(filenameExtension: "hablacommands", conformingTo: .json) ?? .json
+}
+
 /// Editor for spoken insert commands: three categories (Snippets, Punctuation, Emoji) of trigger -> output
 /// substitutions that run as you dictate. Same idea as the dictionary system, but purpose-built
 /// for dropping in symbols. Everything is editable and there's a master on/off switch.
@@ -229,10 +235,13 @@ struct CommandsView: View {
 
     // MARK: Export / import the whole command set (user preset for commands)
 
+    /// What the export panel promises and what lands on disk.
+    static let exportFileName = "Habla Commands.hablacommands"
+
     private func exportCommands() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Habla Commands.hablacommands.json"
-        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = Self.exportFileName
+        panel.allowedContentTypes = [.hablaCommands]
         guard panel.runModalInFront() == .OK, let url = panel.url else { return }
         let snapshot = CommandStore.Snapshot(isEnabled: state.commands.isEnabled,
                                              requireInsertPrefix: state.commands.requireInsertPrefix,
@@ -242,7 +251,8 @@ struct CommandsView: View {
 
     private func importCommands() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        // Legacy exports carry a plain .json extension; keep accepting them.
+        panel.allowedContentTypes = [.hablaCommands, .json]
         panel.allowsMultipleSelection = false
         guard panel.runModalInFront() == .OK, let url = panel.url,
               let data = try? Data(contentsOf: url),

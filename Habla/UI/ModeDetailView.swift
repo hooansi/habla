@@ -9,6 +9,18 @@ struct ModeDetailView: View {
     var onSelect: (UUID) -> Void
 
     @State private var draft: Mode
+    @FocusState private var nameFieldFocused: Bool
+    /// Set when an empty rename is reverted on commit, so the revert is
+    /// visible instead of silent. Clears on the next non-empty edit.
+    @State private var emptyNameHint = false
+    /// The last non-empty name typed or loaded. Draft edits stream into
+    /// the store per keystroke, so by commit time the stored name may
+    /// already be empty; this keeps the name worth reverting to.
+    @State private var lastGoodName: String
+    /// True while `commitName` writes the reverted name back, so the
+    /// draft-name observer does not treat that write as a fresh edit
+    /// and clear the hint it just set.
+    @State private var revertingName = false
     @State private var sampleText = ""
     @State private var previewOutput: String?
     @State private var previewError: String?
@@ -20,13 +32,17 @@ struct ModeDetailView: View {
         self.mode = mode
         self.onSelect = onSelect
         _draft = State(initialValue: mode)
+        _lastGoodName = State(initialValue: mode.name)
     }
 
     private let icons = ["wand.and.stars", "sparkles", "waveform", "text.bubble", "note.text", "envelope",
                          "bubble.left.and.bubble.right", "chevron.left.forwardslash.chevron.right",
                          "list.bullet", "checklist", "doc.text", "globe"]
 
-    private var isActive: Bool { state.settings.activeModeID == mode.id }
+    private var isActive: Bool {
+        BuiltInModes.effectiveModeID(activeID: state.settings.activeModeID,
+                                     autoContextMode: state.settings.autoContextMode) == mode.id
+    }
     private var isBuiltIn: Bool { BuiltInModes.isBuiltIn(mode.id) }
     private var defaultSpeechName: String {
         state.models.model(id: state.settings.selectedSpeechModelID)?.displayName ?? "Whisper"
@@ -175,6 +191,32 @@ struct ModeDetailView: View {
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .innerWell(radius: 7)
                     .frame(maxWidth: 260)
+                    .focused($nameFieldFocused)
+                    .onSubmit { commitName() }
+                    .onChange(of: nameFieldFocused) { _, focused in
+                        if !focused {
+                            // Focus changes land during the view update; a
+                            // draft write there is dropped. Commit next tick.
+                            DispatchQueue.main.async { commitName() }
+                        }
+                    }
+                    .onChange(of: draft.name) {
+                        if revertingName {
+                            revertingName = false
+                            return
+                        }
+                        if !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            lastGoodName = draft.name
+                            emptyNameHint = false
+                        }
+                    }
+            }
+            .onDisappear { commitName() }
+            if emptyNameHint {
+                Text("Name can't be empty. Kept \u{201C}\(draft.name)\u{201D}.")
+                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.alert)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Name can't be empty. Kept \(draft.name).")
             }
             if state.modeStore.nameConflict(draft.name, excludingID: draft.id) {
                 HStack(alignment: .top, spacing: 7) {
@@ -401,6 +443,7 @@ struct ModeDetailView: View {
                     subtitle: draft.usesAI ? "Your words are rewritten before they're typed."
                                            : "Off. Your words are typed exactly as spoken.") {
             Toggle("Rewrite the transcript with AI", isOn: $draft.usesAI).toggleStyle(.switch).controlSize(.small)
+                .analysisGated(state)
             if draft.usesAI {
                 SubOptions {
                     Picker("Cleanup model", selection: $draft.languageModelID) {
@@ -605,6 +648,26 @@ struct ModeDetailView: View {
             }
             .buttonStyle(FlatSmallButtonStyle())
         }
+    }
+
+    /// Revert an empty or whitespace-only name on commit (submit or focus
+    /// loss) and say so. A non-empty name passes through untouched.
+    static func committedName(_ draft: String, fallback: String) -> (name: String, reverted: Bool) {
+        guard draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return (draft, false)
+        }
+        let kept = fallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? String(localized: "Untitled Mode") : fallback
+        return (kept, true)
+    }
+
+    private func commitName() {
+        let result = Self.committedName(draft.name, fallback: lastGoodName)
+        guard result.reverted else { return }
+        revertingName = true
+        draft.name = result.name
+        lastGoodName = result.name
+        emptyNameHint = true
     }
 
     // MARK: Bindings for optional fields

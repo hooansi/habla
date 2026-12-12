@@ -138,10 +138,7 @@ struct ShellStatusBar: View {
     var body: some View {
         HStack(spacing: 10) {
             PulsingDot(color: live.dotColor, pulses: live.pulses)
-            Text(live.word)
-                .font(NothingFont.ui(13, weight: .semibold))
-                .foregroundStyle(NothingColor.ink)
-                .lineLimit(1)
+            statusWord
             Text(contextText)
                 .font(NothingFont.ui(12.5))
                 .foregroundStyle(NothingColor.soft)
@@ -158,6 +155,39 @@ struct ShellStatusBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Status")
         .accessibilityValue(accessibilityText)
+    }
+
+    /// The state word. In the error state it is a button to the pane that
+    /// fixes the error, like the Home section headers. At rest it is text.
+    @ViewBuilder private var statusWord: some View {
+        if case .error(let message) = live {
+            let destination = Self.destination(forErrorMessage: message)
+            Button {
+                NotificationCenter.default.post(name: .yapShowDestination,
+                                                object: destination.rawValue)
+            } label: {
+                Text(live.word)
+                    .font(NothingFont.ui(13, weight: .semibold))
+                    .foregroundStyle(NothingColor.ink)
+                    .lineLimit(1)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(String(localized: "Open \(destination.label)"))
+            .accessibilityLabel(String(localized: "\(live.word). Open \(destination.label)"))
+        } else {
+            Text(live.word)
+                .font(NothingFont.ui(13, weight: .semibold))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(1)
+        }
+    }
+
+    /// Where an error message is fixed. Model failures land on AI Models;
+    /// everything else (microphone, accessibility, transcription) lands
+    /// on Home, which carries the setup card and the dictate card.
+    static func destination(forErrorMessage message: String) -> AppDestination {
+        message.lowercased().contains("model") ? .models : .home
     }
 
     /// Controls only. Progress lives in the dictate strip below: the wave

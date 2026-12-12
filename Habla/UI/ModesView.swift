@@ -186,6 +186,7 @@ struct ModesView: View {
                 Spacer()
                 Toggle("Auto mode", isOn: $settings.autoContextMode)
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .analysisGated(state)
                     .onChange(of: settings.autoContextMode) { state.controller.refreshActiveMode() }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
@@ -197,7 +198,8 @@ struct ModesView: View {
     }
 
     private func modeRow(_ mode: Mode) -> some View {
-        let isActive = mode.id == state.settings.activeModeID
+        let isActive = mode.id == BuiltInModes.effectiveModeID(
+            activeID: state.settings.activeModeID, autoContextMode: state.settings.autoContextMode)
         // The digit this mode answers to while dictating (press 1-9 mid-sentence) - shown
         // right on the row so the numbering is never a mystery.
         let digit = state.settings.digitModeSwitching
@@ -242,6 +244,7 @@ struct ModesView: View {
                         state.modeStore.update(updated)
                     }))
                     .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    .analysisGated(state)
                     .help(mode.usesAI ? "AI cleanup is on. Switch off to type your words exactly as spoken."
                                       : "Verbatim. Switch on to clean up the transcript with AI.")
                     .accessibilityLabel("AI cleanup for \(mode.name)")

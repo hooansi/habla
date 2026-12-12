@@ -159,11 +159,14 @@ struct SettingsPage<Content: View>: View {
         // The column is fluid: capped at pageWidth, but never wider than the pane.
         // The window floor leaves a 480pt pane; a fixed 680pt column centred itself
         // over the sidebar at small window sizes and lost its container.
-        GeometryReader { geo in
+        // No GeometryReader around the ScrollView: sizing the scroll view
+        // from a reader proposal left the wheel dead in these pages (the
+        // scrollbar still dragged). A flexible maxWidth cap centres the
+        // same column and keeps standard wheel scrolling.
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.gap) { content() }
                 .padding(20)
-                .frame(width: min(Metrics.pageWidth, max(0, geo.size.width - 40)), alignment: .leading)
+                .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
         }
                 .overlay(alignment: .top) {
@@ -185,7 +188,6 @@ struct SettingsPage<Content: View>: View {
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
             }
-        }
         }
     }
 }
@@ -241,6 +243,8 @@ struct SearchField: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(NothingColor.faint)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
             }

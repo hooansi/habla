@@ -111,4 +111,12 @@ enum BuiltInModes {
     static let all: [Mode] = [raw, clean, note, email, message, code]   // Raw leads: it is the default
 
     static func isBuiltIn(_ id: UUID) -> Bool { all.contains { $0.id == id } }
+
+    /// The mode ID that is current right now. With Auto routing on, the
+    /// stored selection is dormant and Auto itself is current, so no real
+    /// mode may wear the Current badge. Mirrors the controller rule in
+    /// `refreshActiveMode`.
+    static func effectiveModeID(activeID: UUID, autoContextMode: Bool) -> UUID {
+        autoContextMode ? auto.id : activeID
+    }
 }
