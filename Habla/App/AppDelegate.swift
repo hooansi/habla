@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -115,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         ud.set(false, forKey: "diag.cleanExit")
         AppDelegate.shared = self
+        // The app uses separate windows, never window tabs. Automatic tabbing
+        // puts "Show Tab Bar" in the View menu; the strip it shows is empty.
+        NSWindow.allowsAutomaticWindowTabbing = false
         // MODEL MIGRATION (1.2.1): the bundled speech model changed from the full Turbo
         // to Turbo Q5. Most users never downloaded the full model - it lived only inside
         // the old app bundle - so after this update their selection points at a file that
@@ -245,17 +249,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let raw = note.object as? String {
                 // A closed main window comes back for the screenshot, ordered front without
                 // activating the app (no focus stolen from whatever the user is doing).
-                if let window = NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain }), !window.isVisible {
+                if let self, let window = mainWindows.first, !window.isVisible {
                     window.orderFront(nil)
-                } else if NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain }) == nil, let self {
+                } else if let self, mainWindows.isEmpty {
                     _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)   // closed window: recreate it
                 }
                 let canonical = AppDestination.allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame }?.rawValue ?? raw
                 NotificationCenter.default.post(name: .yapShowDestination, object: canonical)
             }
         }
-        dnc.addObserver(forName: .init("yap.debug.hidewindow"), object: nil, queue: .main) { _ in
-            NSApp.windows.first(where: { !($0 is NSPanel) && $0.canBecomeMain })?.orderOut(nil)
+        dnc.addObserver(forName: .init("yap.debug.hidewindow"), object: nil, queue: .main) { [weak self] _ in
+            self?.mainWindows.first?.orderOut(nil)
         }
         // Exercise a Quick Edit instruction through the model and log the result; nothing is
         // pasted anywhere. Object: "instruction||text".
@@ -790,9 +794,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Re-show the main window when the user clicks the Dock icon after closing it.
+    /// Returning true with no main window lets SwiftUI recreate the closed
+    /// WindowGroup window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            for window in sender.windows where window.canBecomeMain {
+            for window in mainWindows {
                 window.makeKeyAndOrderFront(nil)
             }
         }
@@ -1841,9 +1847,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showDockIcon && hasOpenMainWindow ? .regular : .accessory
     }
 
-    /// True while a main (non-panel) window is on screen.
+    /// Identifier of the Help window. The help window is an AppKit window,
+    /// so nothing tags it but its creator (HelpWindowController).
+    static let helpWindowID = "habla.help"
+
+    /// True when a window counts as the SwiftUI main window. SwiftUI tags
+    /// scene windows with the scene identifier ("main", "welcome"); the help
+    /// window carries `helpWindowID`. Panels and non-main windows never
+    /// count. An untagged window keeps the old rule until its content is
+    /// tagged, so a window still being created counts for the Dock tile.
+    static func classifyMainWindow(identifier: String?, canBecomeMain: Bool, isPanel: Bool) -> Bool {
+        guard !isPanel, canBecomeMain else { return false }
+        guard let identifier else { return true }
+        return identifier != helpWindowID && identifier != HablaWindow.welcome
+    }
+
+    private func isMainWindow(_ window: NSWindow) -> Bool {
+        Self.classifyMainWindow(identifier: window.identifier?.rawValue,
+                                canBecomeMain: window.canBecomeMain,
+                                isPanel: window is NSPanel)
+    }
+
+    /// Every main window, open or hidden. Empty after the last one closes:
+    /// SwiftUI destroys a closed WindowGroup window.
+    private var mainWindows: [NSWindow] {
+        NSApp.windows.filter { isMainWindow($0) }
+    }
+
+    /// True while a main window is on screen.
     private var hasOpenMainWindow: Bool {
-        NSApp.windows.contains { !($0 is NSPanel) && $0.canBecomeMain && $0.isVisible }
+        mainWindows.contains { $0.isVisible }
     }
 
     /// Set the Dock tile from the setting and the windows now open. Do nothing
@@ -1864,15 +1897,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let center = NotificationCenter.default
         center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
             guard let window = note.object as? NSWindow,
-                  !(window is NSPanel), window.canBecomeMain else { return }
+                  let self, isMainWindow(window) else { return }
             // The window is still on screen in this notification. Check again after it is gone.
-            DispatchQueue.main.async { self?.syncDockIcon() }
+            DispatchQueue.main.async { self.syncDockIcon() }
         }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 guard let window = note.object as? NSWindow,
-                      !(window is NSPanel), window.canBecomeMain else { return }
-                self?.syncDockIcon()
+                      let self, isMainWindow(window) else { return }
+                syncDockIcon()
             }
         }
     }
@@ -1884,7 +1917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Dropping to .accessory deactivates the app and takes its windows off screen with
         // it, so the window the user was just looking at vanished along with the tile.
         // Re-activate and put the main window back once the policy change has settled.
-        let visibleWindows = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }
+        let visibleWindows = mainWindows.filter { $0.isVisible }
         NSApp.setActivationPolicy(Self.dockPolicy(showDockIcon: state.settings.showDockIcon,
                                                   hasOpenMainWindow: hasOpenMainWindow))
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -2008,6 +2041,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func closeMenuPopover() { menuPopover?.performClose(nil) }
+
+    /// Bring the main window forward and navigate in it. The menu bar
+    /// popover and the Help window call this: both live outside the SwiftUI
+    /// scene graph, so `openWindow` is not available to them.
+    ///
+    /// A closed main window does not exist: SwiftUI destroys it, and a
+    /// posted notification reaches nobody. That was the dead "Open window"
+    /// and "Settings" popover buttons. Send the system reopen event (the
+    /// Dock-click event) to recreate the window, then front it and post
+    /// the destination once it exists.
+    func showMainWindow(destination: Notification.Name, object: Any? = nil) {
+        // Close the popover without its restore step: ordering the hidden
+        // windows back would bury the window this call fronts.
+        popoverHiddenWindows = []
+        closeMenuPopover()
+        NSApp.activate(ignoringOtherApps: true)
+        if frontMainWindows() {
+            NotificationCenter.default.post(name: destination, object: object)
+            return
+        }
+        sendReopenEvent()
+        pollForMainWindow(destination: destination, object: object, attemptsLeft: 12)
+    }
+
+    /// Front every main window, un-minimizing first. False when none exist.
+    private func frontMainWindows() -> Bool {
+        let windows = mainWindows
+        guard !windows.isEmpty else { return false }
+        for window in windows {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
+        return true
+    }
+
+    /// The Dock-click event (`aevt`/`reop`), sent to this process. SwiftUI
+    /// answers it by recreating the closed WindowGroup window. The delegate
+    /// handler above never sends it, so there is no loop.
+    private func sendReopenEvent() {
+        let target = NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier)
+        let event = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass),
+                                           eventID: kAEReopenApplication,
+                                           targetDescriptor: target,
+                                           returnID: AEReturnID(-1),
+                                           transactionID: AETransactionID(kAnyTransactionID))
+        _ = try? event.sendEvent(options: .noReply, timeout: -1)
+    }
+
+    /// Wait for the recreated window, front it, then post the destination.
+    /// The post waits a beat: a just-created window may not have subscribed
+    /// to notifications yet. One more reopen event goes out halfway.
+    private func pollForMainWindow(destination: Notification.Name, object: Any?, attemptsLeft: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self else { return }
+            if frontMainWindows() {
+                let name = destination
+                let payload = object
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    NotificationCenter.default.post(name: name, object: payload)
+                }
+                return
+            }
+            if attemptsLeft == 6 { sendReopenEvent() }
+            if attemptsLeft > 1 {
+                pollForMainWindow(destination: destination, object: object, attemptsLeft: attemptsLeft - 1)
+            } else {
+                yapdiag("showMainWindow: no main window after reopen events")
+                NotificationCenter.default.post(name: destination, object: object)
+            }
+        }
+    }
     /// Main windows taken off screen while the menu bar popover is up (see toggleMenuPopover).
     private var popoverHiddenWindows: [NSWindow] = []
 
@@ -2025,7 +2129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // window of ours over the app the user was working in: the Home window flashed up
         // before Insert last handed focus back (2026-10-21). Take the main windows off
         // screen while the popover is up, and put them back BEHIND everything when it closes.
-        popoverHiddenWindows = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.canBecomeMain }
+        popoverHiddenWindows = mainWindows.filter { $0.isVisible }
         for window in popoverHiddenWindows { window.orderOut(nil) }
         NotificationCenter.default.addObserver(forName: NSPopover.didCloseNotification, object: popover, queue: .main) { [weak self] _ in
             guard let self else { return }

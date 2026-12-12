@@ -342,23 +342,9 @@ struct MenuBarView: View {
     // MARK: Helpers
 
     /// The menu bar is a separate scene, so opening the app means bringing the main window
-    /// forward and asking ContentView to switch to the right destination.
+    /// forward and asking ContentView to switch to the right destination. The delegate
+    /// owns the closed-window case (recreate, then navigate); see `showMainWindow`.
     private func openMainWindow(destination: Notification.Name) {
-        NSApp.activate(ignoringOtherApps: true)
-        let existing = NSApp.windows.filter { $0.canBecomeMain }
-        if existing.isEmpty {
-            // The window was CLOSED and SwiftUI destroyed it - makeKeyAndOrderFront has nothing
-            // to raise (this was "the menu bar buttons don't reopen the app"). A reopen event -
-            // the same thing clicking the Dock icon sends - makes SwiftUI recreate the window.
-            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL,
-                                               configuration: NSWorkspace.OpenConfiguration())
-            // Give the new window a beat to exist before ContentView is asked to navigate.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                NotificationCenter.default.post(name: destination, object: nil)
-            }
-            return
-        }
-        for window in existing { window.makeKeyAndOrderFront(nil) }
-        NotificationCenter.default.post(name: destination, object: nil)
+        AppDelegate.shared?.showMainWindow(destination: destination)
     }
 }
