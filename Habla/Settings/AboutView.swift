@@ -74,7 +74,10 @@ struct AboutView: View {
                 .frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+        // Not combined: merging the hero into one accessibility element
+        // makes its text unselectable with the mouse. The decorative
+        // mark hides itself in AboutHero below.
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: Why did I build this?
@@ -147,6 +150,7 @@ private struct AboutHero: View {
         TimelineView(.animation(minimumInterval: 1.0 / 10.0, paused: reduceMotion || activeState == .inactive)) { _ in
             AnimatedMark(size: 84, tint: NothingColor.ink)
                 .frame(width: 104, height: 104)
+                .accessibilityHidden(true)
         }
     }
 }

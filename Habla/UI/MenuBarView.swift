@@ -22,6 +22,8 @@ struct MenuBarView: View {
         .padding(14)
         .frame(width: 340)
         .focusEffectDisabled()   // nothing pre-selected when the popover opens
+        // Recent dictation text stays selectable here as in the main window.
+        .textSelection(.enabled)
         .yapWindowBackground()
         // Same theme accent as the main window: on switches read yellow.
         .tint(NothingColor.accent)

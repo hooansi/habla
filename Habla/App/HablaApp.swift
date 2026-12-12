@@ -20,6 +20,11 @@ struct HablaApp: App {
     var body: some Scene {
         WindowGroup(id: HablaWindow.main) {
             ContentView()
+                // Plain Text is not selectable by default on macOS. Opt in at
+                // the root so every tile, caption, and dictation can be
+                // drag-selected and double-clicked to copy. Controls
+                // (buttons, chips, pickers) stay click-only.
+                .textSelection(.enabled)
                 .environment(appDelegate.state)
                 // The floor a laptop can actually use: sidebar at its 190 pt minimum plus a
                 // detail pane whose rows stack (AdaptiveRow), and a height the welcome
@@ -38,6 +43,7 @@ struct HablaApp: App {
         // large default size and could never be smaller than the app itself.
         Window("Habla · Setup", id: HablaWindow.welcome) {
             WelcomeWindowRoot()
+                .textSelection(.enabled)
                 .environment(appDelegate.state)
         }
         .windowResizability(.contentMinSize)
