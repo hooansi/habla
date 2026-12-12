@@ -378,9 +378,6 @@ struct BadgeRow<Trailing: View>: View {
             Spacer(minLength: Space.s)
             trailing()
         }
-        // Not combined: merging the row into one accessibility element
-        // makes its title and subtitle unselectable with the mouse.
-        .accessibilityElement(children: .contain)
     }
 }
 

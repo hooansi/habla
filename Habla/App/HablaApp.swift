@@ -20,10 +20,7 @@ struct HablaApp: App {
     var body: some Scene {
         WindowGroup(id: HablaWindow.main) {
             ContentView()
-                // Plain Text is not selectable by default on macOS. Opt in at
-                // the root so every tile, caption, and dictation can be
-                // drag-selected and double-clicked to copy. Controls
-                // (buttons, chips, pickers) stay click-only.
+                // Not selectable by default: opt in at the root.
                 .textSelection(.enabled)
                 .environment(appDelegate.state)
                 // The floor a laptop can actually use: sidebar at its 190 pt minimum plus a

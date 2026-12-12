@@ -256,9 +256,6 @@ struct MicHealthReadout: View {
             Text(health.advice).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        // Not combined: merging the readout into one accessibility
-        // element makes its text unselectable with the mouse.
-        .accessibilityElement(children: .contain)
     }
 }
 

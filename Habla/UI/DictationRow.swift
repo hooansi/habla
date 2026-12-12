@@ -91,27 +91,20 @@ struct DictationRow: View {
 
     // The copy target: text, meta, playback progress. Details sit
     // outside it, so clicks on stage text or the editor never copy.
+    // The text selects on drag/double-click; taps elsewhere copy all.
     private var copyTarget: some View {
         VStack(alignment: .leading, spacing: 8) {
-            recordText
+            Text(record.finalText)
+                .font(NothingFont.ui(13.5))
+                .foregroundStyle(NothingColor.ink)
+                .lineLimit(2)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
             metaLine
             if isPlaying { progressLine }
         }
         .contentShape(Rectangle())
         .onTapGesture { copy() }
-    }
-
-    /// Selectable on Home and in History: drag to select part of the text,
-    /// double-click to select a word, right-click to copy the selection.
-    /// Clicking the text places the caret; clicking the rest of the card
-    /// still hits the tap-to-copy target and copies the whole dictation.
-    private var recordText: some View {
-        Text(record.finalText)
-            .font(NothingFont.ui(13.5))
-            .foregroundStyle(NothingColor.ink)
-            .lineLimit(2)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// History spans days, so its meta carries the date; Home is today.

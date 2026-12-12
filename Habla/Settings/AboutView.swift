@@ -74,10 +74,6 @@ struct AboutView: View {
                 .frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity)
-        // Not combined: merging the hero into one accessibility element
-        // makes its text unselectable with the mouse. The decorative
-        // mark hides itself in AboutHero below.
-        .accessibilityElement(children: .contain)
     }
 
     // MARK: Why did I build this?

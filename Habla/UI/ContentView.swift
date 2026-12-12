@@ -258,9 +258,6 @@ struct ContentView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(NothingColor.cardAlt))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
             .padding(.top, 10)
-            // Not combined: merging the footer into one accessibility
-            // element makes its text unselectable with the mouse.
-            .accessibilityElement(children: .contain)
         }
         .padding(.horizontal, 10)
         // The titlebar row above already reserves the traffic-light height.
