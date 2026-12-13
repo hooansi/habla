@@ -3439,16 +3439,40 @@ final class DictationController {
     // MARK: AI actions (on selected text)
 
     /// Run a one-shot AI action's instructions over arbitrary text (e.g. the current selection).
-    enum AIActionError: Error { case notAnEdit, declined }
+    enum AIActionError: Error { case notAnEdit, declined, timedOut }
+
+    /// Why a model-backed AI action fell back to the input text after the
+    /// budget. Callers show this reason verbatim (Utility card caption,
+    /// selection-action status). Same wording as the cleanup timeout.
+    static func aiActionTimeoutReason() -> String {
+        String(localized: "timed out after \(Int(cleanupBudgetSeconds))s; generation stopped")
+    }
 
     func applyAIAction(instructions: String, to text: String, modelID: String? = nil) async throws -> String {
         var action = Mode(name: "Action", usesAI: true, instructions: instructions)
         action.isEditAction = true
         if let modelID { action.languageModelID = modelID }
         guard let transformer = cleanupTransformer(for: action) else { return text }
-        let out = FoundationModelsTransformer.stripEditScaffolding(
-            try await transformer.transform(text, mode: action, context: TransformContext(userName: promptUserName(for: action))),
-            selection: text)
+        // The 30s cleanup budget (#104) covers one-shot actions too. Past
+        // the deadline the work task is cancelled, which cancels the llama
+        // token (or stops the Apple response). The caller keeps the
+        // original text and shows the reason. A wedged engine fails fast
+        // inside the budget and its reason passes through unchanged.
+        let userName = promptUserName(for: action)
+        let rawOut: String
+        switch await Self.budgetedOutcome(seconds: Self.cleanupBudgetSeconds, work: {
+            try await transformer.transform(text, mode: action,
+                                            context: TransformContext(userName: userName))
+        }) {
+        case .value(let value):
+            rawOut = value
+        case .timedOut:
+            yapdiag("aiAction: exceeded \(Int(Self.cleanupBudgetSeconds))s budget, generation cancelled, keeping original text")
+            throw AIActionError.timedOut
+        case .failed(let error):
+            throw error
+        }
+        let out = FoundationModelsTransformer.stripEditScaffolding(rawOut, selection: text)
         yapdiag("aiAction: instruction=\(instructions.prefix(80).debugDescription) in=\(text.prefix(80).debugDescription) out=\(out.prefix(120).debugDescription)")
         if FoundationModelsTransformer.echoesInstruction(out, instruction: instructions, selection: text) {
             yapdiag("aiAction: output echoes the instruction - not an edit")

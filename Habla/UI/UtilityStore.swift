@@ -42,6 +42,9 @@ final class UtilityStore {
     var actionOutput = ""
     var actionID: UUID?
     var actionBusy = false
+    /// Why the last AI action run fell back to the input text. Nil for a
+    /// real result. The card shows this reason above the output.
+    var actionFallback: String?
 
     /// Start a new file load. The caller validates the picked or dropped
     /// file first and passes the rejection message, if any. A rejected load
@@ -81,6 +84,13 @@ final class UtilityStore {
         return String(localized: "Raw transcript — cleanup unavailable: \(fileFallback)")
     }
 
+    /// The fallback caption for the AI action card. Nil for a real result.
+    /// The output then holds the input text unchanged.
+    var actionFallbackCaption: String? {
+        guard let actionFallback else { return nil }
+        return String(localized: "Original text — AI action unavailable: \(actionFallback)")
+    }
+
     /// Map a controller file stage onto the store stage.
     func noteFileStage(_ stage: DictationController.FileStage) {
         switch stage {
@@ -100,5 +110,6 @@ final class UtilityStore {
         transformFallback = nil
         actionInput = ""
         actionOutput = ""
+        actionFallback = nil
     }
 }
