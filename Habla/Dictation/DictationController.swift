@@ -682,15 +682,22 @@ final class DictationController {
             // dead, sample shows the main thread parked in engine start). Run it detached with
             // its own timeout; on timeout the session fails visibly and the next one gets a
             // fresh engine, while the UI stays alive throughout.
+            // BUDGETS (QA8): the recorder enforces a prepare budget and a start
+            // budget per attempt. A retry that succeeds inside its own budgets
+            // is accepted even when total time passes the old 5 s mark. The
+            // outer timeout is the recorder total budget. It only releases
+            // the UI on a truly wedged arm. On throw or timeout the failed-arm
+            // cleanup releases the route; stop() alone returned at once when
+            // no session went live and left the tossed engine running.
             let recorder = self.recorder
             do {
-                try await Self.withArmTimeout(seconds: 5) {
+                try await Self.withArmTimeout(seconds: AudioRecorder.armTotalBudgetSeconds) {
                     try await Task.detached(priority: .userInitiated) {
                         try recorder.start(onBuffer: recorderBuffer, onLevel: recorderLevel, writeTo: audioURL)
                     }.value
                 }
             } catch {
-                recorder.startFreshNextSession = true   // the hung/failed engine is poisoned
+                recorder.cleanupFailedArm()   // release the failed/timed-out route; next start gets a fresh engine
                 failedAtRecorderStart = true
                 throw error
             }
