@@ -71,6 +71,17 @@ final class ModeStore {
 
     func mode(withID id: UUID) -> Mode? { modes.first { $0.id == id } }
 
+    /// Whether Auto routing may pick this session's mode. Precedence: an explicit
+    /// per-app binding for the frontmost app beats Auto; Auto beats the stored
+    /// active mode. A binding whose mode no longer exists does not count.
+    func autoRoutingApplies(autoContextMode: Bool, appBundleID: String?, overrides: [String: UUID]) -> Bool {
+        guard autoContextMode else { return false }
+        if let bundleID = appBundleID, let overrideID = overrides[bundleID], mode(withID: overrideID) != nil {
+            return false
+        }
+        return true
+    }
+
     /// Resolve the mode to use, honoring per-app overrides when present.
     func resolvedMode(activeID: UUID, appBundleID: String?, overrides: [String: UUID]) -> Mode {
         if let bundleID = appBundleID, let overrideID = overrides[bundleID], let m = mode(withID: overrideID) {

@@ -108,6 +108,9 @@ final class DictationController {
     private(set) var isPaused = false
     /// Auto mode: a mid-dictation digit pick suspends auto routing for THIS session only.
     private var sessionAutoSuspended = false
+    /// True when the frontmost app has an explicit mode binding: the binding wins
+    /// over Auto routing for this session (QA4 M3).
+    private var sessionAppBindingWins = false
     /// Live typing (experimental): when this session qualifies, newly FINALIZED words are typed
     /// at the cursor while dictation continues. `liveTypedText` is everything already typed, so
     /// finish() can deliver only the remainder and can never duplicate what's on screen.
@@ -447,6 +450,9 @@ final class DictationController {
                                           overrides: settings.perAppModeOverrides)
         sessionMode = mode
         sessionAutoSuspended = false
+        sessionAppBindingWins = !modeStore.autoRoutingApplies(autoContextMode: settings.autoContextMode,
+                                                              appBundleID: bundleID,
+                                                              overrides: settings.perAppModeOverrides)
         // Live typing now arms for EVERY insert-at-cursor session, including AI and Auto modes
         // (the old raw-only gate made the toggle appear to do nothing for anyone using Auto).
         // For AI sessions the stream is typed live and finish() reconciles: when cleanup changed
@@ -457,8 +463,9 @@ final class DictationController {
             && !sessionStartedFromSelf && AXIsProcessTrusted()
         if sessionLiveTyping { yapdiag("live typing: armed for this session (AI=\(mode.usesAI || settings.autoContextMode))") }
         // With Auto routing on, the UI keeps saying "Auto"; sessionMode stays the resolved real
-        // mode as the routing fallback.
-        activeMode = settings.autoContextMode ? BuiltInModes.auto : mode
+        // mode as the routing fallback. An explicit app binding wins over Auto, so the
+        // UI names the bound mode instead.
+        activeMode = (settings.autoContextMode && !sessionAppBindingWins) ? BuiltInModes.auto : mode
         sessionBundleID = bundleID
         // Selected-text is a synchronous Accessibility IPC that can stall on a busy target
         // app; read it off the main actor so it never delays the start of recording.
@@ -968,6 +975,7 @@ final class DictationController {
                 // Post-transcription analysis (the whole mode/AI system) is the master switch.
                 // OFF = extremely rapid transcription: no Auto routing, no cleanup, raw verbatim.
                 if settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended,
+                   !sessionAppBindingWins,
                    !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     var extras: [String] = []
 
@@ -2362,7 +2370,8 @@ final class DictationController {
     /// directive, stripped later, from pulling different words into them), or
     /// a deterministic stage already settles the prefix.
     private func startEarlyVerdict(engine: WhisperEngine) -> Task<AutoContext.Verdict, Never>? {
-        guard settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended else { return nil }
+        guard settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended,
+              !sessionAppBindingWins else { return nil }
         let prefix = engine.committedTextSnapshot
         guard prefix.count >= 500, AutoContext.screen(prefix) == nil,
               AutoContext.destinationBias(bundleID: sessionBundleID) == nil else { return nil }
@@ -2394,7 +2403,7 @@ final class DictationController {
     /// no-name prompt branch applies, which explicitly forbids invented signatures.
     /// The name as it should be written: a name typed all in lowercase ("ryleigh") is
     /// capitalized; anything with its own casing ("McKay", "deVries") is kept exactly.
-    static func displayName(_ raw: String) -> String {
+    nonisolated static func displayName(_ raw: String) -> String {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name == name.lowercased() else { return name }
         return name.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
@@ -2431,13 +2440,23 @@ final class DictationController {
     }
 
     private func promptUserName(for mode: Mode) -> String? {
+        Self.signingName(for: mode, configuredName: settings.userName)
+    }
+
+    /// The name a cleanup prompt may carry, or nil. Nil (not "") when no name is
+    /// configured: an empty string is non-nil, so it used to skip the no-name
+    /// prompt branch's signature ban and disable the unauthorized-signoff strip,
+    /// letting the model invent a signer ("John") with nothing to stop it (QA4 M4).
+    nonisolated static func signingName(for mode: Mode, configuredName: String) -> String? {
         // Match explicit signing LANGUAGE only. Loose words backfire: Clean Up's instructions
         // mention "email addresses", and matching on "email" handed the name to Phi, which
         // promptly signed a plain cleanup with it.
         let signingWords = ["sign-off", "signoff", "signature", "sign as", "sign the", "sign it"]
         let wantsSignature = mode.id == BuiltInModes.email.id
             || signingWords.contains { mode.instructions.localizedCaseInsensitiveContains($0) }
-        return wantsSignature ? Self.displayName(settings.userName) : nil
+        guard wantsSignature else { return nil }
+        let name = displayName(configuredName)
+        return name.isEmpty ? nil : name
     }
 
     private func cleanupTransformer(for mode: Mode) -> (any TextTransformer)? {
@@ -2513,18 +2532,44 @@ final class DictationController {
     /// optional dash) was invented by the model - drop it. Only fires when the raw dictation
     /// didn't itself end with the name.
     private func stripUnauthorizedSignoff(_ cleaned: String, raw: String) -> String {
-        let name = settings.userName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return cleaned }
+        let stripped = Self.stripUnauthorizedSignoff(cleaned, raw: raw,
+                                                     configuredName: settings.userName)
+        if stripped != cleaned {
+            yapdiag("cleanup: stripped unauthorized sign-off")
+        }
+        return stripped
+    }
+
+    /// Pure form of the sign-off backstop. A trailing line that is ONLY a name
+    /// (optional dash) is invented when the raw dictation did not end with that
+    /// name. With a configured name it must be that name; with NO name configured
+    /// any standalone capitalized name line goes (QA4 M4: the model signed
+    /// "John" and the old guard no-oped on the empty name). A bare closing line
+    /// ("Best,") above a stripped name goes with it. Never empties the text.
+    nonisolated static func stripUnauthorizedSignoff(_ cleaned: String, raw: String, configuredName: String) -> String {
+        let configured = configuredName.trimmingCharacters(in: .whitespacesAndNewlines)
         var lines = cleaned.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard let last = lines.last?.trimmingCharacters(in: .whitespaces), !last.isEmpty else { return cleaned }
-        let stripped = last.drop(while: { "-\u{2013}\u{2014} ".contains($0) })
-        guard stripped.caseInsensitiveCompare(name) == .orderedSame else { return cleaned }
-        let rawTail = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawTail.lowercased().hasSuffix(name.lowercased()) else { return cleaned }
-        lines.removeLast()
         while let tail = lines.last, tail.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
-        yapdiag("cleanup: stripped unauthorized sign-off \u{201C}\(last)\u{201D}")
-        return lines.joined(separator: "\n")
+        guard let last = lines.last?.trimmingCharacters(in: .whitespaces), !last.isEmpty else { return cleaned }
+        let core = last.drop(while: { "-\u{2013}\u{2014} ".contains($0) })
+        let namePattern = "^[A-Z][A-Za-z'-]{1,29}$"
+        guard core.range(of: namePattern, options: .regularExpression) != nil else { return cleaned }
+        if !configured.isEmpty, core.caseInsensitiveCompare(configured) != .orderedSame { return cleaned }
+        let rawTail = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !rawTail.hasSuffix(core.lowercased()) else { return cleaned }
+        var cut = lines.count - 1
+        // A bare closing line above the invented name is part of the same signature.
+        if cut >= 2 {
+            let above = lines[cut - 1].trimmingCharacters(in: .whitespaces).lowercased()
+            let closings: Set<String> = ["best,", "best", "best regards,", "best regards", "regards,",
+                                         "regards", "thanks,", "thanks", "thank you,", "thank you",
+                                         "cheers,", "cheers", "sincerely,", "sincerely", "warmly,", "warmly"]
+            if closings.contains(above) { cut -= 1 }
+        }
+        var kept = Array(lines[..<cut])
+        while let tail = kept.last, tail.trimmingCharacters(in: .whitespaces).isEmpty { kept.removeLast() }
+        guard !kept.isEmpty else { return cleaned }
+        return kept.joined(separator: "\n")
     }
 
 #if DEBUG

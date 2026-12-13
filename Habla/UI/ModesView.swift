@@ -105,7 +105,7 @@ struct ModesView: View {
                 Section {
                     HStack(spacing: 7) {
                         Image(systemName: "hand.tap.fill").font(.system(size: 11)).foregroundStyle(NothingColor.faint)
-                        Text("Click any mode to edit its prompt, model, dictionaries, and output.")
+                        Text("Click a mode to edit it. Right-click a mode for Move, Duplicate, and more.")
                             .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
                             .fixedSize(horizontal: false, vertical: true)
                     }
