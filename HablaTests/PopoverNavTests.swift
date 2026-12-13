@@ -29,18 +29,22 @@ final class PopoverNavTests: XCTestCase {
         XCTAssertTrue(ContentView.railDestinations.contains(.utility))
     }
 
-    /// The highlighted rail item must match the visible page. The Settings
-    /// pages render the Settings page itself, so Settings stays lit for them.
-    /// Statistics, AI Actions, and Commands are their own pages with no rail
-    /// item: lighting History or Modes for them claimed the wrong page was
-    /// on screen (QA3 047/067/091), so they map to nil — no rail highlight.
+    /// Every page lights exactly one rail item: its own, or the rail page
+    /// that leads to it. Sub-pages keep their parent lit — the Settings
+    /// tabs light Settings (they render the Settings page itself), the
+    /// mode editor lights Modes (it is a Modes navigation push), AI
+    /// Actions and Voice Commands light Modes (the mode editor is their
+    /// only entry), and Statistics lights Home (Home's Today tiles open
+    /// it through "Full statistics"; the History entry is a sheet that
+    /// never changes destination). QA4 flagged the old nil mapping for
+    /// Statistics/Actions/Commands as inconsistent with the editor.
     func testRailParentMatchesVisiblePage() {
         XCTAssertEqual(ContentView.railParent(for: .home), .home)
         XCTAssertEqual(ContentView.railParent(for: .history), .history)
-        XCTAssertNil(ContentView.railParent(for: .stats))
+        XCTAssertEqual(ContentView.railParent(for: .stats), .home)
         XCTAssertEqual(ContentView.railParent(for: .modes), .modes)
-        XCTAssertNil(ContentView.railParent(for: .actions))
-        XCTAssertNil(ContentView.railParent(for: .commands))
+        XCTAssertEqual(ContentView.railParent(for: .actions), .modes)
+        XCTAssertEqual(ContentView.railParent(for: .commands), .modes)
         XCTAssertEqual(ContentView.railParent(for: .dictionaries), .dictionaries)
         XCTAssertEqual(ContentView.railParent(for: .utility), .utility)
         XCTAssertEqual(ContentView.railParent(for: .settings), .settings)
@@ -48,13 +52,11 @@ final class PopoverNavTests: XCTestCase {
         XCTAssertEqual(ContentView.railParent(for: .quickEdit), .settings)
         XCTAssertEqual(ContentView.railParent(for: .models), .settings)
         XCTAssertEqual(ContentView.railParent(for: .energy), .settings)
-        // Every destination either highlights its own rail item or none at
-        // all — never a different place that is not on screen.
+        // Every destination highlights a rail item — never none, and never
+        // a place with no rail item.
         for dest in AppDestination.allCases {
-            if let parent = ContentView.railParent(for: dest) {
-                XCTAssertTrue(ContentView.railDestinations.contains(parent),
-                              "\(dest) maps off the rail to \(parent)")
-            }
+            XCTAssertTrue(ContentView.railDestinations.contains(ContentView.railParent(for: dest)),
+                          "\(dest) maps off the rail to \(ContentView.railParent(for: dest))")
         }
     }
 

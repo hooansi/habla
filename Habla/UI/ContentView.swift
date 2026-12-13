@@ -215,18 +215,20 @@ struct ContentView: View {
     /// General, Quick Edit into Advanced, Models and Energy are tabs, and
     /// AI Actions and Voice Commands link from the mode editor.
 
-    /// The rail item that owns a page, or nil when the page has no rail item.
-    /// The Settings-folded pages render the Settings page itself, so Settings
-    /// stays lit for them. Statistics, AI Actions, and Commands are their own
-    /// pages: lighting History or Modes for them claimed the wrong page was on
-    /// screen (QA3 047/067/091), so they highlight nothing. The highlight must
-    /// match the visible page.
-    static func railParent(for destination: AppDestination) -> AppDestination? {
+    /// The rail item that owns a page. Every page lights exactly one rail
+    /// item: its own, or the rail page that leads to it. Sub-pages keep
+    /// their parent lit — the Settings-folded pages render the Settings
+    /// page itself, the mode editor is a Modes push, AI Actions and Voice
+    /// Commands open from the mode editor, and Statistics opens from
+    /// Home's Today tiles. One policy for every sub-page (QA4).
+    static func railParent(for destination: AppDestination) -> AppDestination {
         switch destination {
         case .home, .utility, .history, .modes, .dictionaries, .settings:
             return destination
-        case .stats, .actions, .commands:
-            return nil
+        case .stats:
+            return .home
+        case .actions, .commands:
+            return .modes
         case .dictation, .quickEdit, .models, .energy:
             return .settings
         }
