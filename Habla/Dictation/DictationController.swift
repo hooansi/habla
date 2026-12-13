@@ -260,7 +260,7 @@ final class DictationController {
         self.permissions = permissions
         self.models = models
         let mode = modeStore.mode(withID: settings.activeModeID) ?? BuiltInModes.raw
-        self.activeMode = mode
+        self.activeMode = Self.restingMode(autoContextMode: settings.autoContextMode, stored: mode)
         self.sessionMode = mode
     }
 
@@ -293,8 +293,11 @@ final class DictationController {
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) { phase = new }
         // Dictation over (or never started): hand the mic tap back to a
-        // wanted Settings meter. Preview instances must not touch it.
+        // wanted Settings meter, and restore the resting mode so no surface
+        // keeps naming the finished session's resolved mode. Preview
+        // instances must not touch either.
         if new == .idle, !isPreviewInstance {
+            restoreRestingMode()
             InputLevelMonitor.shared.resume()
         }
         // Keep any loading/status detail during the finishing pipeline; clear it everywhere else.
@@ -313,15 +316,27 @@ final class DictationController {
 
     // MARK: Mode selection
 
+    /// The mode every surface names at rest. With Auto routing on, "Auto" IS
+    /// the active mode as far as the UI is concerned; the stored
+    /// activeModeID keeps the user's last real mode for when Auto turns off.
+    /// A running session may name its resolved mode instead (per-app
+    /// override, one-off switch); idle always returns here, so the header,
+    /// panel, and popover agree at rest and after relaunch.
+    static func restingMode(autoContextMode: Bool, stored: Mode) -> Mode {
+        autoContextMode ? BuiltInModes.auto : stored
+    }
+
+    private func restoreRestingMode() {
+        activeMode = Self.restingMode(
+            autoContextMode: settings.autoContextMode,
+            stored: modeStore.mode(withID: settings.activeModeID) ?? BuiltInModes.raw)
+    }
+
     func refreshActiveMode() {
-        // With Auto routing on, "Auto" IS the active mode as far as the UI is concerned; the
-        // stored activeModeID keeps the user's last real mode for when Auto is turned off.
-        if settings.autoContextMode {
-            activeMode = BuiltInModes.auto
-            return
+        restoreRestingMode()
+        if !settings.autoContextMode, settings.aiCleanupEnabled, activeMode.usesAI {
+            aiTransformer.prewarm(instructions: activeMode.instructions)
         }
-        activeMode = modeStore.mode(withID: settings.activeModeID) ?? BuiltInModes.raw
-        if settings.aiCleanupEnabled, activeMode.usesAI { aiTransformer.prewarm(instructions: activeMode.instructions) }
     }
 
     /// Deliberate selection (menus, panel): picking Auto turns Auto routing on; picking any real

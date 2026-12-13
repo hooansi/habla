@@ -49,6 +49,17 @@ struct StatsView: View {
             : String(localized: "\(count) dictations since \(firstDate.formatted(date: .abbreviated, time: .omitted))")
     }
 
+    /// The speaking-pace tile value, with its unit. A bare number reads
+    /// as a count, so the tile always names words per minute.
+    static func paceValueText(wpm: Int) -> String {
+        wpm > 0 ? "\(wpm) wpm" : "-"
+    }
+
+    /// One chart bar, spoken: the day plus the word count with its unit.
+    static func dayWordsLabel(day: Date, words: Int) -> String {
+        "\(day.formatted(.dateTime.month(.abbreviated).day())), \(ShellStatusBar.wordsText(words))"
+    }
+
     private func header(_ stats: Stats) -> some View {
         HStack(spacing: 10) {
             IconBadge(symbol: "chart.bar.xaxis", tint: .accentColor, size: 32)
@@ -84,7 +95,7 @@ struct StatsView: View {
             ("text.bubble", s.count.formatted(), String(localized: "Dictations"), .accentColor),
             ("textformat.abc", s.totalWords.formatted(), String(localized: "Words spoken"), .accentColor),
             ("clock", Stats.duration(s.totalSeconds), String(localized: "Time speaking"), .accentColor),
-            ("speedometer", s.wpm > 0 ? "\(s.wpm)" : "-", String(localized: "Speaking pace"), .accentColor),
+            ("speedometer", Self.paceValueText(wpm: s.wpm), String(localized: "Speaking pace"), .accentColor),
         ]
         return HStack(spacing: 10) {
             ForEach(items, id: \.2) { item in
@@ -96,6 +107,7 @@ struct StatsView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .innerWell(radius: Metrics.innerRadius)
+                .accessibilityElement(children: .combine)
             }
         }
         .padding(Metrics.cardPad)
@@ -111,6 +123,7 @@ struct StatsView: View {
                         y: .value("Words", point.words))
                     .foregroundStyle(Color.accentColor.opacity(selectedDay != nil && Calendar.current.isDate(selectedDay!, inSameDayAs: point.day) ? 1.0 : 0.6))
                     .cornerRadius(2)
+                    .accessibilityLabel(Self.dayWordsLabel(day: point.day, words: point.words))
                 // The readout rides ON the chart as a tooltip over the selected day - not a
                 // caption below it.
                 if let day = selectedDay, Calendar.current.isDate(day, inSameDayAs: point.day) {
