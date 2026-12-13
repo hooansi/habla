@@ -20,6 +20,12 @@ enum TextInserter {
         /// nothing. The text is on the clipboard instead, and it STAYS there:
         /// no clipboard restore may follow, or the text exists nowhere.
         case copiedNoPasteTarget
+        /// Insertion was asked for, but Accessibility trust is missing.
+        /// macOS drops synthetic keys without trust, so no paste or type
+        /// can land in another app. The text is on the clipboard instead,
+        /// and it STAYS there: no restore may follow. This case names the
+        /// cause; `.copiedNoPasteTarget` blames the target surface.
+        case copiedNeedsAccessibility
     }
 
     @discardableResult
@@ -52,6 +58,14 @@ enum TextInserter {
         if let expectedPID { return frontmostPID == expectedPID }
         guard let frontmostPID else { return false }
         return frontmostPID != selfPID
+    }
+
+    /// Whether synthetic keys may land at all, as a pure trust decision.
+    /// Without Accessibility trust macOS silently drops posted keys, so a
+    /// paste or a type delivers nothing while looking delivered. A
+    /// clipboard-only method posts no keys and needs no trust.
+    nonisolated static func canPostKeys(accessibilityTrusted: Bool, method: InsertionMethod) -> Bool {
+        method == .clipboardOnly || accessibilityTrusted
     }
 
     static func setClipboard(_ text: String) {
@@ -103,6 +117,20 @@ enum TextInserter {
             setClipboard(text)
             lastDelivered = text
             return .copiedNoPasteTarget
+        }
+        // ACCESSIBILITY GATE: without trust, macOS drops the posted keys.
+        // The paste or type below would land nowhere, yet this path used
+        // to return `.inserted` and the caller recorded `pasted` (QA7 M1:
+        // Insert Last into TextEdit, diag `AXTrusted=false`, document
+        // unchanged, outcome flipped to pasted). `finish()` gated before
+        // delivery and stayed honest; the re-insert paths did not. Gate
+        // here, at the source, so every caller is honest. The text stays
+        // on the clipboard; no restore follows on this path.
+        if !canPostKeys(accessibilityTrusted: AXIsProcessTrusted(), method: method) {
+            yapdiag("insert: no Accessibility trust; keys would be dropped - copied to clipboard instead")
+            setClipboard(text)
+            lastDelivered = text
+            return .copiedNeedsAccessibility
         }
         // What actually landed, AFTER adaptation - the only string a later "scratch that"
         // can delete by length (adapt can add or drop a space or a period).
