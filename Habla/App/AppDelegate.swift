@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let digitTap = DigitKeyTap()
     /// Registered only while dictating (opt-in): a bare Esc that cancels on a quick double tap.
     private let cancelKey = HotkeyManager()
+    /// True while Escape stands down for a modal save/open panel (QA7 L-a).
+    private var escapeStoodDownForPanel = false
     /// Escape while a push-to-talk trigger is held: Carbon matches modifiers
     /// exactly and never fires then, so this tap owns the held-modifier case.
     private let escapeTap = EscapeKeyTap()
@@ -264,6 +266,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         cancelKey.onKeyDown = { [weak self] in self?.handleCancelKey() }
         escapeTap.onEscape = { [weak self] in self?.handleCancelKey() }
+        // A modal save/open panel owns Escape while it is key (QA7 L-a).
+        // Stand the cancel key down when the panel takes key status.
+        // Arm it again when a plain window takes key status.
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification,
+                                               object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if Self.isSavePanelWindow(note.object as? NSWindow) {
+                    guard !self.escapeStoodDownForPanel else { return }
+                    self.escapeStoodDownForPanel = true
+                    self.disarmCancelKey()
+                    yapdiag("escKey: stood down while a save/open panel is key")
+                } else if self.escapeStoodDownForPanel {
+                    self.escapeStoodDownForPanel = false
+                    if self.state.controller.isRecording {
+                        self.armCancelKey()
+                    } else if self.state.controller.isBusy {
+                        self.armCancelKey(force: true)
+                    }
+                    yapdiag("escKey: rearmed after save/open panel")
+                }
+            }
+        }
         NotificationCenter.default.addObserver(forName: .yapTranscribeFile, object: nil, queue: .main) { [weak self] _ in
             self?.transcribeFileFromPicker()
         }
@@ -1854,6 +1879,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// so a stuck transcription/cleanup can always be cancelled with the keyboard.
     private func armCancelKey(force: Bool = false) {
         guard force || state.settings.cancelOnDoubleEscape else { return }
+        // Never arm under a modal save/open panel. The key window
+        // observer rearms when a plain window takes key status (QA7 L-a).
+        guard !Self.isSavePanelWindow(NSApp.keyWindow) else {
+            escapeStoodDownForPanel = true
+            yapdiag("escKey: not armed, a save/open panel is key")
+            return
+        }
         lastEscapeAt = nil
         let ok = cancelKey.register(KeyCombo(keyCode: 53, modifiers: 0))   // Esc, no modifiers
         yapdiag("escKey: armed=\(ok)")
@@ -1929,6 +1961,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// off and the tile stays away even with a window open.
     static func dockPolicy(showDockIcon: Bool, hasOpenMainWindow: Bool) -> NSApplication.ActivationPolicy {
         showDockIcon && hasOpenMainWindow ? .regular : .accessory
+    }
+
+    /// True when a window is a modal save or open panel. An open panel
+    /// subclasses a save panel, so one check covers both. Escape
+    /// belongs to that panel while it is up (QA7 L-a).
+    nonisolated static func isSavePanelWindow(_ window: NSWindow?) -> Bool {
+        window is NSSavePanel
     }
 
     /// Identifier of the Help window. The help window is an AppKit window,
@@ -2230,6 +2269,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleCancelKey() {
+        // Belt and braces: a queued tap callback can land after the
+        // panel took key status. The panel must receive Escape itself.
+        if Self.isSavePanelWindow(NSApp.keyWindow) {
+            yapdiag("escKey: stood down, a save/open panel is key")
+            return
+        }
         yapdiag("escKey: FIRED phase=\(state.controller.phase.userFacingLabel)")
         // A Quick Edit mid-APPLY is cancelled here too (its session already ended, so
         // controller.cancel() alone wouldn't reach it) - this replaced the old

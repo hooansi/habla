@@ -433,7 +433,7 @@ extension SystemMuffle {
         rate >= 40000 && channels >= 2
     }
 
-    static func defaultOutput() -> OutputInfo? {
+    nonisolated static func defaultOutput() -> OutputInfo? {
         guard let id = systemDevice(kAudioHardwarePropertyDefaultOutputDevice),
               let uid = string(id, kAudioDevicePropertyDeviceUID) else { return nil }
         let transport = uint32(id, kAudioDevicePropertyTransportType) ?? 0
@@ -446,7 +446,7 @@ extension SystemMuffle {
             isRunning: (uint32(id, kAudioDevicePropertyDeviceIsRunningSomewhere) ?? 0) != 0)
     }
 
-    static func processObject(forPID pid: pid_t) -> AudioObjectID? {
+    nonisolated static func processObject(forPID pid: pid_t) -> AudioObjectID? {
         var addr = address(kAudioHardwarePropertyTranslatePIDToProcessObject)
         var input = pid, object: AudioObjectID = 0
         var size = UInt32(MemoryLayout<AudioObjectID>.size)
@@ -464,12 +464,12 @@ extension SystemMuffle {
     }
 
     @available(macOS 14.2, *)
-    static func tapUID(_ tapID: AudioObjectID) -> String? {
+    nonisolated static func tapUID(_ tapID: AudioObjectID) -> String? {
         string(tapID, kAudioTapPropertyUID)
     }
 
     @available(macOS 14.2, *)
-    static func tapFormat(_ tapID: AudioObjectID) -> AudioStreamBasicDescription? {
+    nonisolated static func tapFormat(_ tapID: AudioObjectID) -> AudioStreamBasicDescription? {
         var addr = address(kAudioTapPropertyFormat)
         var value = AudioStreamBasicDescription()
         var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
@@ -477,7 +477,7 @@ extension SystemMuffle {
         return value
     }
 
-    static func systemDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
+    nonisolated static func systemDevice(_ selector: AudioObjectPropertySelector) -> AudioDeviceID? {
         var addr = address(selector)
         var id: AudioDeviceID = 0
         var size = UInt32(MemoryLayout<AudioDeviceID>.size)
@@ -486,18 +486,18 @@ extension SystemMuffle {
         return id
     }
 
-    static func address(_ selector: AudioObjectPropertySelector,
+    nonisolated static func address(_ selector: AudioObjectPropertySelector,
                         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func value<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
+    nonisolated private static func value<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                  _ initial: T) -> T? {
         var addr = address(selector)
         return valueAt(id, &addr, initial)
     }
 
-    private static func valueAt<T>(_ id: AudioObjectID, _ addr: inout AudioObjectPropertyAddress,
+    nonisolated private static func valueAt<T>(_ id: AudioObjectID, _ addr: inout AudioObjectPropertyAddress,
                                    _ initial: T) -> T? {
         guard AudioObjectHasProperty(id, &addr) else { return nil }
         var result = initial
@@ -506,15 +506,15 @@ extension SystemMuffle {
         return result
     }
 
-    private static func uint32(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> UInt32? {
+    nonisolated private static func uint32(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> UInt32? {
         value(id, s, UInt32(0))
     }
 
-    private static func float64(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> Double? {
+    nonisolated private static func float64(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> Double? {
         value(id, s, Float64(0))
     }
 
-    private static func string(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> String? {
+    nonisolated private static func string(_ id: AudioObjectID, _ s: AudioObjectPropertySelector) -> String? {
         var addr = address(s)
         guard AudioObjectHasProperty(id, &addr) else { return nil }
         var value: Unmanaged<CFString>?
@@ -525,7 +525,7 @@ extension SystemMuffle {
         return value.takeRetainedValue() as String
     }
 
-    private static func channelCount(_ id: AudioDeviceID) -> Int {
+    nonisolated private static func channelCount(_ id: AudioDeviceID) -> Int {
         var addr = address(kAudioDevicePropertyStreamConfiguration, scope: kAudioObjectPropertyScopeOutput)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(id, &addr, 0, nil, &size) == noErr, size > 0 else { return 0 }

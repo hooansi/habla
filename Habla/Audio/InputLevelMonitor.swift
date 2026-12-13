@@ -35,6 +35,10 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
     /// The user's Input source pick (nil = system default), so the meter measures the SAME
     /// microphone dictation will use instead of always showing the system default.
     var deviceUID: String?
+    /// Serial queue for engine start and stop. A wedged engine start
+    /// blocks this queue, never the main thread (QA7 M2 audit: same
+    /// shape as the debug probe). Order stays start then stop.
+    private let engineQueue = DispatchQueue(label: "com.whoansi.habla.input-meter")
     private var running = false        // the tap/engine is actually live
     private var wantsRunning = false   // the meter is wanted (settings card visible)
     private var retryScheduled = false // one delayed restart after a failed start
@@ -46,15 +50,34 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
     private var snrFrames = 0
 
     /// The settings meter appeared: run the tap.
-    func start() { wantsRunning = true; startEngine() }
+    func start() {
+        wantsRunning = true
+        engineQueue.async { [weak self] in self?.startEngine() }
+    }
     /// The settings meter disappeared: fully stop.
-    func stop() { wantsRunning = false; retryScheduled = false; stopEngine() }
+    func stop() {
+        wantsRunning = false
+        retryScheduled = false
+        engineQueue.async { [weak self] in self?.stopEngine() }
+    }
     /// App went to the background: drop the mic tap so NO audio thread runs while idle - but
     /// remember we want it back when the app returns.
-    func suspend() { stopEngine() }
-    func resume() { if wantsRunning { startEngine() } }
+    func suspend() {
+        engineQueue.async { [weak self] in self?.stopEngine() }
+    }
+    func resume() {
+        if wantsRunning {
+            engineQueue.async { [weak self] in self?.startEngine() }
+        }
+    }
     /// The Input source changed: rebuild on the new device if the meter is on screen.
-    func restart() { stopEngine(); if wantsRunning { startEngine() } }
+    func restart() {
+        engineQueue.async { [weak self] in
+            guard let self else { return }
+            stopEngine()
+            if wantsRunning { startEngine() }
+        }
+    }
     // Dictation suspends through suspend()/resume() too: the tap stops but
     // the meter stays wanted, so it comes back at idle on its own. (stop()
     // would unwant it for good: the Settings card never re-appears.)
@@ -67,7 +90,7 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
         retryScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self, self.wantsRunning, !self.running else { return }
-            self.startEngine()
+            engineQueue.async { [weak self] in self?.startEngine() }
         }
     }
 
@@ -151,7 +174,7 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
             try engine.start()
             running = true
             retryScheduled = false
-            isRunning = true
+            DispatchQueue.main.async { [weak self] in self?.isRunning = true }
             yapdiag("meter: engine started format=\(format.sampleRate)Hz ch\(format.channelCount) device=\(deviceUID ?? "default")")
         } catch {
             input.removeTap(onBus: 0)
@@ -162,7 +185,7 @@ final class InputLevelMonitor: ObservableObject, @unchecked Sendable {
     }
 
     private func stopEngine() {
-        isRunning = false
+        DispatchQueue.main.async { [weak self] in self?.isRunning = false }
         guard running else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()

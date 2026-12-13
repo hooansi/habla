@@ -244,7 +244,10 @@ struct RecordingPanelView: View {
 
     /// Processing: the wide pill of travelling white dots - the compact row's size,
     /// reached from every layout when recording stops.
-    private var processingPillSize: CGSize { CGSize(width: width, height: 54) }
+    private var processingPillSize: CGSize {
+        // A file job shows the mini pill only (QA7 L-b).
+        controller.isFileTranscription ? CGSize(width: width * 0.42, height: 44) : CGSize(width: width, height: 54)
+    }
 
     /// Dot wave height: seven rows on the menu-bar wave's fixed pitch.
     private var dotWaveHeight: CGFloat { SpectrumDotWave.height }
