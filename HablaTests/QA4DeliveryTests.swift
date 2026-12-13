@@ -37,6 +37,27 @@ final class QA4DeliveryTests: XCTestCase {
         XCTAssertFalse(TextInserter.frontmostAllowsPost(frontmostPID: nil, expectedPID: 42, selfPID: 7))
     }
 
+    func testLateEmptyCopyRepasteStaysInBrowsers() {
+        // #100 armed this watch for every app. Electron editors (T3 Code,
+        // com.t3tools.t3code) rewrite the pasteboard after a paste that
+        // already landed. The second Cmd+V then removes that text, so the
+        // transcript is in History and the field stays empty.
+        XCTAssertFalse(InsertionContext.isBrowser("com.t3tools.t3code"))
+        XCTAssertFalse(TextInserter.shouldRepasteWipedClipboard(
+            isBrowser: false, changeCount: 2, borrowedToken: 1, currentString: ""))
+        XCTAssertTrue(InsertionContext.isBrowser("com.apple.Safari"))
+        XCTAssertTrue(TextInserter.shouldRepasteWipedClipboard(
+            isBrowser: true, changeCount: 2, borrowedToken: 1, currentString: ""))
+        XCTAssertFalse(TextInserter.shouldRepasteWipedClipboard(
+            isBrowser: true, changeCount: 1, borrowedToken: 1, currentString: ""),
+                       "the pasteboard still holds this paste's own write")
+        XCTAssertFalse(TextInserter.shouldRepasteWipedClipboard(
+            isBrowser: true, changeCount: 2, borrowedToken: 1, currentString: nil),
+                       "a copied image or file has no string and must stay")
+        XCTAssertFalse(TextInserter.shouldRepasteWipedClipboard(
+            isBrowser: true, changeCount: 2, borrowedToken: 1, currentString: "kept"))
+    }
+
     func testPostGateWithoutExpectedRejectsSelfFrontmost() {
         XCTAssertFalse(TextInserter.frontmostAllowsPost(frontmostPID: 7, expectedPID: nil, selfPID: 7))
         XCTAssertFalse(TextInserter.frontmostAllowsPost(frontmostPID: nil, expectedPID: nil, selfPID: 7))

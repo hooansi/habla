@@ -170,6 +170,18 @@ enum TextInserter {
         changeCount == borrowedToken || currentString == text
     }
 
+    /// True when a wiped clipboard should receive the transcript again.
+    /// A browser writes an empty string for a copy with no selection, and
+    /// that write can land after the transcript is on the pasteboard.
+    /// Other apps do not get a second paste. An Electron editor can clear
+    /// the pasteboard after a paste that already landed, and a second
+    /// Cmd+V then removes that text (T3 Code, 2026-12-13). A nil string is
+    /// a copied image or file, not an empty copy.
+    nonisolated static func shouldRepasteWipedClipboard(isBrowser: Bool, changeCount: Int, borrowedToken: Int, currentString: String?) -> Bool {
+        guard isBrowser, changeCount != borrowedToken else { return false }
+        return currentString == ""
+    }
+
     /// An early restore needs a pending entry old enough to be past the floor, with the
     /// clipboard still borrowed. Anything else leaves the timer restore in charge.
     static func canRestoreEarly(elapsed: TimeInterval, stillBorrowed: Bool, hasPending: Bool) -> Bool {
@@ -272,40 +284,50 @@ enum TextInserter {
             DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
                 attemptTimedRestore(id: restoreID, retry: true)
             }
-            // A target can service a leftover Cmd+C from the surround read AFTER the
-            // transcript was loaded: its empty copy wipes the clipboard, and the Cmd+V it
-            // handles next pastes nothing (Gmail in Safari 2026-10-21; Chrome reports; the
-            // same late-copy class in any app whose copy writes an empty string with no
-            // selection). An EMPTY clipboard this soon after our paste can only be that, so
-            // put the transcript back and paste once more — the first paste put nothing in.
-            // The re-post re-checks frontmost: focus that drifted during the watch window
-            // must not receive the retry either.
-            var repasted = false
-            func watch(_ left: Int) {
-                // Stop once this paste's restore has resolved (early, timed, or
-                // superseded): an empty string from the RESTORED clipboard is the
-                // user's own content, not a wiped transcript to paste again.
-                guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    let pb = NSPasteboard.general
-                    // Exactly an empty STRING: a copied image or file (no string at all)
-                    // is the user's own copy and must never trigger a second paste.
-                    if pb.changeCount != borrowedToken, pb.string(forType: .string) == "" {
-                        guard frontmostAllowsPost(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                                  expectedPID: expectedFrontmostPID,
-                                                  selfPID: ProcessInfo.processInfo.processIdentifier) else { return }
-                        repasted = true
-                        pb.clearContents()
-                        pb.setString(text, forType: .string)
-                        noteOwnWrite(pb)
-                        postKey(0x09, flags: .maskCommand)
-                        yapdiag("insert: clipboard was wiped by a late empty copy after the paste - pasted again")
-                        return
+            // A browser can service a leftover Cmd+C from the surround read after
+            // the transcript is on the pasteboard. That empty copy wipes the
+            // clipboard, and the Cmd+V that follows pastes nothing (Gmail in
+            // Safari 2026-10-21; Chrome). Put the transcript back and paste once
+            // more. Limit this to browsers. An Electron editor such as T3 Code
+            // rewrites the pasteboard while it handles a paste that already
+            // landed, and a second Cmd+V then removes that text (2026-12-13).
+            // The re-post checks frontmost. When focus has moved, that tick
+            // waits and the watch stays armed.
+            let repasteIfWiped = InsertionContext.isBrowser(
+                NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+            if repasteIfWiped {
+                var repasted = false
+                func watch(_ left: Int) {
+                    // Stop once this paste's restore has resolved (early, timed, or
+                    // superseded): an empty string from the RESTORED clipboard is the
+                    // user's own content, not a wiped transcript to paste again.
+                    guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        let pb = NSPasteboard.general
+                        if shouldRepasteWipedClipboard(
+                            isBrowser: true,
+                            changeCount: pb.changeCount,
+                            borrowedToken: borrowedToken,
+                            currentString: pb.string(forType: .string)) {
+                            guard frontmostAllowsPost(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                                      expectedPID: expectedFrontmostPID,
+                                                      selfPID: ProcessInfo.processInfo.processIdentifier) else {
+                                watch(left - 1)
+                                return
+                            }
+                            repasted = true
+                            pb.clearContents()
+                            pb.setString(text, forType: .string)
+                            noteOwnWrite(pb)
+                            postKey(0x09, flags: .maskCommand)
+                            yapdiag("insert: clipboard was wiped by a late empty copy after the paste - pasted again")
+                            return
+                        }
+                        watch(left - 1)
                     }
-                    watch(left - 1)
                 }
+                watch(24)   // ~1.2 s, inside the 1.5 s restore window
             }
-            watch(24)   // ~1.2 s, inside the 1.5 s restore window
         }
     }
 
