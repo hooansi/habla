@@ -258,8 +258,11 @@ private struct EnergyCard: View {
 
 // MARK: - Number crunching
 
-/// One pass over the history producing everything the page shows.
-private struct Stats {
+/// One pass over the history producing everything the page shows. Every
+/// number describes delivered dictations only: cancelled sessions (Esc,
+/// silence) archive in History for diagnosis but delivered nothing, so
+/// they must not drag the tiles or the median insight (QA6 L2).
+struct Stats {
     struct DayPoint { let day: Date; let words: Int }
 
     var count = 0
@@ -281,10 +284,11 @@ private struct Stats {
     var topApps: [(String, Int)] = []
 
     init(records: [DictationRecord]) {
-        guard !records.isEmpty else { return }
+        let delivered = records.filter(\.isDelivered)
+        guard !delivered.isEmpty else { return }
         let cal = Calendar.current
-        count = records.count
-        firstDate = records.map(\.date).min() ?? Date()
+        count = delivered.count
+        firstDate = delivered.map(\.date).min() ?? Date()
 
         var wordCounts: [Int] = []
         var byDay: [Date: Int] = [:]
@@ -293,7 +297,7 @@ private struct Stats {
         var apps: [String: Int] = [:]
         var aiCount = 0
 
-        for r in records {
+        for r in delivered {
             let words = r.finalText.split(whereSeparator: \.isWhitespace).count
             wordCounts.append(words)
             totalWords += words
@@ -309,7 +313,11 @@ private struct Stats {
 
         if totalSeconds > 30 { wpm = Int((Double(totalWords) / (totalSeconds / 60)).rounded()) }
         aiShare = Int((Double(aiCount) / Double(count) * 100).rounded())
-        medianWords = wordCounts.sorted(by: <)[wordCounts.count / 2]
+        // The typical-dictation insight: median over delivered dictations
+        // that carried words. A delivered row with zero words (legacy
+        // silence with no outcome) is not a typical dictation either.
+        let spoken = wordCounts.filter { $0 > 0 }.sorted(by: <)
+        medianWords = spoken.isEmpty ? 0 : spoken[spoken.count / 2]
         // Typing the same words at ~40wpm would have taken totalWords/40 minutes.
         minutesSaved = max(0, Double(totalWords) / 40.0 - totalSeconds / 60)
 

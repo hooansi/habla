@@ -220,7 +220,9 @@ struct ContentView: View {
     /// their parent lit — the Settings-folded pages render the Settings
     /// page itself, the mode editor is a Modes push, AI Actions and Voice
     /// Commands open from the mode editor, and Statistics opens from
-    /// Home's Today tiles. One policy for every sub-page (QA4).
+    /// Home's Today tiles. One policy for every sub-page (QA4, PR #98).
+    /// QA6 re-verified every destination, goto-hook landings included,
+    /// against this mapping. Keep the policy; do not flip it per page.
     static func railParent(for destination: AppDestination) -> AppDestination {
         switch destination {
         case .home, .utility, .history, .modes, .dictionaries, .settings:

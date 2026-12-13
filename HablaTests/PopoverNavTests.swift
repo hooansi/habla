@@ -38,6 +38,9 @@ final class PopoverNavTests: XCTestCase {
     /// it through "Full statistics"; the History entry is a sheet that
     /// never changes destination). QA4 flagged the old nil mapping for
     /// Statistics/Actions/Commands as inconsistent with the editor.
+    /// PR #98 set this parent-lights policy on purpose. QA6 read it as
+    /// stale, re-verified every destination (goto-hook landings via
+    /// yapShowDestination included), and kept it. Do not flip per page.
     func testRailParentMatchesVisiblePage() {
         XCTAssertEqual(ContentView.railParent(for: .home), .home)
         XCTAssertEqual(ContentView.railParent(for: .history), .history)

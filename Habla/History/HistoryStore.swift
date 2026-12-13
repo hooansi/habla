@@ -21,6 +21,11 @@ struct DictationRecord: Codable, Identifiable, Equatable, Hashable {
     var deliveredText: String? = nil
     /// pasted / typed / copied / live-typed / reviewed / quick-edit / failed / recovered
     var outcome: String? = nil
+    /// Whether this record reached a target or the clipboard. A cancelled
+    /// session archives for diagnosis only and delivers nothing, so counts
+    /// describe delivered dictations only. Nil outcome (older rows) counts
+    /// as delivered: those rows predate the outcome field.
+    var isDelivered: Bool { outcome != "cancelled" }
     /// Seconds from stop to delivery - the transcribe+cleanup latency the user felt.
     var processSeconds: Double? = nil
     /// Which cleanup engine actually ran ("Apple Intelligence", the GGUF's display name) - nil if none.

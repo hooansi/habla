@@ -82,7 +82,7 @@ struct ActionsView: View {
                 .help("Delete action")
                 .accessibilityLabel("Delete \(action.name)")
             }
-            Caption("A general rewrite prompt. It runs on the cleanup model your current mode uses.")
+            Caption(verbatim: (current(action) ?? action).cardSubtitle)
             Button {
                 if expandedActions.contains(action.id) { expandedActions.remove(action.id) }
                 else { expandedActions.insert(action.id) }
@@ -97,7 +97,9 @@ struct ActionsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(expandedActions.contains(action.id) ? "Hide instructions" : "Show instructions")
+            .accessibilityLabel(expandedActions.contains(action.id)
+                                ? "Hide instructions for \(action.name)"
+                                : "Show instructions for \(action.name)")
             if expandedActions.contains(action.id) {
                 TextEditor(text: instructionsBinding(action))
                     .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
