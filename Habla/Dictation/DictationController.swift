@@ -2783,10 +2783,26 @@ final class DictationController {
             if seconds > 0 {
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
             }
-            guard let self, !Task.isCancelled, !self.isBusy else { return }
-            WhisperEngine.evictCachedContext()
-            LlamaEngine.evictCachedModel()
-            yapdiag("energy: models unloaded after \(seconds)s idle")
+            guard let self, !Task.isCancelled else { return }
+            // Eviction runs off the main actor and never waits on an
+            // inference lock. While the controller is busy or any generation
+            // is in flight (dictation cleanup, transcription, or a warm-up
+            // completion), wait briefly and retry. start() cancels this
+            // task, so the retry never outlives the idle window.
+            while !Task.isCancelled {
+                let generationBusy = LlamaEngine.isGenerationInFlight
+                    || WhisperEngine.isGenerationInFlight
+                if !self.isBusy, !generationBusy {
+                    let evicted = await Task.detached(priority: .utility) {
+                        WhisperEngine.evictCachedContext() && LlamaEngine.evictCachedModel()
+                    }.value
+                    if evicted {
+                        yapdiag("energy: models unloaded after \(seconds)s idle")
+                        return
+                    }
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
         }
     }
 
