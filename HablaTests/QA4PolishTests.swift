@@ -67,4 +67,34 @@ final class QA4PolishTests: XCTestCase {
         XCTAssertTrue(setPhaseHead.contains("restoreRestingMode()"),
                       "setPhase(.idle) must restore the resting mode")
     }
+
+    // MARK: Statistics labels (finding 3)
+
+    /// The pace tile shows its unit. A bare number reads as a count.
+    func testSpeakingPaceValueCarriesUnit() {
+        XCTAssertEqual(StatsView.paceValueText(wpm: 147), "147 wpm")
+        XCTAssertEqual(StatsView.paceValueText(wpm: 0), "-")
+    }
+
+    /// One chart bar spoken aloud: the day plus the word count with unit.
+    /// Day order follows the locale, as in the chart tooltip.
+    func testDayWordsLabelIncludesCountAndUnit() {
+        let day = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11))!
+        let dayText = day.formatted(.dateTime.month(.abbreviated).day())
+        XCTAssertEqual(StatsView.dayWordsLabel(day: day, words: 160), "\(dayText), 160 words")
+        XCTAssertEqual(StatsView.dayWordsLabel(day: day, words: 1), "\(dayText), 1 word")
+        XCTAssertEqual(StatsView.dayWordsLabel(day: day, words: 0), "\(dayText), 0 words")
+    }
+
+    /// The chart applies the labelled form to each bar, not the default
+    /// date-range label alone.
+    func testChartBarsCarryWordCountLabelsInSource() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Habla/Settings/StatsView.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        XCTAssertTrue(source.contains("accessibilityLabel(Self.dayWordsLabel"),
+                      "each chart bar must carry its word count")
+    }
 }
