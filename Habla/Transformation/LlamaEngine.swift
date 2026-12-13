@@ -68,7 +68,9 @@ enum LlamaEngine {
     /// Load the model into memory ahead of first use (fire-and-forget, off the main thread), so
     /// the first AI cleanup after launch doesn't stall for the multi-second GGUF load.
     static func prewarm(modelPath: String) {
+        beginGeneration()
         Task.detached(priority: .utility) {
+            defer { endGeneration() }
             // Hold inferenceLock across the load: sharedModel frees the previously cached model on a
             // path change, and complete() keeps using that raw pointer for its whole body under
             // inferenceLock. Without this, a prewarm for a different path could free the model a
@@ -87,7 +89,9 @@ enum LlamaEngine {
     /// from the very first use. Runs one throwaway completion (1 token) with the real guardrail
     /// so the prefix cache is seeded exactly the way the first real cleanup will want it.
     static func fullWarm(modelPath: String) {
+        beginGeneration()
         Task.detached(priority: .utility) {
+            defer { endGeneration() }
             _ = try? complete(modelPath: modelPath,
                               system: FoundationModelsTransformer.systemPrompt(),
                               user: "Warm up.", maxTokens: 1)
@@ -130,12 +134,39 @@ enum LlamaEngine {
     /// Run one instruction + input through the model. Blocking; call from a detached task.
     /// Whether this model is already loaded in the cache (a cold load takes several seconds).
     static func isCached(modelPath: String) -> Bool {
-        lock.lock(); defer { lock.unlock() }
+        // Callers run on the main actor. sharedModel holds lock across a cold
+        // load, so a plain lock() here could stall the UI for seconds. A
+        // failed try() reads as not cached; the caller then queues a warm
+        // completion behind the load, which finds the model cached.
+        guard lock.try() else { return false }
+        defer { lock.unlock() }
         return cachedModel != nil && cachedPath == modelPath
     }
 
     /// Serializes generation AND eviction: the cached model must never be freed mid-decode.
     private static let inferenceLock = NSLock()
+
+    /// Generations in flight: dictation cleanup plus warm-up completions.
+    /// Guarded by lock. Eviction reads it and skips while it is non-zero.
+    /// The count rises before inferenceLock is taken, so a queued generation
+    /// counts too. Warm entries nest (the entry counts, then complete counts
+    /// again): only zero against non-zero carries meaning.
+    nonisolated(unsafe) private static var inFlightGenerations = 0
+
+    static var isGenerationInFlight: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return inFlightGenerations > 0
+    }
+
+    static func beginGeneration() {
+        lock.lock(); defer { lock.unlock() }
+        inFlightGenerations += 1
+    }
+
+    static func endGeneration() {
+        lock.lock(); defer { lock.unlock() }
+        if inFlightGenerations > 0 { inFlightGenerations -= 1 }
+    }
 
     /// The CONTEXT is cached alongside the model. Rebuilding it per cleanup re-allocated
     /// a 1.5GB Metal KV buffer and re-created the whole GPU pipeline on EVERY dictation -
@@ -148,9 +179,16 @@ enum LlamaEngine {
     /// fall out of sync and reuse decodes at the wrong positions.
     nonisolated(unsafe) private static var cachedPromptTokens: [llama_token] = []
 
-    /// Drop the cached model (memory pressure). Waits for any in-flight generation.
-    static func evictCachedModel() {
-        inferenceLock.lock(); defer { inferenceLock.unlock() }
+    /// Drop the cached model (memory pressure or idle cooldown). Never
+    /// blocks: it skips while any generation is in flight and otherwise
+    /// takes inferenceLock with try() only. Callers on the main actor stay
+    /// responsive, and a skipped eviction retries at the next cooldown.
+    /// Returns true when the cache is clear (evicted, or already empty).
+    @discardableResult
+    static func evictCachedModel() -> Bool {
+        if isGenerationInFlight { return false }
+        guard inferenceLock.try() else { return false }
+        defer { inferenceLock.unlock() }
         lock.lock(); defer { lock.unlock() }
         if let ctx = cachedCtx { llama_free(ctx) }
         cachedCtx = nil
@@ -158,6 +196,7 @@ enum LlamaEngine {
         if let model = cachedModel { llama_free_model(model) }
         cachedModel = nil
         cachedPath = nil
+        return true
     }
 
     /// Context for the cached model, built once and reused (callers hold inferenceLock).
@@ -183,6 +222,7 @@ enum LlamaEngine {
     static func complete(modelPath: String, system: String, user: String,
                          draft: String? = nil, maxTokens: Int32 = 1024,
                          cancellation: CancellationToken? = nil) throws -> String {
+        beginGeneration(); defer { endGeneration() }
         inferenceLock.lock(); defer { inferenceLock.unlock() }
         let model = try sharedModel(path: modelPath)
 

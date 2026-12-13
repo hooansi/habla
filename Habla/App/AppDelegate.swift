@@ -822,8 +822,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // GGUF). They lazy-reload on next use; eviction is inference-safe (guarded by the same
         // locks the engines run under).
         memoryPressureSource.setEventHandler { [weak self] in
-            WhisperEngine.evictCachedContext()
-            LlamaEngine.evictCachedModel()
+            // This handler runs on the main queue. Eviction must never wait
+            // on an inference lock here: it runs detached, and each evict
+            // skips while a generation is in flight (try-acquire only).
+            Task.detached(priority: .utility) {
+                WhisperEngine.evictCachedContext()
+                LlamaEngine.evictCachedModel()
+            }
             // Don't let the very next keystroke reload gigabytes while the system is
             // still starved - the activity re-warm stands down for a few minutes.
             Task { @MainActor in self?.state.controller.suppressModelWarmUntil = Date().addingTimeInterval(300) }

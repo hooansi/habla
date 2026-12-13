@@ -78,6 +78,28 @@ final class WhisperEngine: @unchecked Sendable {
     /// re-entrant, and endSession must never run while a preview pass is mid-inference.
     private static let inferenceLock = NSLock()
 
+    /// Decodes and warm loads in flight. Guarded by contextLock. Eviction
+    /// reads it and skips while it is non-zero. The count rises before
+    /// inferenceLock is taken, so a queued decode counts too. Warm entries
+    /// nest (the entry counts, then decodeWindow counts again): only zero
+    /// against non-zero carries meaning.
+    nonisolated(unsafe) private static var inFlightGenerations = 0
+
+    static var isGenerationInFlight: Bool {
+        contextLock.lock(); defer { contextLock.unlock() }
+        return inFlightGenerations > 0
+    }
+
+    static func beginGeneration() {
+        contextLock.lock(); defer { contextLock.unlock() }
+        inFlightGenerations += 1
+    }
+
+    static func endGeneration() {
+        contextLock.lock(); defer { contextLock.unlock() }
+        if inFlightGenerations > 0 { inFlightGenerations -= 1 }
+    }
+
     /// Peak of the clip most recently handed to the decoder, paired with its SNR by InputHealth.
     nonisolated(unsafe) static var lastMeasuredPeak: Double = 0
     private static let sampleRate: Double = 16_000
@@ -132,6 +154,7 @@ final class WhisperEngine: @unchecked Sendable {
         // ("running very slow when I hit transcribe"). No-op when already cached.
         if let warmPath = modelURL?.path {
             Task.detached(priority: .userInitiated) {
+                WhisperEngine.beginGeneration(); defer { WhisperEngine.endGeneration() }
                 // inferenceLock, not just contextLock: sharedContext frees a stale cached
                 // context, and without the inference lock that free can land while another
                 // whisper_full is decoding on it.
@@ -1082,7 +1105,9 @@ final class WhisperEngine: @unchecked Sendable {
     nonisolated(unsafe) private static var kernelsWarmed = false
 
     static func warmContext(at path: String) {
+        beginGeneration()
         Task.detached(priority: .utility) {
+            defer { endGeneration() }
             let loaded: Bool = {
                 WhisperEngine.inferenceLock.lock(); defer { WhisperEngine.inferenceLock.unlock() }
                 return (try? WhisperEngine.sharedContext(for: path)) != nil
@@ -1100,15 +1125,22 @@ final class WhisperEngine: @unchecked Sendable {
         }
     }
 
-    /// Drop the cached model context (memory pressure). Takes the inference lock first, so it
-    /// can never free the context out from under a running whisper_full.
-    static func evictCachedContext() {
-        inferenceLock.lock(); defer { inferenceLock.unlock() }
+    /// Drop the cached model context (memory pressure or idle cooldown).
+    /// Never blocks: it skips while any decode is in flight and otherwise
+    /// takes inferenceLock with try() only, so it can never free the context
+    /// out from under a running whisper_full. Returns true when the cache
+    /// is clear (evicted, or already empty).
+    @discardableResult
+    static func evictCachedContext() -> Bool {
+        if isGenerationInFlight { return false }
+        guard inferenceLock.try() else { return false }
+        defer { inferenceLock.unlock() }
         contextLock.lock(); defer { contextLock.unlock() }
         if let context = cachedContext { whisper_free(context) }
         cachedContext = nil
         cachedPath = nil
         kernelsWarmed = false   // a fresh context recompiles its kernels
+        return true
     }
 
     private static func sharedContext(for modelPath: String) throws -> OpaquePointer {
@@ -1194,6 +1226,7 @@ final class WhisperEngine: @unchecked Sendable {
     private static func decodeWindow(modelPath: String, audio: [Float], language: String,
                                      beam: BeamPolicy = .adaptive, initialPrompt: String? = nil,
                                      abortFlag: WhisperAbortFlag? = nil) throws -> String {
+        beginGeneration(); defer { endGeneration() }
         inferenceLock.lock()
         defer { inferenceLock.unlock() }
         let context = try sharedContext(for: modelPath)
