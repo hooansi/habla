@@ -19,7 +19,9 @@ struct FoundationModelsTransformer: TextTransformer {
         case .available:
             return String(localized: "Apple Intelligence is ready. AI modes are available.")
         case .unavailable:
-            return String(localized: "Apple Intelligence isn't available right now (enable it in System Settings, or this Mac may not support it). Raw transcription still works; AI modes are disabled until it's ready.")
+            // Scope the claim to Apple Intelligence itself. A downloaded
+            // cleanup model still runs when Apple Intelligence is off.
+            return String(localized: "Apple Intelligence isn't available right now (enable it in System Settings, or this Mac may not support it). Modes that use Apple Intelligence insert the raw transcript until it's ready. Other cleanup models still work.")
         @unknown default:
             return String(localized: "Apple Intelligence status is unknown.")
         }
@@ -35,6 +37,7 @@ struct FoundationModelsTransformer: TextTransformer {
     func transform(_ text: String, mode: Mode, context: TransformContext) async throws -> String {
         guard #available(macOS 26.0, *) else { return text }
         guard Self.isAvailable else { return text }
+        try Task.checkCancellation()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
 
@@ -62,6 +65,7 @@ struct FoundationModelsTransformer: TextTransformer {
     private func chunkedTransform(_ text: String, mode: Mode, context: TransformContext) async throws -> String {
         var results: [String] = []
         for chunk in Self.chunk(text, maxChars: 2200) {
+            try Task.checkCancellation()
             results.append(try await run(buildPrompt(for: chunk, mode: mode, context: TransformContext()), system: Self.systemPrompt(for: mode), appName: context.appName, source: chunk))
         }
         return results.joined(separator: "\n\n")
@@ -152,7 +156,9 @@ struct FoundationModelsTransformer: TextTransformer {
 
     @available(macOS 26.0, *)
     private func run(_ prompt: String, system: String, appName: String?, source: String) async throws -> String {
+        try Task.checkCancellation()
         let session = LanguageModelSession(instructions: system)
+        // respond(to:) throws CancellationError when the calling task is cancelled.
         let response = try await session.respond(to: prompt)
         return Self.stripEditorialAnnotations(
             Self.stripLeakedAppName(Self.sanitize(response.content), appName: appName),

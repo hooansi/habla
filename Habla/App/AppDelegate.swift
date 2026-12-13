@@ -1659,7 +1659,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             do {
-                let result = try await self.state.controller.preview(text, mode: mode)
+                let outcome = try await self.state.controller.preview(text, mode: mode)
+                let result = outcome.text
+                if let reason = outcome.rawFallbackReason {
+                    yapdiag("regenSelection: cleanup fell back to raw (\(reason))")
+                    self.state.controller.flashStatus(String(localized: "Cleanup didn't apply: \(reason)"))
+                    return
+                }
                 yapdiag("regenSelection: result len=\(result.count)")
                 guard !result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     self.state.controller.flashStatus(String(localized: "No changes made"))

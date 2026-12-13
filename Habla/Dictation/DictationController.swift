@@ -155,6 +155,10 @@ final class DictationController {
     /// records usedAI from this flag, not from mode or engine availability: a
     /// GGUF cleanup counts, a discarded cleanup does not.
     private var sessionCleanupApplied = false
+    /// Why the last cleanup fell back to the raw transcript. The preview and
+    /// Transform cards show this reason. Nil when cleanup applied, or when
+    /// the mode does not use AI at all. Live delivery ignores this value.
+    private var sessionCleanupFallbackReason: String?
     /// The smart-insert surround read, started in parallel with AI cleanup.
     /// Live width of the compact layout's trailing control block, reported by the view -
     /// the panel's cancel pinch uses it to aim at the wave band's true center.
@@ -571,6 +575,7 @@ final class DictationController {
         sessionOutcome = nil
         sessionCleanupModel = nil
         sessionCleanupApplied = false
+        sessionCleanupFallbackReason = nil
         sessionSurroundTask = nil
         sessionWhisperSeconds = nil
         sessionCleanupSeconds = nil
@@ -2391,6 +2396,7 @@ final class DictationController {
             guard duration >= 0.5 else { AudioStore.delete(marker.audioFileName); return }
             sessionCleanupModel = nil
             sessionCleanupApplied = false
+            sessionCleanupFallbackReason = nil
             do {
                 let text = try await transcribe(fileURL: url, mode: mode)
                 guard !text.isEmpty else { AudioStore.delete(marker.audioFileName); return }
@@ -2554,21 +2560,42 @@ final class DictationController {
 
     // MARK: Preview (mode Test Bench)
 
+    /// One preview run: the output text, plus the reason when an AI mode
+    /// fell back to the raw transcript. The cards show the reason. A raw
+    /// passthrough must never pose as a cleaned result. Nil reason means
+    /// cleanup applied, or the mode does not use AI. Raw-by-mode is not a
+    /// fallback, so it carries no reason.
+    struct PreviewOutcome {
+        let text: String
+        let rawFallbackReason: String?
+    }
+
     /// Run a mode against sample text exactly as a real dictation would: vocabulary
-    /// substitutions, then the AI transform when the mode uses AI and Apple Intelligence is
-    /// available. Lets the mode editor show what a mode produces before you use it.
-    func preview(_ text: String, mode: Mode) async throws -> String {
+    /// substitutions, then the AI transform when the mode uses AI and a cleanup
+    /// engine is available. Lets the mode editor show what a mode produces before
+    /// you use it.
+    func preview(_ text: String, mode: Mode) async throws -> PreviewOutcome {
         var out = vocabulary.apply(to: text, dictionaryIDs: mode.dictionaryIDs)
         out = commands.apply(to: out, only: .punctuation)
-        if mode.usesAI, cleanupAvailable(for: mode), !out.isEmpty {
-            let cleaned = await runCleanup(out, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
-            if cleaned != out {
-                out = vocabulary.apply(to: cleaned, dictionaryIDs: mode.dictionaryIDs)
+        var rawFallbackReason: String?
+        if mode.usesAI, !out.isEmpty {
+            if cleanupAvailable(for: mode) {
+                let cleaned = await runCleanup(out, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
+                if sessionCleanupApplied {
+                    if cleaned != out {
+                        out = vocabulary.apply(to: cleaned, dictionaryIDs: mode.dictionaryIDs)
+                    }
+                } else {
+                    rawFallbackReason = sessionCleanupFallbackReason
+                        ?? String(localized: "cleanup did not apply")
+                }
+            } else {
+                rawFallbackReason = String(localized: "no cleanup model is available")
             }
         }
         out = commands.apply(to: out)
         if mode.trimTrailingNewlines ?? settings.trimTrailingNewlines { out = out.trimmingCharacters(in: .whitespacesAndNewlines) }
-        return out
+        return PreviewOutcome(text: out, rawFallbackReason: rawFallbackReason)
     }
 
     /// Start Auto classification on the committed prefix, to run beside the tail
@@ -2688,6 +2715,60 @@ final class DictationController {
     /// Whether ANY cleanup engine can run for this mode right now.
     func cleanupAvailable(for mode: Mode) -> Bool { cleanupTransformer(for: mode) != nil }
 
+    /// The cleanup pick order as a pure function. Order: the mode's own
+    /// downloaded GGUF, then Apple Intelligence when it is available, then
+    /// any downloaded GGUF. Nil means no engine can run. Every view that
+    /// names the cleanup model must use this order. A second copy drifts.
+    nonisolated static func effectiveCleanupModelName(modeLanguageModelID: String?,
+                                                      resolvedID: String,
+                                                      appleAvailable: Bool,
+                                                      ggufName: (String) -> String?,
+                                                      fallbackGGUFName: String?) -> String? {
+        let id = modeLanguageModelID ?? resolvedID
+        if id != "apple", let name = ggufName(id) { return name }
+        if appleAvailable { return String(localized: "Apple Intelligence") }
+        return fallbackGGUFName
+    }
+
+    /// The engine cleanupTransformer(for:) would pick for this mode, by
+    /// name. Nil when no engine can run. The mode editors show this name.
+    /// The history record stores this name. One derivation serves both.
+    func effectiveCleanupName(for mode: Mode) -> String? {
+        Self.effectiveCleanupModelName(
+            modeLanguageModelID: mode.languageModelID,
+            resolvedID: resolvedLanguageModelID(for: mode),
+            appleAvailable: FoundationModelsTransformer.isAvailable,
+            ggufName: { id in
+                guard let model = models.model(id: id), model.runtime == .llamaCpp,
+                      models.downloads.localURL(for: model) != nil else { return nil }
+                return model.displayName
+            },
+            fallbackGGUFName: models.languageModels.first(where: {
+                $0.runtime == .llamaCpp && models.downloads.localURL(for: $0) != nil
+            })?.displayName)
+    }
+
+    /// The warning the mode editor shows when no cleanup engine can run.
+    /// The note names the model the mode asked for. Nil when an engine can
+    /// run. A downloaded GGUF that can run means no warning, even when
+    /// Apple Intelligence is off.
+    func cleanupModeNote(for mode: Mode) -> String? {
+        guard mode.usesAI, effectiveCleanupName(for: mode) == nil else { return nil }
+        let resolvedID = resolvedLanguageModelID(for: mode)
+        let requested: String
+        if let model = models.model(id: resolvedID), model.runtime == .llamaCpp {
+            requested = model.displayName
+        } else {
+            requested = String(localized: "Apple Intelligence")
+        }
+        return Self.cleanupUnavailableNote(requestedName: requested)
+    }
+
+    /// The no-engine warning text for one requested model name.
+    nonisolated static func cleanupUnavailableNote(requestedName: String) -> String {
+        String(localized: "\(requestedName) is not available, so this mode inserts the raw transcript. Download a cleanup model in AI Models, or enable Apple Intelligence in System Settings.")
+    }
+
     /// Energy settings: after the configured idle time, drop the cached Whisper context and
     /// Phi model so the app goes back to a tiny footprint. Any new session cancels the timer.
     /// 0 seconds = unload immediately after each dictation; -1 = keep loaded until quit.
@@ -2720,18 +2801,10 @@ final class DictationController {
     }
 
     /// Human-readable name of the engine cleanupTransformer(for:) would pick - recorded into
-    /// history so a bad output can be blamed on the right model. Mirrors that function's order.
+    /// history so a bad output can be blamed on the right model. Delegates to
+    /// effectiveCleanupName(for:) so the record and the editor cannot drift.
     private func cleanupEngineName(for mode: Mode) -> String? {
-        let modelID = resolvedLanguageModelID(for: mode)
-        if modelID != "apple", let model = models.model(id: modelID), model.runtime == .llamaCpp,
-           models.downloads.localURL(for: model) != nil {
-            return model.displayName
-        }
-        if FoundationModelsTransformer.isAvailable { return String(localized: "Apple Intelligence") }
-        if let fallback = models.languageModels.first(where: { $0.runtime == .llamaCpp && models.downloads.localURL(for: $0) != nil }) {
-            return fallback.displayName
-        }
-        return nil
+        effectiveCleanupName(for: mode)
     }
 
     /// Backstop for the recurring phantom "- R": when no signature was authorized for this
@@ -2908,22 +2981,52 @@ final class DictationController {
     /// hang or a dictation long enough to chunk for over half a minute.
     static let cleanupBudgetSeconds: Double = 30
 
-    /// Race work against a deadline. First finisher wins; a timeout or a
-    /// throw returns nil and the work runs on detached, result dropped.
-    /// Structured cancellation cannot be used here: the llama path awaits a
-    /// detached decode that ignores cancellation, so abandoning the await
-    /// is the only way the deadline can actually fire.
-    nonisolated static func budgeted<T: Sendable>(seconds: Double,
-                                                  work: @escaping @Sendable () async throws -> T) async -> T? {
-        let gate = ResumeGate<T>()
+    /// How a budgeted cleanup attempt ended. The preview cards name the
+    /// failure. Live delivery only needs value-or-raw.
+    enum BudgetOutcome<T> {
+        case value(T)
+        case timedOut
+        case failed(Error)
+    }
+
+    /// Race work against a deadline. First finisher wins. At the deadline
+    /// the work task is cancelled, so the generation stops. Cancellation
+    /// must reach the engine:
+    /// - The llama path bridges task cancellation to a token. The token
+    ///   stops the decode loop. The ggml abort callback stops compute.
+    /// - The Apple path throws CancellationError from respond(to:). The
+    ///   chunk loops also check for cancellation between chunks.
+    /// A late result can still arrive after the deadline. The gate drops
+    /// it. The caller already holds the raw transcript by then.
+    nonisolated static func budgetedOutcome<T: Sendable>(seconds: Double,
+                                                         work: @escaping @Sendable () async throws -> T) async -> BudgetOutcome<T> {
+        let gate = ResumeGate<BudgetOutcome<T>>()
         return await withCheckedContinuation { continuation in
-            Task.detached {
-                gate.resume(continuation, with: try? await work())
+            let workTask = Task.detached {
+                do {
+                    gate.resume(continuation, with: .value(try await work()))
+                } catch {
+                    gate.resume(continuation, with: .failed(error))
+                }
             }
             Task.detached {
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                gate.resume(continuation, with: nil)
+                // Claim the timeout first. A fast cancellation failure in
+                // the work must not win the gate and pose as a model error.
+                gate.resume(continuation, with: .timedOut)
+                workTask.cancel()
+                yapdiag("budget: work task cancelled at deadline")
             }
+        }
+    }
+
+    /// Race work against a deadline. A timeout or a throw returns nil.
+    /// The work task is cancelled at the deadline. See budgetedOutcome.
+    nonisolated static func budgeted<T: Sendable>(seconds: Double,
+                                                  work: @escaping @Sendable () async throws -> T) async -> T? {
+        switch await budgetedOutcome(seconds: seconds, work: work) {
+        case .value(let value): return value
+        case .timedOut, .failed: return nil
         }
     }
 
@@ -2936,13 +3039,17 @@ final class DictationController {
     }
 
     private func runCleanup(_ text: String, mode: Mode, context: TransformContext) async -> String {
-        guard let transformer = cleanupTransformer(for: mode) else { return text }
+        guard let transformer = cleanupTransformer(for: mode) else {
+            sessionCleanupFallbackReason = String(localized: "no cleanup model is available")
+            return text
+        }
         // THE choke point for the name: whatever context a caller built (the live-session one
         // includes the name unconditionally), the prompt only carries it if this mode signs.
         var context = context
         context.userName = promptUserName(for: mode)
         sessionCleanupModel = cleanupEngineName(for: mode)
         sessionCleanupApplied = false
+        sessionCleanupFallbackReason = nil
         let stageClock = Date()
         defer {
             sessionCleanupSeconds = Date().timeIntervalSince(stageClock)
@@ -2951,16 +3058,28 @@ final class DictationController {
         // Cleanup has a hard budget. A generation that hangs (or runs chunk
         // after chunk on a long dictation) must never pin the phase at
         // Cleaning while the words wait: past the budget the raw transcript
-        // is the delivery. The abandoned work keeps running detached and
-        // finishes on its own; its result is dropped.
-        let modelOutput = await Self.budgeted(seconds: Self.cleanupBudgetSeconds) {
+        // is the delivery. The budget cancels the work task at the deadline.
+        // The llama token and the ggml abort callback stop the generation.
+        // CPU burn stops with it. See budgetedOutcome.
+        let modelOutput: String
+        switch await Self.budgetedOutcome(seconds: Self.cleanupBudgetSeconds, work: {
             try await transformer.transform(text, mode: mode, context: context)
-        }
-        guard let modelOutput else {
-            yapdiag("cleanup: exceeded \(Int(Self.cleanupBudgetSeconds))s budget, using raw transcript")
+        }) {
+        case .value(let value):
+            modelOutput = value
+        case .timedOut:
+            yapdiag("cleanup: exceeded \(Int(Self.cleanupBudgetSeconds))s budget, generation cancelled, using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "timed out after \(Int(Self.cleanupBudgetSeconds))s; generation stopped")
+            return text
+        case .failed(let error):
+            yapdiag("cleanup: generation failed (\(error.localizedDescription)), using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "the cleanup model failed: \(error.localizedDescription)")
             return text
         }
-        guard !modelOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
+        guard !modelOutput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            sessionCleanupFallbackReason = String(localized: "the model returned no text")
+            return text
+        }
         // CENSOR guard (every mode): a model that bleeps a word the speaker said ("f**ked")
         // gets the spoken word back. Only tokens with asterisks that the raw transcript does
         // not contain are touched, matched by first letter, length, and visible ending.
@@ -2969,6 +3088,7 @@ final class DictationController {
         // never insert an assistant reply into the user's document.
         if FoundationModelsTransformer.looksLikeAssistantResponse(cleaned) {
             yapdiag("cleanup: discarded assistant-style output, using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "the model replied instead of cleaning up")
             return text
         }
         // Runaway-hallucination guard: cleanup fixes and reformats, it never MASSIVELY expands.
@@ -2978,12 +3098,14 @@ final class DictationController {
         let outWords = cleaned.split(whereSeparator: \.isWhitespace).count
         if inWords > 0, outWords > max(inWords * 3, inWords + 40) {
             yapdiag("cleanup: discarded over-expanded output (\(inWords)->\(outWords) words)")
+            sessionCleanupFallbackReason = String(localized: "the model output was discarded (far longer than the transcript)")
             return text
         }
         // Reference-echo guard: output that is essentially the SELECTION or CLIPBOARD came from
         // the context, not the dictation - keep the user's own words instead.
         if Self.echoesReference(cleaned, context.selectedText) || Self.echoesReference(cleaned, context.clipboard) {
             yapdiag("cleanup: discarded reference-echo output, using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "the model echoed reference text instead of cleaning up")
             return text
         }
         // ELLIPSIS guard (every mode): an ellipsis the speaker never said is the small
@@ -2994,6 +3116,7 @@ final class DictationController {
         let rawHasEllipsis = text.contains("...") || text.contains("\u{2026}")
         if !rawHasEllipsis, cleaned.contains("...") || cleaned.contains("\u{2026}") {
             yapdiag("cleanup: discarded output that invented an ellipsis, using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "the model output was discarded (it invented an ellipsis)")
             return text
         }
         // SENTENCE-LOSS guard (preserve-style cleanup only: Clean Up, and Auto's
@@ -3003,6 +3126,7 @@ final class DictationController {
             || mode.instructions.contains("repairing a speech-to-text transcript")
         if preserving, inWords >= 8, Double(outWords) < Double(inWords) * 0.75 {
             yapdiag("cleanup: discarded output that dropped content (\(inWords)->\(outWords) words), using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "the model output was discarded (it dropped content)")
             return text
         }
         // LOOP guards (preserving modes): a looping transcript made the model copy the loop
@@ -3013,18 +3137,22 @@ final class DictationController {
         if preserving {
             if CleanupGuards.growsTooMuch(inWords: inWords, outWords: outWords) {
                 yapdiag("cleanup: discarded output that grew too much (\(inWords)->\(outWords) words), using raw transcript")
+                sessionCleanupFallbackReason = String(localized: "the model output was discarded (it grew too much)")
                 return text
             }
             if CleanupGuards.repeatsMoreThanInput(raw: text, output: cleaned) {
                 yapdiag("cleanup: discarded output that repeats a sentence more than the dictation did, using raw transcript")
+                sessionCleanupFallbackReason = String(localized: "the model output was discarded (it repeated content)")
                 return text
             }
             if CleanupGuards.endsMidSentence(raw: text, output: cleaned) {
                 yapdiag("cleanup: discarded output that stopped mid-sentence, using raw transcript")
+                sessionCleanupFallbackReason = String(localized: "the model output was discarded (it stopped mid-sentence)")
                 return text
             }
             if CleanupGuards.dropsTail(raw: text, output: cleaned) {
                 yapdiag("cleanup: discarded output that left the end of the dictation out, using raw transcript")
+                sessionCleanupFallbackReason = String(localized: "the model output was discarded (it left out the end)")
                 return text
             }
         }
@@ -3043,6 +3171,7 @@ final class DictationController {
                 let retention = Double(kept) / Double(rawWords.count)
                 if retention < 0.72 {
                     yapdiag("cleanup: discarded paraphrase-drift output (retention \(String(format: "%.2f", retention))), using raw transcript")
+                    sessionCleanupFallbackReason = String(localized: "the model output was discarded (it rewrote your words)")
                     return text
                 }
             }
@@ -3110,6 +3239,7 @@ final class DictationController {
                 setPhase(.transforming)
                 sessionCleanupModel = nil
                 sessionCleanupApplied = false
+                sessionCleanupFallbackReason = nil
                 let text = await polish(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
                 // If we know which app was active when the file was picked, type it in
                 // at the cursor, just like a live dictation. Otherwise keep it on the
@@ -3365,7 +3495,7 @@ private final class ResumeGate<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var resumed = false
 
-    func resume(_ continuation: CheckedContinuation<Value?, Never>, with value: Value?) {
+    func resume(_ continuation: CheckedContinuation<Value, Never>, with value: Value) {
         lock.lock()
         defer { lock.unlock() }
         guard !resumed else { return }

@@ -263,6 +263,9 @@ struct UtilityView: View {
             if aiModes.isEmpty {
                 Caption("No AI modes are engaged. Turn one on in Modes to use this.")
             }
+            if let fallback = utility.transformFallback {
+                Caption(verbatim: String(localized: "Raw transcript — cleanup unavailable: \(fallback)"))
+            }
             if !utility.transformOutput.isEmpty { outputBox(utility.transformOutput) }
             resultActions(text: utility.transformOutput, tag: "transform", sendTo: .action, onClear: { utility.transformOutput = "" })
         }
@@ -459,9 +462,11 @@ struct UtilityView: View {
         let selected = mode(for: utility.transformModeID, fallback: aiModes.first ?? BuiltInModes.clean)
         utility.transformBusy = true
         utility.transformOutput = ""
+        utility.transformFallback = nil
         Task {
-            let result = (try? await controller.preview(text, mode: selected)) ?? ""
-            utility.transformOutput = result
+            let outcome = try? await controller.preview(text, mode: selected)
+            utility.transformOutput = outcome?.text ?? ""
+            utility.transformFallback = outcome?.rawFallbackReason
             utility.transformBusy = false
         }
     }

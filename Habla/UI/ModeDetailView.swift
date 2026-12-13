@@ -23,6 +23,9 @@ struct ModeDetailView: View {
     @State private var revertingName = false
     @State private var sampleText = ""
     @State private var previewOutput: String?
+    /// Why the last preview fell back to the raw transcript. Nil for a
+    /// cleaned result, and for a mode with no AI cleanup at all.
+    @State private var previewRawReason: String?
     @State private var previewError: String?
     @State private var isPreviewing = false
     @State private var confirmDeleteMode = false
@@ -72,6 +75,7 @@ struct ModeDetailView: View {
         .onChange(of: mode) {
             draft = mode
             previewOutput = nil
+            previewRawReason = nil
             previewError = nil
         }
         .confirmationDialog("Delete this mode?", isPresented: $confirmDeleteMode, titleVisibility: .visible) {
@@ -426,16 +430,29 @@ struct ModeDetailView: View {
         (String(localized: "Code"), BuiltInModes.code.instructions),
     ]
 
-    /// What "App default" resolves to right now, mirroring the controller's pick order:
-    /// the user's chosen default model when it's a downloaded local one, else Apple
-    /// Intelligence, else the bundled local fallback.
+    /// What "App default" resolves to for this mode right now. The
+    /// controller owns the pick order. This view only reads the result.
+    /// A downloaded Phi-3.5 under an off Apple Intelligence must read as
+    /// Phi here, not as Apple Intelligence.
     private var defaultCleanupName: String {
-        let id = state.settings.selectedLanguageModelID
-        if let model = state.models.model(id: id), model.runtime == .llamaCpp,
-           state.models.downloads.localURL(for: model) != nil {
-            return model.displayName
+        var asDefault = draft
+        asDefault.languageModelID = nil
+        return state.controller.effectiveCleanupName(for: asDefault)
+            ?? String(localized: "no cleanup model available")
+    }
+
+    /// The picker rows: every selectable local model, plus the model this
+    /// mode resolves to when the download state hides it. The resolved
+    /// model must stay visible. Otherwise the user cannot tell which
+    /// model actually runs.
+    private var pickerModels: [ModelInfo] {
+        var listed = state.models.languageModels.filter { state.models.isSelectable($0) && !$0.isBuiltIn }
+        let resolvedID = draft.languageModelID ?? state.controller.resolvedLanguageModelID(for: draft)
+        if let resolved = state.models.model(id: resolvedID), resolved.runtime == .llamaCpp,
+           !listed.contains(where: { $0.id == resolved.id }) {
+            listed.insert(resolved, at: 0)
         }
-        return "Apple Intelligence"
+        return listed
     }
 
     private var cleanup: some View {
@@ -451,7 +468,7 @@ struct ModeDetailView: View {
                         // Intelligence. Labeling it that way told users their words went
                         // through Apple's model when the bundled Phi was actually running.
                         Text("App default (\(defaultCleanupName))").tag(String?.none)
-                        ForEach(state.models.languageModels.filter { state.models.isSelectable($0) && !$0.isBuiltIn }) { model in
+                        ForEach(pickerModels) { model in
                             Text(model.displayName).tag(Optional(model.id))
                         }
                     }
@@ -475,8 +492,11 @@ struct ModeDetailView: View {
                     Toggle("The app you're dictating into", isOn: $draft.includeAppContext).toggleStyle(.switch).controlSize(.small)
                     Toggle("Text you have selected", isOn: $draft.includeSelectedText).toggleStyle(.switch).controlSize(.small)
                     Toggle("Your clipboard", isOn: $draft.includeClipboard).toggleStyle(.switch).controlSize(.small)
-                    if !FoundationModelsTransformer.isAvailable {
-                        Caption("Apple Intelligence is off right now, so this mode will insert the raw transcript until it's enabled.")
+                    // Warn only when no engine can run. The note names the
+                    // requested model. An available Phi-3.5 means no warning,
+                    // even with Apple Intelligence off.
+                    if let note = state.controller.cleanupModeNote(for: draft) {
+                        Caption(verbatim: note)
                     }
                 }
             } else {
@@ -565,7 +585,10 @@ struct ModeDetailView: View {
             }
             if let previewOutput {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Result").font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
+                    // A raw passthrough must say so in the card. "Result"
+                    // alone would present the spoken words as cleaned text.
+                    Text(previewRawReason.map { String(localized: "Raw transcript — cleanup unavailable: \($0)") } ?? String(localized: "Result"))
+                        .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                     Text(previewOutput.isEmpty ? String(localized: "(empty)") : previewOutput)
                         .font(NothingFont.ui(13))
                         .foregroundStyle(NothingColor.ink)
@@ -585,11 +608,14 @@ struct ModeDetailView: View {
         isPreviewing = true
         previewError = nil
         previewOutput = nil
+        previewRawReason = nil
         let input = sampleText
         let mode = draft
         Task {
             do {
-                previewOutput = try await state.controller.preview(input, mode: mode)
+                let outcome = try await state.controller.preview(input, mode: mode)
+                previewOutput = outcome.text
+                previewRawReason = outcome.rawFallbackReason
             } catch {
                 previewError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
