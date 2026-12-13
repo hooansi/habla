@@ -1018,7 +1018,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             record.deliveredAt = Date()
             state.history.update(record)
         }
-        if outcome == .copiedNoPasteTarget {
+        if outcome == .copiedNeedsAccessibility {
+            state.controller.announceStatus(String(localized: "Copied — needs Accessibility to paste"))
+        } else if outcome == .copiedNoPasteTarget {
             state.controller.flashStatus(String(localized: "Copied — no editable target."))
         } else if outcome == .copied {
             // Clipboard-only method (or empty text): say copied, not inserted.

@@ -543,9 +543,17 @@ struct DictationRow: View {
                                recordAppRunning: appRunning) {
         case .copyNeedsAccessibility:
             // Do not hide the window for a paste that cannot land. Put
-            // the text on the clipboard and say why, in the row.
+            // the text on the clipboard and say why, in the row. The
+            // record follows this delivery too: it must not keep an old
+            // `pasted` for an insert that only copied (QA7 M1).
             TextInserter.setClipboard(record.finalText)
             insertNotice = String(localized: "Copied — needs Accessibility to paste")
+            if var fresh = state.history.records.first(where: { $0.id == record.id }) {
+                fresh.outcome = DictationController.reinsertOutcomeString(.copiedNeedsAccessibility,
+                                                                          method: state.settings.insertionMethod)
+                fresh.deliveredAt = Date()
+                state.history.update(fresh)
+            }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 insertNotice = nil
@@ -595,6 +603,8 @@ struct DictationRow: View {
             switch outcome {
             case .inserted:
                 break
+            case .copiedNeedsAccessibility:
+                flash(String(localized: "Copied — needs Accessibility to paste"))
             case .copiedNoPasteTarget:
                 flash(String(localized: "Couldn't paste there. Copied to clipboard."))
             case .copied:

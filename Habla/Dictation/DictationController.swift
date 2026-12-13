@@ -1231,6 +1231,7 @@ final class DictationController {
         switch delivery {
         case .inserted: return method == .type ? "typed" : "pasted"
         case .copied, .copiedNoPasteTarget: return "copied to clipboard"
+        case .copiedNeedsAccessibility: return "failed: needs Accessibility, copied instead"
         }
     }
 
@@ -1406,6 +1407,8 @@ final class DictationController {
                 }
                 if outcome == .copiedNoPasteTarget {
                     self?.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+                } else if outcome == .copiedNeedsAccessibility {
+                    self?.flashStatus(String(localized: "Copied — needs Accessibility to paste"))
                 } else if outcome == .copied {
                     self?.announce(String(localized: "Copied to clipboard"))
                 } else {
