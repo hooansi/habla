@@ -179,6 +179,11 @@ final class DictationController {
     /// double-Escape cancel key only while the user is actually dictating.
     var onRecordingDidStart: (() -> Void)?
     var onRecordingDidStop: (() -> Void)?
+    /// Fired at a start attempt, before the mic-permission await and the
+    /// synchronous start prologue. AppDelegate arms the digit tap here so a
+    /// digit in that window is swallowed instead of typed into the target
+    /// app (QA5 M6). Escape stays armed at .recording as before.
+    var onStartSession: (() -> Void)?
 
     /// The digit mode-switch tap and the Escape cancel key arm when the phase
     /// BECOMES .recording - the panel and its mode chips are on screen from
@@ -427,10 +432,17 @@ final class DictationController {
         stopRequested = false
         isPaused = false
         recorder.isPaused = false
+        // Arm the digit tap NOW, before the mic await below: a digit in
+        // the start window must be swallowed, not typed into the target
+        // app (QA5 M6). The mic-denied branch disarms it again.
+        if Self.digitTapArmed(isPreviewInstance: isPreviewInstance, startInFlight: true, isRecording: false) {
+            onStartSession?()
+        }
         Task {
             let granted = await permissions.requestMicrophone()
             guard granted else {
                 startInFlight = false
+                onRecordingDidStop?()   // disarm the digit tap armed above; no session ran
                 // A denial never prompts again. Open the pane where the
                 // grant turns back on, and keep the visible error beside it.
                 permissions.openMicrophoneSettings()
@@ -956,11 +968,20 @@ final class DictationController {
                 // "Nothing heard" feedback path below.
                 let raw: String
                 let rawStats = recorder.rawLevelStats()
-                if !Self.rawVoicePresent(rawStats) {
+                // Carried into finish(): a gated (silent) stop records a
+                // cancelled entry when archiving is on (QA5 B1), without
+                // ever delivering or saving invented words.
+                let silenceGateTripped = !Self.rawVoicePresent(rawStats)
+                if silenceGateTripped {
                     yapdiag(String(format: "silence gate: no raw voice evidence (peak %.4f floor %.4f peak92 %.4f active %.1fs); transcription skipped",
                                      rawStats.peak, rawStats.floor, rawStats.peak92, rawStats.activeSeconds))
                     earlyVerdict?.cancel()
-                    await engine.cancel()
+                    // Detached, never awaited (QA5 B1): preview teardown can
+                    // stall for minutes behind a slow decode in a VM, and
+                    // the gated finish below must still run - it records
+                    // the cancelled entry and shows the error card. The
+                    // cancel path already discards the engine this way.
+                    Task { await engine.cancel() }
                     raw = ""
                 } else {
                     raw = try await engine.endSession()
@@ -1106,7 +1127,7 @@ final class DictationController {
                 }
                 yapdiag("stop: raw=\(raw.prefix(90).debugDescription)")
         yapdiag("stop: final.len=\(text.count) -> finish")
-                await finish(sid: sid, raw: raw, final: text)
+                await finish(sid: sid, raw: raw, final: text, silenceGateTripped: silenceGateTripped)
             } catch {
                 earlyVerdict?.cancel()
                 yapdiag("stop: THREW \(error)")
@@ -1196,14 +1217,51 @@ final class DictationController {
         return deliveredOutcomeString(delivery, method: method)
     }
 
-    /// Whether `cancel()` archives the recording to History instead of
-    /// discarding it. Mirrors the one archive path in `cancel()`: the
-    /// "Keep canceled dictations" setting on, a genuine mic recording in
-    /// progress (never a cancel during transcription, never scratchpad
-    /// tool input, which must never enter History).
-    nonisolated static func shouldArchiveCancelled(recordCancelledDictations: Bool, isRecordingPhase: Bool,
+    /// Whether `cancel()` archives the session to History instead of
+    /// discarding it. A genuine mic session in recording or processing
+    /// archives (QA5 B1: an Esc during transcription saves its entry too,
+    /// as the panel and welcome copy promise). Scratchpad tool input
+    /// never enters History.
+    nonisolated static func shouldArchiveCancelled(recordCancelledDictations: Bool, phase: Phase,
                                                    hasEngine: Bool, isScratchpad: Bool) -> Bool {
-        recordCancelledDictations && isRecordingPhase && hasEngine && !isScratchpad
+        guard recordCancelledDictations, hasEngine, !isScratchpad else { return false }
+        switch phase {
+        case .recording, .transcribing, .transforming: return true
+        case .idle, .inserting, .error: return false
+        }
+    }
+
+    /// Whether an archived cancel writes its History row. Text plays no
+    /// part on purpose (QA5 B1): a silent cancel drains to empty text and
+    /// still records its badged entry. Recording is not delivering; no
+    /// text goes to any app on this path.
+    nonisolated static func shouldRecordCancelled(saveHistory: Bool, archiveCancelled: Bool) -> Bool {
+        saveHistory && archiveCancelled
+    }
+
+    /// Whether a silence-gated stop records a cancelled History entry
+    /// beside the no-save timing in `finish()` (QA5 B1). The gate still
+    /// skips transcription, so no invented words are ever delivered or
+    /// saved; the entry only proves the session ran and heard nothing.
+    /// With the archive setting off this stays a true discard.
+    nonisolated static func shouldRecordSilentCancelled(recordCancelledDictations: Bool, saveHistory: Bool,
+                                                        isToolSession: Bool, silenceGateTripped: Bool) -> Bool {
+        recordCancelledDictations && saveHistory && !isToolSession && silenceGateTripped
+    }
+
+    /// The digit-tap arming window (QA5 M6): armed from the start attempt
+    /// through recording, so no digit leaks into the target app while the
+    /// mic permission and start prologue run. Disarmed after stop, when
+    /// the keyboard belongs to the user again. Preview panels never arm.
+    nonisolated static func digitTapArmed(isPreviewInstance: Bool, startInFlight: Bool, isRecording: Bool) -> Bool {
+        !isPreviewInstance && (startInFlight || isRecording)
+    }
+
+    /// Whether a swallowed digit switches modes. Only while recording:
+    /// a digit in the start window is swallowed without effect, so it
+    /// neither types into the document nor changes the stored mode.
+    nonisolated static func digitSwitchApplies(isRecording: Bool) -> Bool {
+        isRecording
     }
 
     /// The panel cancel control's label, matching what `cancel()` will do
@@ -1387,7 +1445,7 @@ final class DictationController {
         return true
     }
 
-    private func finish(sid: Int, raw: String, final text: String) async {
+    private func finish(sid: Int, raw: String, final text: String, silenceGateTripped: Bool = false) async {
         // The user's own name, spelled the way they gave it, wins over the recognizer's guess
         // in a sign-off - in every mode, including raw transcription.
         let text = settings.userName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -1737,7 +1795,39 @@ final class DictationController {
         case .onReviewCommit:
             break   // the review closures own the record and the audio file now
         case .never:
-            AudioStore.delete(sessionAudioFileName)   // no record kept: don't orphan the audio
+            // QA5 B1: a silence-gated stop heard nothing and delivered
+            // nothing, but with "Keep canceled dictations" on it still
+            // records its badged cancelled entry, like an Esc cancel.
+            // The gate skipped transcription, so the entry holds no
+            // invented words. Archiving off keeps the true discard.
+            if Self.shouldRecordSilentCancelled(
+                recordCancelledDictations: settings.recordCancelledDictations,
+                saveHistory: settings.saveHistory,
+                isToolSession: isToolSession,
+                silenceGateTripped: silenceGateTripped) {
+                history.add(DictationRecord(
+                    date: sessionStart,
+                    rawText: raw,
+                    finalText: text,
+                    modeName: sessionMode.name,
+                    modeID: sessionMode.id,
+                    durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated),
+                    appName: context.appName,
+                    appBundleID: sessionBundleID,
+                    localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
+                    usedAI: false,
+                    audioFileName: keepSessionAudio ? sessionAudioFileName : nil,
+                    outcome: "cancelled",
+                    processSeconds: recordingEndedAt.map { max(0, Date().timeIntervalSince($0)) },
+                    cleanupModel: sessionCleanupModel,
+                    whisperSeconds: sessionWhisperSeconds,
+                    cleanupSeconds: sessionCleanupSeconds,
+                    deliverySeconds: sessionDeliverySeconds,
+                    autoVerdict: sessionAutoVerdict))
+                if !keepSessionAudio { AudioStore.delete(sessionAudioFileName) }
+            } else {
+                AudioStore.delete(sessionAudioFileName)   // no record kept: don't orphan the audio
+            }
         }
         sessionAudioFileName = nil
         if settings.playSounds { Sound.playStop() }
@@ -1751,7 +1841,9 @@ final class DictationController {
             // vanished before anyone could see what went wrong.
             setError(String(localized: "Didn't catch that. Nothing was transcribed."))
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                // Hold long enough to read (QA5 low): 3.5 s under the 4 s
+                // error reset. A silent stop must not vanish in a blink.
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
                 guard let self else { return }
                 // Never yank a panel a NEW dictation has since re-opened.
                 if !self.isBusy { self.onDismissPanel?() }
@@ -1773,16 +1865,21 @@ final class DictationController {
     func cancel() {
         guard !isPreviewInstance else { return }   // preview panels are inert
         guard isBusy || startInFlight else { return }
-        // "Record cancelled dictations": instead of throwing the recording away, transcribe it and
-        // quietly file the raw transcript in History (never inserted anywhere, never AI-processed -
-        // the user cancelled, so we do the minimum: preserve what was said). Only a genuine mic
-        // recording qualifies; a scratchpad session or a cancel during transcription does not.
+        // "Keep canceled dictations": file the cancelled session in History
+        // (never inserted anywhere, never AI-processed - the user cancelled,
+        // so we do the minimum: preserve what was said). A recording-phase
+        // cancel drains the engine for the raw transcript. A processing-
+        // phase cancel saves the live preview, because the decode is
+        // discarded (QA5 B1). Silent audio records an empty cancelled entry
+        // either way: the raw silence gate also guards the drain, so silence
+        // is never decoded into invented words for the archive.
         let archiveCancelled = Self.shouldArchiveCancelled(
             recordCancelledDictations: settings.recordCancelledDictations,
-            isRecordingPhase: phase == .recording,
+            phase: phase,
             hasEngine: engine != nil,
             isScratchpad: isScratchpadSession)
-        if archiveCancelled, let engineToDrain = engine {
+        let archiveDrain = archiveCancelled && phase == .recording
+        if archiveDrain, let engineToDrain = engine {
             let start = sessionStart
             let mode = sessionMode
             let bundleID = sessionBundleID
@@ -1793,13 +1890,23 @@ final class DictationController {
             let saveHistory = settings.saveHistory
             let localeID = mode.localeIdentifier ?? settings.localeIdentifier
             recorder.stop()
+            let voicePresent = Self.rawVoicePresent(recorder.rawLevelStats())
             // Drain the engine on its own Task; it holds its own reference so nulling self.engine
             // below is safe. Independent of sessionID (the archive completes regardless of cancel).
             Task { [weak self] in
-                let raw = (try? await engineToDrain.endSession()) ?? ""
+                let raw: String
+                if voicePresent {
+                    raw = (try? await engineToDrain.endSession()) ?? ""
+                } else {
+                    // No raw voice evidence: never decode silence into
+                    // invented words, even for the archive. The cancelled
+                    // entry below still records, with empty text. Detached
+                    // teardown, as in the silence gate: never awaited here.
+                    Task { await engineToDrain.cancel() }
+                    raw = ""
+                }
                 guard let self else { return }
-                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if saveHistory, !trimmed.isEmpty {
+                if Self.shouldRecordCancelled(saveHistory: saveHistory, archiveCancelled: archiveCancelled) {
                     self.history.add(DictationRecord(
                         date: start, rawText: raw, finalText: raw,
                         modeName: mode.name, modeID: mode.id,
@@ -1813,6 +1920,27 @@ final class DictationController {
                     AudioStore.delete(audioFile)
                 }
             }
+        } else if archiveCancelled {
+            // Processing-phase cancel: the finishing Task is discarded by
+            // the session bump below, so save the live preview text now.
+            // An empty preview (silent audio) still records its entry.
+            let raw = liveText
+            if Self.shouldRecordCancelled(saveHistory: settings.saveHistory, archiveCancelled: archiveCancelled) {
+                let keepAudio = settings.saveAudio && settings.saveHistory
+                let paused = pausedAccumulated + (isPaused ? Date().timeIntervalSince(pauseStartedAt) : 0)
+                history.add(DictationRecord(
+                    date: sessionStart, rawText: raw, finalText: raw,
+                    modeName: sessionMode.name, modeID: sessionMode.id,
+                    durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - paused),
+                    appName: sessionTargetApp?.localizedName, appBundleID: sessionBundleID,
+                    localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
+                    usedAI: false,
+                    audioFileName: keepAudio ? sessionAudioFileName : nil,
+                    outcome: "cancelled"))
+                if !keepAudio { AudioStore.delete(sessionAudioFileName) }
+            } else {
+                AudioStore.delete(sessionAudioFileName)
+            }
         }
         sessionID += 1            // invalidate any in-flight finishing Task
         startInFlight = false
@@ -1821,7 +1949,7 @@ final class DictationController {
         liveTypedText = ""
         errorResetTask?.cancel()
         stopAutoStopMonitor()
-        if !archiveCancelled { recorder.stop() }   // archive path already stopped the recorder
+        if !archiveDrain { recorder.stop() }   // drain path already stopped the recorder
         isPaused = false
         scratchpadSink = nil
         isScratchpadSession = false
@@ -1837,7 +1965,7 @@ final class DictationController {
         let engine = self.engine
         self.engine = nil
         isFinishing = false
-        if !archiveCancelled { Task { await engine?.cancel() } }   // archive path drains its own engine
+        if !archiveDrain { Task { await engine?.cancel() } }   // drain path drains its own engine; a processing cancel aborts it
         if settings.playSounds { Sound.playError() }
         // PHASE FIRST, THEN DISMISS. Every close choreography in RecordingPanel.hide() is
         // gated on the session being over (!isRecording / !isBusy); dismissing while the

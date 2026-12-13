@@ -182,17 +182,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.lastPrewarmAt = nil   // a dictation tears down the warm engine; allow a re-warm next foreground
             self.armCancelKey()
-            self.digitTap.heldModifiers = self.pushToTalkHeldModifiers()
-            // Digit switching is optional: off means number keys type normally mid-dictation
-            // (some people dictate numbers by keyboard), so the tap stays off with the feature.
-            if self.state.settings.digitModeSwitching, !self.digitTap.start() {
-                yapdiag("digitTap: tap not created (Accessibility not trusted); digit keys will type instead of switching modes")
-            }
+            self.armDigitTap()
+        }
+        // Arm the digit tap at the start attempt (QA5 M6): the mic await
+        // and the synchronous start prologue run before the recording
+        // phase, and a digit pressed there must not type into the app.
+        state.controller.onStartSession = { [weak self] in
+            self?.armDigitTap()
         }
         state.controller.onRecordingDidStop = { [weak self] in
             self?.digitTap.stop()
             // Keep Escape live through transcription/cleanup so a stuck run can always be cancelled.
-            self?.armCancelKey(force: true)
+            // A mic-denied start lands here with no session busy: arm nothing then.
+            if self?.state.controller.isBusy == true { self?.armCancelKey(force: true) }
         }
         state.controller.onDidBecomeIdle = { [weak self] in self?.disarmCancelKey() }
         state.controller.onMenuStateChanged = { [weak self] in self?.refreshStatusIcon() }
@@ -252,6 +254,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         digitTap.onDigit = { [weak self] digit in
             guard let self else { return }
+            // The tap already swallowed the key. Switch only while
+            // recording; in the start window the press does nothing
+            // rather than type into the document or switch early (QA5 M6).
+            guard DictationController.digitSwitchApplies(isRecording: self.state.controller.isRecording) else { return }
             let modes = self.state.controller.switchableModes
             guard digit >= 1, digit <= modes.count else { return }
             self.state.controller.switchMode(modes[digit - 1])
@@ -1804,6 +1810,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Double-Escape cancel
+
+    /// Arm the digit mode-switch tap. Idempotent: `start()` ignores a
+    /// live tap, so the start attempt and the recording phase can both call.
+    private func armDigitTap() {
+        digitTap.heldModifiers = pushToTalkHeldModifiers()
+        // Digit switching is optional: off means number keys type normally mid-dictation
+        // (some people dictate numbers by keyboard), so the tap stays off with the feature.
+        if state.settings.digitModeSwitching, !digitTap.start() {
+            yapdiag("digitTap: tap not created (Accessibility not trusted); digit keys will type instead of switching modes")
+        }
+    }
 
     /// Escape is grabbed globally only while a dictation is in progress, so it does not
     /// interfere with Escape in other apps the rest of the time. A press cancels the

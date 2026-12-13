@@ -28,7 +28,9 @@ final class TextSelectionTests: XCTestCase {
     func testRootsOptInAndRowHasOneText() {
         XCTAssertGreaterThanOrEqual(File.app.count("textSelection(.enabled)"), 2)
         XCTAssertGreaterThanOrEqual(File.menu.count("textSelection(.enabled)"), 1)
-        XCTAssertEqual(File.row.count("Text(record.finalText)"), 1)
+        // QA5 B1: the one row text reads finalText with an empty-text
+        // placeholder for silent cancelled entries. Still exactly one.
+        XCTAssertEqual(File.row.count("Text(record.finalText"), 1)
         XCTAssertGreaterThanOrEqual(File.row.count("textSelection(.enabled)"), 2)
     }
 

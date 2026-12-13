@@ -109,7 +109,7 @@ struct AdvancedSettingsView: View {
                             .toggleStyle(.switch).controlSize(.small)
                         SubOptions {
                             Caption(settings.recordCancelledDictations
-                                    ? "Cancel a dictation and it is still transcribed and saved here, marked as canceled, so a stray Escape cannot lose what you said. It is never inserted anywhere."
+                                    ? "Cancel a dictation and it is saved here, marked as canceled, so a stray Escape cannot lose what you said. It is never inserted anywhere."
                                     : "Cancelling discards the recording. Nothing is saved and it cannot be recovered.")
                         }
                         Toggle("Clear history when I quit", isOn: $settings.clearHistoryOnQuit).toggleStyle(.switch).controlSize(.small)
