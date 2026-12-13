@@ -18,6 +18,9 @@ final class UtilityStore {
     // Transform text
     var transformInput = ""
     var transformOutput = ""
+    /// Why the last Transform fell back to the raw text. Nil for a cleaned
+    /// result. The card shows this reason above the output.
+    var transformFallback: String?
     var transformModeID: UUID?
     var transformBusy = false
     // Transcribe a file
@@ -40,6 +43,7 @@ final class UtilityStore {
     func invalidateDownstreamOutputs() {
         transformInput = ""
         transformOutput = ""
+        transformFallback = nil
         actionInput = ""
         actionOutput = ""
     }

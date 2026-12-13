@@ -11,14 +11,39 @@ enum LlamaEngine {
     nonisolated(unsafe) private static var backendReady = false
 
     enum LlamaError: LocalizedError {
-        case loadFailed, contextFailed, decodeFailed
+        case loadFailed, contextFailed, decodeFailed, cancelled
         var errorDescription: String? {
             switch self {
             case .loadFailed: return String(localized: "The cleanup model couldn't be loaded. Try re-downloading it on the AI Models page.")
             case .contextFailed: return String(localized: "The cleanup model couldn't start (out of memory?).")
             case .decodeFailed: return String(localized: "The cleanup model failed while generating.")
+            case .cancelled: return String(localized: "The cleanup model was stopped before it finished.")
             }
         }
+    }
+
+    /// One generation's stop flag. The caller cancels the token. The decode
+    /// loop reads the flag between tokens. The ggml abort callback reads the
+    /// flag during compute. Either path stops the generation fast.
+    final class CancellationToken: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        var isCancelled: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return cancelled
+        }
+        func cancel() {
+            lock.lock(); cancelled = true; lock.unlock()
+            yapdiag("llama: cancellation token cancelled")
+        }
+    }
+
+    /// The ggml abort callback. It receives the token as opaque data. It
+    /// returns true when the caller cancelled the generation. ggml then
+    /// stops the current compute step. llama_decode reports the failure.
+    private static let abortBridge: ggml_abort_callback = { data in
+        guard let data else { return false }
+        return Unmanaged<CancellationToken>.fromOpaque(data).takeUnretainedValue().isCancelled
     }
 
     private static func sharedModel(path: String) throws -> OpaquePointer {
@@ -156,7 +181,8 @@ enum LlamaEngine {
     }
 
     static func complete(modelPath: String, system: String, user: String,
-                         draft: String? = nil, maxTokens: Int32 = 1024) throws -> String {
+                         draft: String? = nil, maxTokens: Int32 = 1024,
+                         cancellation: CancellationToken? = nil) throws -> String {
         inferenceLock.lock(); defer { inferenceLock.unlock() }
         let model = try sharedModel(path: modelPath)
 
@@ -166,6 +192,17 @@ enum LlamaEngine {
         let prompt = Self.formatChat(model: model, system: system, user: user)
 
         let ctx = try sharedContext(model: model)
+        // Arm the abort callback for this call only. inferenceLock serializes
+        // generations, so the shared context never carries another call's token.
+        // Clear it on exit so a later warm-up call sees no stale callback.
+        // The defer must sit at function scope. A defer inside the if block
+        // would run at the end of that block and disarm the callback at once.
+        defer {
+            if cancellation != nil { llama_set_abort_callback(ctx, nil, nil) }
+        }
+        if let cancellation {
+            llama_set_abort_callback(ctx, Self.abortBridge, Unmanaged.passUnretained(cancellation).toOpaque())
+        }
 
         // Tokenize the prompt.
         let utf8 = Array(prompt.utf8)
@@ -214,7 +251,18 @@ enum LlamaEngine {
         var promptOK = true
         var decoded = reuse
         while decoded < tokens.count {
-            let sliceLen = min(nBatch, tokens.count - decoded)
+            // Stop between prefill slices. Slices cap at 32 tokens so the
+            // token check bounds the stop latency. One full nBatch slice
+            // can take over a minute on a slow machine, and the abort
+            // callback cannot interrupt every backend mid-decode. The
+            // overshoot after a cancel is one slice of at most 32 tokens.
+            // The abort callback still stops most decodes at once.
+            if cancellation?.isCancelled == true {
+                llama_kv_cache_clear(ctx)
+                yapdiag("llama: prefill stopped (cancelled) at \(decoded)/\(tokens.count) tokens")
+                throw LlamaError.cancelled
+            }
+            let sliceLen = min(nBatch, 32, tokens.count - decoded)
             let ok = tokens.withUnsafeMutableBufferPointer { buf -> Bool in
                 let batch = llama_batch_get_one(buf.baseAddress!.advanced(by: decoded), Int32(sliceLen))
                 return llama_decode(ctx, batch) == 0
@@ -222,7 +270,14 @@ enum LlamaEngine {
             if !ok { promptOK = false; break }
             decoded += sliceLen
         }
-        guard promptOK else { llama_kv_cache_clear(ctx); throw LlamaError.decodeFailed }
+        guard promptOK else {
+            llama_kv_cache_clear(ctx)
+            if cancellation?.isCancelled == true {
+                yapdiag("llama: prefill decode aborted (cancelled) at \(decoded)/\(tokens.count) tokens")
+                throw LlamaError.cancelled
+            }
+            throw LlamaError.decodeFailed
+        }
         // The KV now holds exactly these prompt tokens at positions 0..<count; record it so the
         // NEXT call can reuse this prefix. (Generation appends tokens beyond this, but the next
         // call's seq_rm drops everything past the shared prefix, generated tail included.)
@@ -299,7 +354,12 @@ enum LlamaEngine {
         }
 
         var accepted = 0, offered = 0
+        var stoppedByCancel = false
         decodeLoop: while emitted < maxTokens {
+            // Stop between speculative batches. Each batch holds at most
+            // specWidth + 1 tokens, so this check bounds the extra work.
+            // The abort callback stops a batch in the middle as well.
+            if cancellation?.isCancelled == true { stoppedByCancel = true; break }
             if emit(next) { break }
             let spec = speculate(prev: prevTok, cur: next)
             offered += spec.count
@@ -340,6 +400,13 @@ enum LlamaEngine {
         if offered > 0 {
             yapdiag("llama: speculative accepted \(accepted)/\(offered) draft tokens (\(emitted) emitted)")
         }
+        if stoppedByCancel || cancellation?.isCancelled == true {
+            // Drop the prefix record. The next call clears the KV cache and
+            // starts clean. The partial output is never delivered.
+            cachedPromptTokens = []
+            yapdiag("llama: generation stopped (cancelled) after \(emitted) tokens")
+            throw LlamaError.cancelled
+        }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
@@ -359,6 +426,7 @@ struct LlamaTransformer: TextTransformer {
         if trimmed.count > 2800 {
             var results: [String] = []
             for chunk in FoundationModelsTransformer.chunk(trimmed, maxChars: 2200) {
+                try Task.checkCancellation()
                 results.append(try await transformChunk(chunk, mode: mode, context: TransformContext(), appName: context.appName))
             }
             return results.joined(separator: "\n\n")
@@ -375,9 +443,17 @@ struct LlamaTransformer: TextTransformer {
         // waste - a 278-word transcript ran 12.7 s while the model wrote 1085 words that
         // were then thrown away. Cap the generation to what could possibly be kept.
         let cap = Int32(min(1400, max(220, Double(text.count) / 3.0 * 1.6 + 80)))
-        let raw = try await Task.detached(priority: .userInitiated) {
-            try LlamaEngine.complete(modelPath: path, system: system, user: user, draft: text, maxTokens: cap)
-        }.value
+        // complete() blocks. It must run detached. A detached task does not
+        // see the caller's cancellation. Bridge the two with a token: the
+        // handler cancels the token, and complete() stops on the token.
+        let token = LlamaEngine.CancellationToken()
+        let raw = try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                try LlamaEngine.complete(modelPath: path, system: system, user: user, draft: text, maxTokens: cap, cancellation: token)
+            }.value
+        } onCancel: {
+            token.cancel()
+        }
         return FoundationModelsTransformer.stripEditorialAnnotations(
             FoundationModelsTransformer.stripLeakedAppName(FoundationModelsTransformer.sanitize(raw), appName: appName),
             raw: text)
