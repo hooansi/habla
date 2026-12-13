@@ -170,6 +170,16 @@ enum InsertionContext {
         hasOnScreenWindow == false ? .notEditable : .unknown
     }
 
+    /// Finder has no editable surface in its normal state (a file list): a
+    /// paste there inserts nothing, yet the window check alone passes it.
+    /// Name it here so delivery copies to the clipboard and says so, instead
+    /// of posting Cmd+V into the void and reporting "Inserted". The AX probe
+    /// still wins on builds that can run it (a rename field reads editable).
+    static func classifyFrontmostFallback(bundleIdentifier: String?, hasOnScreenWindow: Bool?) -> PasteDestination {
+        if bundleIdentifier == "com.apple.finder" { return .notEditable }
+        return classifyWindowFallback(hasOnScreenWindow: hasOnScreenWindow)
+    }
+
     /// Decide whether delivery has somewhere to go. Must run while the target app is
     /// frontmost. Two layers:
     ///
@@ -199,9 +209,12 @@ enum InsertionContext {
     static func pasteDestination() -> PasteDestination {
         if axProbeAllowed(isSandboxed: isSandboxed),
            let ax = axPasteDestination(), ax != .unknown { return ax }
-        let fallback = classifyWindowFallback(hasOnScreenWindow: frontmostAppHasOnScreenWindow())
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let fallback = classifyFrontmostFallback(
+            bundleIdentifier: frontmost?.bundleIdentifier,
+            hasOnScreenWindow: frontmostAppHasOnScreenWindow())
         if fallback == .notEditable {
-            yapdiag("insertctx: paste destination notEditable (frontmost app has no on-screen window)")
+            yapdiag("insertctx: paste destination notEditable (frontmost=\(frontmost?.localizedName ?? "nil"))")
         }
         return fallback
     }
