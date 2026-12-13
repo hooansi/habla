@@ -131,10 +131,13 @@ struct AppearanceQuickPicker: View {
     @Environment(AppState.self) private var state
     enum Which: Hashable { case dictation, quickEdit }
     @State private var which: Which = .dictation
+    /// Onboarding at a short window: shorter preview box and tighter stack,
+    /// so the pickers stay above the chrome instead of under it.
+    var compact: Bool = false
 
     var body: some View {
         @Bindable var settings = state.settings
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             Picker("Preview", selection: $which) {
                 Text("Dictation pop-up").tag(Which.dictation)
                 Text("Quick Edit card").tag(Which.quickEdit)
@@ -143,7 +146,9 @@ struct AppearanceQuickPicker: View {
 
             if which == .dictation {
                 // The real recording panel, in the layout and position chosen right here.
-                DictationPopupPreview(settings: settings)
+                // Clipped to its box: the card must never draw over the chrome below.
+                DictationPopupPreview(settings: settings, boxHeight: compact ? 235 : 280)
+                    .frame(maxWidth: .infinity).clipped()
                 HStack(spacing: 12) {
                     Picker("Layout", selection: $settings.panelStyle) {
                         ForEach(PanelStyle.allCases) { Text($0.label).tag($0) }
