@@ -570,6 +570,9 @@ final class DictationController {
         // stop instead. Pause still applies when the muffle cannot engage
         // (wired output, old macOS, tap failure). Muffle applies whatever mic
         // hears the user, Mac mic included.
+        // From here the session is live: a cold muffle chain must not spend
+        // its first tap (and TCC prompt) under the panel. See SystemMuffle.
+        SystemMuffle.shared.dictationActive = true
         if settings.mufflePlayback {
             muffleActive = SystemMuffle.shared.engageIfNeeded()
             if muffleActive {
@@ -577,7 +580,7 @@ final class DictationController {
                 try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
                 guard sidAtEngage == sessionID else {
                     muffleActive = false
-                    SystemMuffle.shared.release()
+                    SystemMuffle.shared.dictationEnded()
                     startInFlight = false
                     return
                 }
@@ -785,7 +788,7 @@ final class DictationController {
                 yapdiag("beginRecording: session cancelled during prologue, aborting")
                 startInFlight = false
                 recorder.stop()
-                if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
+                muffleActive = false; SystemMuffle.shared.dictationEnded()
                 await engine.cancel()
                 if self.engine === engine { self.engine = nil }
                 return
@@ -810,7 +813,7 @@ final class DictationController {
         } catch {
             yapdiag("beginRecording: THREW \(error)")
             startInFlight = false
-            if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
+            muffleActive = false; SystemMuffle.shared.dictationEnded()
             recorder.stop()
             await engine.cancel()
             self.engine = nil
@@ -1764,7 +1767,7 @@ final class DictationController {
         level = 0
         sessionTargetApp = nil
         isScratchpadSession = false
-        if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
+        muffleActive = false; SystemMuffle.shared.dictationEnded()
         if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
         MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
@@ -1827,7 +1830,7 @@ final class DictationController {
         isScratchpadSession = false
         onRecordingDidStop?()
         clearRecoveryMarker()   // deliberate cancel: the user chose to discard, nothing to recover
-        if muffleActive { muffleActive = false; SystemMuffle.shared.release() }
+        muffleActive = false; SystemMuffle.shared.dictationEnded()
         if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
         MediaPauser.resumeIfPaused()
         scheduleModelCooldown()

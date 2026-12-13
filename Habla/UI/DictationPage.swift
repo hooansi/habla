@@ -56,6 +56,9 @@ struct DictationSections: View {
                         .toggleStyle(.switch).controlSize(.small)
                         .onChange(of: settings.mufflePlayback) { _, on in
                             SystemMuffle.shared.warmWanted = on
+                            // Turning it on is a calm moment: prime the tap now
+                            // so its prompt lands in Settings, not mid-dictation.
+                            if on { SystemMuffle.shared.primeIfNeeded() }
                             if !on { SystemMuffle.shared.cancel() }
                         }
                     SubOptions {
