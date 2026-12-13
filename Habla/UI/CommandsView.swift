@@ -103,13 +103,25 @@ struct CommandsView: View {
         return command.output.isEmpty ? String(localized: "This command") : command.output
     }
 
+    /// Whether one command matches the search query, by any trigger or by
+    /// its output. An empty or whitespace-only query matches every row.
+    /// Kept as a pure predicate so the live filter is unit-testable (QA5 M2).
+    static func commandMatches(_ command: SpokenCommand, query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return true }
+        return command.triggers.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
+            || command.output.localizedCaseInsensitiveContains(trimmed)
+    }
+
+    /// The rows the search leaves visible, in store order.
+    static func filteredCommands(_ all: [SpokenCommand], query: String) -> [SpokenCommand] {
+        all.filter { commandMatches($0, query: query) }
+    }
+
     private var commandList: some View {
         let all = state.commands.commands(in: category)
         let query = searchText.trimmingCharacters(in: .whitespaces)
-        let items = query.isEmpty ? all : all.filter {
-            $0.triggers.contains(where: { $0.localizedCaseInsensitiveContains(query) })
-                || $0.output.localizedCaseInsensitiveContains(query)
-        }
+        let items = Self.filteredCommands(all, query: query)
         return VStack(alignment: .leading, spacing: 8) {
             if items.isEmpty {
                 Caption(query.isEmpty
