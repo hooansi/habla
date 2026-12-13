@@ -99,6 +99,13 @@ final class DictationController {
     static let levelHistoryLength = 48
     private(set) var activeMode: Mode
     private(set) var lastError: String?
+    /// Inline error for the Utility scratchpad card after ITS session
+    /// failed to start (QA6 M2). The error phase auto-clears and the
+    /// card never rendered it, so a failed Dictate read as a clean
+    /// Ready state. Set only for scratchpad starts; cleared by the
+    /// next start attempt, so the card keeps the failure visible
+    /// beside its retry button.
+    private(set) var scratchpadError: String?
     /// Extra status shown during the finishing pipeline (.transcribing / .transforming) when
     /// something non-obvious is happening - loading the speech model, loading the cleanup model,
     /// or Auto reading context - so a slow step reads as progress instead of looking stuck (users
@@ -430,6 +437,7 @@ final class DictationController {
         // dictation would kill it for the rest of the Settings visit.
         InputLevelMonitor.shared.suspend()
         lastError = nil
+        scratchpadError = nil
         errorResetTask?.cancel()
         sessionID += 1
         startInFlight = true
@@ -450,7 +458,9 @@ final class DictationController {
                 // A denial never prompts again. Open the pane where the
                 // grant turns back on, and keep the visible error beside it.
                 permissions.openMicrophoneSettings()
-                setError(String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone."))
+                let message = String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone.")
+                if isScratchpadSession { scratchpadError = message }
+                setError(message, autoClear: false)
                 return
             }
             await beginRecording()
@@ -638,6 +648,7 @@ final class DictationController {
         }
 
         let sid = sessionID
+        var failedAtRecorderStart = false
         do {
             // CAPTURE FIRST, WARM UP SECOND: the recorder starts immediately - waveform moving,
             // audio rolling - while the speech session arms in parallel. Buffers that arrive
@@ -676,6 +687,7 @@ final class DictationController {
                 }
             } catch {
                 recorder.startFreshNextSession = true   // the hung/failed engine is poisoned
+                failedAtRecorderStart = true
                 throw error
             }
             yapdiag("beginRecording: recorder LIVE (capture-first), arming speech session…")
@@ -842,7 +854,14 @@ final class DictationController {
             // into a dead session.
             onRecordingDidStop?()
             onDismissPanel?()   // unconditional: if the setting was toggled off mid-session, the panel must still go away
-            setError(Self.message(for: error))
+            // A failed start must not read as idle-ready (QA6 M2): keep
+            // the error phase until the next attempt, name the failure
+            // with its retry, and mirror it into the scratchpad card
+            // when this session was the card's own.
+            let message = Self.startFailureMessage(failedAtRecorder: failedAtRecorderStart,
+                                                   rawMessage: Self.message(for: error))
+            if isScratchpadSession { scratchpadError = message }
+            setError(message, autoClear: false)
         }
     }
 
@@ -1223,6 +1242,29 @@ final class DictationController {
         if axFallback { return "failed: needs Accessibility, copied instead" }
         if copiedForNoTarget { return "failed: no paste target, copied instead" }
         return deliveredOutcomeString(delivery, method: method)
+    }
+
+    /// The History outcome after a re-insert (Insert Last, History Insert,
+    /// the history palette) delivered the text again. Mapped from THAT
+    /// delivery, never the finish-time guess: a record born
+    /// clipboard-only must stop underclaiming once a paste lands
+    /// (QA6 M1), and a delivery that only copied must never record as
+    /// pasted (QA4 #100 direction, kept).
+    nonisolated static func reinsertOutcomeString(_ delivery: TextInserter.DeliveryOutcome, method: InsertionMethod) -> String {
+        if delivery == .copiedNoPasteTarget { return "failed: no paste target, copied instead" }
+        return deliveredOutcomeString(delivery, method: method)
+    }
+
+    /// The visible message for a failed session start. A recorder throw
+    /// surfaces as a raw CoreAudio description (`kAUStartIO`) that names
+    /// neither the microphone nor a way forward, so map it to the honest
+    /// sentence with the retry. Session-arm failures keep their own
+    /// message (the arm timeout already names the permission and retry).
+    nonisolated static func startFailureMessage(failedAtRecorder: Bool, rawMessage: String) -> String {
+        if failedAtRecorder {
+            return String(localized: "The microphone couldn't start. Check that no other app is using it, then try again.")
+        }
+        return rawMessage
     }
 
     /// Whether `cancel()` archives the session to History instead of
@@ -3470,16 +3512,25 @@ final class DictationController {
         }
     }
 
-    private func setError(_ message: String) {
+    private func setError(_ message: String, autoClear: Bool = true) {
         lastError = message
         let ud = UserDefaults.standard
         ud.set(ud.integer(forKey: "diag.errorCount") + 1, forKey: "diag.errorCount")
         ud.set(Date().timeIntervalSince1970, forKey: "diag.lastErrorAt")
         isScratchpadSession = false
+        // A failed session must not leave its scratchpad sink armed:
+        // the next finish() would hand a global dictation to the dead
+        // card instead of inserting it (QA6 M2 stale-sink path).
+        scratchpadSink = nil
         setPhase(.error(message))
         announce(message)
         if settings.playSounds { Sound.playError() }
         errorResetTask?.cancel()
+        errorResetTask = nil
+        // Start failures stay visible until the next attempt
+        // (autoClear false): clearing them after 4 s presented a
+        // failed start as a clean Ready session (QA6 M2).
+        guard autoClear else { return }
         errorResetTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard let self, self.isErrorPhase else { return }

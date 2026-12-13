@@ -206,7 +206,7 @@ struct MenuBarView: View {
         let busy = controller.insertLastBusy
         return squareButton(busy ? String(localized: "Inserting\u{2026}") : String(localized: "Insert last"), "arrow.down.to.line") {
             guard !busy, let text = last?.finalText else { return }
-            AppDelegate.shared?.insertIntoLastApp(text)
+            AppDelegate.shared?.insertIntoLastApp(text, recordID: last?.id)
         }
         .overlay(alignment: .topTrailing) {
             if busy { ProgressView().controlSize(.small).padding(6) }

@@ -148,6 +148,17 @@ struct UtilityView: View {
                 dictateButton
             }
 
+            // A failed scratchpad start used to vanish here: the phase
+            // cleared in seconds and this card never rendered the error,
+            // so Dictate looked cleanly Ready with nothing captured
+            // (QA6 M2). Keep it until the next attempt; the Dictate
+            // button above is the retry.
+            if let scratchpadError = controller.scratchpadError {
+                Label(scratchpadError, systemImage: "exclamationmark.triangle")
+                    .font(.caption).iconTint(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             // Only this card's OWN scratchpad session drives the inline waveform/preview - a global
             // dictation happening in the background must never light this up.
             if controller.isScratchpadSession {
