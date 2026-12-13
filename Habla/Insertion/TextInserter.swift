@@ -170,6 +170,15 @@ enum TextInserter {
         changeCount == borrowedToken || currentString == text
     }
 
+    /// One tick of the post-paste empty-copy watch. `paste()` runs this
+    /// for up to 24 ticks. `.repaste` is the only step that posts a second
+    /// Cmd+V. `.wait` stays armed. `.stop` ends the watch.
+    enum LateEmptyCopyAction: Equatable {
+        case stop
+        case wait
+        case repaste
+    }
+
     /// True when a wiped clipboard should receive the transcript again.
     /// A browser writes an empty string for a copy with no selection, and
     /// that write can land after the transcript is on the pasteboard.
@@ -180,6 +189,28 @@ enum TextInserter {
     nonisolated static func shouldRepasteWipedClipboard(isBrowser: Bool, changeCount: Int, borrowedToken: Int, currentString: String?) -> Bool {
         guard isBrowser, changeCount != borrowedToken else { return false }
         return currentString == ""
+    }
+
+    /// The decision one watch tick makes. `paste()` calls this both before
+    /// it schedules the tick and after it reads the pasteboard, so a test
+    /// can walk the same steps the app walks.
+    nonisolated static func lateEmptyCopyAction(
+        ticksLeft: Int,
+        alreadyRepasted: Bool,
+        restoreStillThisPaste: Bool,
+        isBrowser: Bool,
+        changeCount: Int,
+        borrowedToken: Int,
+        currentString: String?,
+        frontmostAllowsPost: Bool
+    ) -> LateEmptyCopyAction {
+        guard ticksLeft > 0, !alreadyRepasted, restoreStillThisPaste else { return .stop }
+        guard shouldRepasteWipedClipboard(
+            isBrowser: isBrowser, changeCount: changeCount,
+            borrowedToken: borrowedToken, currentString: currentString) else { return .wait }
+        // Focus moved. Stay armed and try the next tick. A second paste
+        // into the wrong app is worse than a missed retry.
+        return frontmostAllowsPost ? .repaste : .wait
     }
 
     /// An early restore needs a pending entry old enough to be past the floor, with the
@@ -293,37 +324,47 @@ enum TextInserter {
             // landed, and a second Cmd+V then removes that text (2026-12-13).
             // The re-post checks frontmost. When focus has moved, that tick
             // waits and the watch stays armed.
-            let repasteIfWiped = InsertionContext.isBrowser(
+            let isBrowserTarget = InsertionContext.isBrowser(
                 NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
-            if repasteIfWiped {
+            if isBrowserTarget {
                 var repasted = false
                 func watch(_ left: Int) {
                     // Stop once this paste's restore has resolved (early, timed, or
                     // superseded): an empty string from the RESTORED clipboard is the
                     // user's own content, not a wiped transcript to paste again.
-                    guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
+                    // The pasteboard values here are the pre-read sentinel: same
+                    // change count, no string. That combination never repastes.
+                    guard lateEmptyCopyAction(
+                        ticksLeft: left, alreadyRepasted: repasted,
+                        restoreStillThisPaste: pendingRestore?.id == restoreID,
+                        isBrowser: isBrowserTarget,
+                        changeCount: borrowedToken, borrowedToken: borrowedToken,
+                        currentString: nil, frontmostAllowsPost: true) == .wait else { return }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                         let pb = NSPasteboard.general
-                        if shouldRepasteWipedClipboard(
-                            isBrowser: true,
-                            changeCount: pb.changeCount,
-                            borrowedToken: borrowedToken,
-                            currentString: pb.string(forType: .string)) {
-                            guard frontmostAllowsPost(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                                      expectedPID: expectedFrontmostPID,
-                                                      selfPID: ProcessInfo.processInfo.processIdentifier) else {
-                                watch(left - 1)
-                                return
-                            }
+                        let allows = frontmostAllowsPost(
+                            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                            expectedPID: expectedFrontmostPID,
+                            selfPID: ProcessInfo.processInfo.processIdentifier)
+                        switch lateEmptyCopyAction(
+                            ticksLeft: left, alreadyRepasted: repasted,
+                            restoreStillThisPaste: pendingRestore?.id == restoreID,
+                            isBrowser: isBrowserTarget,
+                            changeCount: pb.changeCount, borrowedToken: borrowedToken,
+                            currentString: pb.string(forType: .string),
+                            frontmostAllowsPost: allows) {
+                        case .stop:
+                            return
+                        case .wait:
+                            watch(left - 1)
+                        case .repaste:
                             repasted = true
                             pb.clearContents()
                             pb.setString(text, forType: .string)
                             noteOwnWrite(pb)
                             postKey(0x09, flags: .maskCommand)
                             yapdiag("insert: clipboard was wiped by a late empty copy after the paste - pasted again")
-                            return
                         }
-                        watch(left - 1)
                     }
                 }
                 watch(24)   // ~1.2 s, inside the 1.5 s restore window
