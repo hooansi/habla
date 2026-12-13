@@ -182,17 +182,19 @@ final class QA4DeliveryTests: XCTestCase {
 
     func testShouldArchiveCancelledMirrorsCancelConditions() {
         XCTAssertTrue(DictationController.shouldArchiveCancelled(recordCancelledDictations: true,
-                                                                 isRecordingPhase: true, hasEngine: true, isScratchpad: false))
+                                                                 phase: .recording, hasEngine: true, isScratchpad: false))
         XCTAssertFalse(DictationController.shouldArchiveCancelled(recordCancelledDictations: false,
-                                                                  isRecordingPhase: true, hasEngine: true, isScratchpad: false),
+                                                                  phase: .recording, hasEngine: true, isScratchpad: false),
                        "setting off: cancel discards truly, like the Nothing-heard path")
+        // QA5 B1 reversed the old rule: a cancel during transcription now
+        // archives too, because the copy promises a saved cancelled entry
+        // for every Esc cancel. The full matrix is in QA5CancelTests.
+        XCTAssertTrue(DictationController.shouldArchiveCancelled(recordCancelledDictations: true,
+                                                                 phase: .transcribing, hasEngine: true, isScratchpad: false))
         XCTAssertFalse(DictationController.shouldArchiveCancelled(recordCancelledDictations: true,
-                                                                  isRecordingPhase: false, hasEngine: true, isScratchpad: false),
-                       "cancel during transcription never archives")
+                                                                  phase: .recording, hasEngine: false, isScratchpad: false))
         XCTAssertFalse(DictationController.shouldArchiveCancelled(recordCancelledDictations: true,
-                                                                  isRecordingPhase: true, hasEngine: false, isScratchpad: false))
-        XCTAssertFalse(DictationController.shouldArchiveCancelled(recordCancelledDictations: true,
-                                                                  isRecordingPhase: true, hasEngine: true, isScratchpad: true),
+                                                                  phase: .recording, hasEngine: true, isScratchpad: true),
                        "scratchpad tool input never enters History")
     }
 

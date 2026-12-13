@@ -12,6 +12,16 @@ private final class DisplayLinkDriver: NSObject {
     }
 }
 
+/// Hosting view that takes the first mouse click (QA5 low). The panel
+/// shows while another app is frontmost and is not key, so a plain
+/// hosting view spends the first click on activation and a tap gesture
+/// on a control never fires. Accepting first mouse lets panel controls
+/// act on that click. The panel stays non-activating: a click never
+/// brings Habla itself frontmost.
+private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 @MainActor
 final class RecordingPanel {
     private let panel: NSPanel
@@ -20,8 +30,8 @@ final class RecordingPanel {
     /// dictation; `hosting` renders all the live content with zero glass in its hierarchy. The
     /// DesignLibrary glass renderer therefore never executes inside the high-frequency dictation
     /// transactions that were segfaulting it (spam-press and long-dictation crashes).
-    private let chromeHosting: NSHostingView<PanelChrome>
-    private let hosting: NSHostingView<RecordingPanelView>
+    private let chromeHosting: FirstMouseHostingView<PanelChrome>
+    private let hosting: FirstMouseHostingView<RecordingPanelView>
     private let controller: DictationController
     private let settings: AppSettings
     /// Last card size pushed into the chrome graph; only a real change re-renders the chrome.
@@ -142,12 +152,12 @@ final class RecordingPanel {
     init(controller: DictationController, settings: AppSettings) {
         self.controller = controller
         self.settings = settings
-        chromeHosting = NSHostingView(rootView: PanelChrome(size: .zero,
+        chromeHosting = FirstMouseHostingView(rootView: PanelChrome(size: .zero,
                                                             alignment: settings.panelPosition.cardAlignment,
                                                             margin: Self.shadowMargin,
                                                             tint: settings.panelTint,   // init-time: static resolve (self not ready)
                                                             tintStrength: settings.panelTintStrength))
-        hosting = NSHostingView(rootView: RecordingPanelView(controller: controller, settings: settings,
+        hosting = FirstMouseHostingView(rootView: RecordingPanelView(controller: controller, settings: settings,
                                                              width: Self.panelWidth, margin: Self.shadowMargin))
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.windowSize),
                         styleMask: [.borderless, .nonactivatingPanel],

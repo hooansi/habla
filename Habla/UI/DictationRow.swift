@@ -97,7 +97,10 @@ struct DictationRow: View {
     // The text selects on drag/double-click; taps elsewhere copy all.
     private var copyTarget: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(record.finalText)
+            // A silent cancelled entry holds no words (QA5 B1): name that
+            // instead of showing a blank row. The Cancelled badge in the
+            // meta line keeps it from reading as delivered.
+            Text(record.finalText.isEmpty ? String(localized: "Nothing heard") : record.finalText)
                 .font(NothingFont.ui(13.5))
                 .foregroundStyle(NothingColor.ink)
                 .lineLimit(2)
