@@ -86,13 +86,13 @@ struct CommandsView: View {
             Button("Delete", role: .destructive) { state.commands.delete(command) }
             Button("Cancel", role: .cancel) {}
         } message: { command in
-            Text("\u{201C}\(commandName(command))\u{201D} is deleted. It no longer expands while you dictate.")
+            Text("\u{201C}\(commandName(command))\u{201D} will be deleted. It will no longer expand while you dictate.")
         }
         .confirmationDialog("Restore the default \(category.label.lowercased()) commands?", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("Restore Defaults", role: .destructive) { state.commands.restoreDefaults(for: category) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every \(category.label.lowercased()) command you changed or added is deleted and replaced with the shipped defaults. Other categories stay as they are.")
+            Text("Every \(category.label.lowercased()) command you changed or added will be deleted and replaced with the shipped defaults. Other categories stay as they are.")
         }
     }
 

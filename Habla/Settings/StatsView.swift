@@ -55,6 +55,16 @@ struct StatsView: View {
         wpm > 0 ? "\(wpm) wpm" : "-"
     }
 
+    /// Why the pace tile shows a dash, when the dash is only the sample
+    /// gate. Home can show a pace for the same short record, so the
+    /// Statistics dash must name its reason instead of contradicting
+    /// Home in silence (QA8 L1). Past the gate a zero pace is a real
+    /// zero and carries no hint.
+    static func paceHint(wpm: Int, totalSeconds: Double) -> String? {
+        guard wpm == 0, totalSeconds <= Stats.paceMinSeconds else { return nil }
+        return String(localized: "Speaking pace needs 30s or more of speech.")
+    }
+
     /// One chart bar, spoken: the day plus the word count with its unit.
     static func dayWordsLabel(day: Date, words: Int) -> String {
         "\(day.formatted(.dateTime.month(.abbreviated).day())), \(ShellStatusBar.wordsText(words))"
@@ -97,17 +107,22 @@ struct StatsView: View {
             ("clock", Stats.duration(s.totalSeconds), String(localized: "Time speaking"), .accentColor),
             ("speedometer", Self.paceValueText(wpm: s.wpm), String(localized: "Speaking pace"), .accentColor),
         ]
-        return HStack(spacing: 10) {
-            ForEach(items, id: \.2) { item in
-                VStack(spacing: 4) {
-                    Text(item.1).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(item.2).font(.caption2).foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ForEach(items, id: \.2) { item in
+                    VStack(spacing: 4) {
+                        Text(item.1).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        Text(item.2).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .innerWell(radius: Metrics.innerRadius)
+                    .accessibilityElement(children: .combine)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .innerWell(radius: Metrics.innerRadius)
-                .accessibilityElement(children: .combine)
+            }
+            if let hint = Self.paceHint(wpm: s.wpm, totalSeconds: s.totalSeconds) {
+                Text(hint).font(.caption2).foregroundStyle(.secondary)
             }
         }
         .padding(Metrics.cardPad)
@@ -265,6 +280,10 @@ private struct EnergyCard: View {
 struct Stats {
     struct DayPoint { let day: Date; let words: Int }
 
+    /// Under this much speech a pace is noise (one word in one second
+    /// reads as 60 wpm), so the tile stays blank and names the gate.
+    static let paceMinSeconds: Double = 30
+
     var count = 0
     var totalWords = 0
     var totalSeconds: Double = 0
@@ -311,7 +330,7 @@ struct Stats {
             if words > (longest.map { $0.finalText.split(whereSeparator: \.isWhitespace).count } ?? 0) { longest = r }
         }
 
-        if totalSeconds > 30 { wpm = Int((Double(totalWords) / (totalSeconds / 60)).rounded()) }
+        if totalSeconds > Self.paceMinSeconds { wpm = Int((Double(totalWords) / (totalSeconds / 60)).rounded()) }
         aiShare = Int((Double(aiCount) / Double(count) * 100).rounded())
         // The typical-dictation insight: median over delivered dictations
         // that carried words. A delivered row with zero words (legacy

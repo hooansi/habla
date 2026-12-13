@@ -199,6 +199,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if self?.state.controller.isBusy == true { self?.armCancelKey(force: true) }
         }
         state.controller.onDidBecomeIdle = { [weak self] in self?.disarmCancelKey() }
+        // A picker file job never arms Escape through the recording
+        // hooks. Arm it for the job while its panel is up; the modal
+        // panel stand-down in armCancelKey still wins (QA8 L3).
+        state.controller.onFileJobDidStart = { [weak self] in self?.armCancelKey(force: true) }
         state.controller.onMenuStateChanged = { [weak self] in self?.refreshStatusIcon() }
         TextInserter.adaptToSurroundings = { [weak self] in self?.state.settings.adaptToSurroundings ?? false }
         // Per-app control of the surrounding read (issue #5). nil falls through to the

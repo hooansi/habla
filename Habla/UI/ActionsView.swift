@@ -55,13 +55,13 @@ struct ActionsView: View {
             Button("Delete \(action.name)", role: .destructive) { state.actions.delete(action) }
             Button("Cancel", role: .cancel) {}
         } message: { action in
-            Text("\u{201C}\(action.name)\u{201D} and its instructions are deleted. You can add a new action with the same prompt any time.")
+            Text("\u{201C}\(action.name)\u{201D} and its instructions will be deleted. You can add a new action with the same prompt any time.")
         }
         .confirmationDialog("Restore the default AI actions?", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("Restore Defaults", role: .destructive) { state.actions.restoreDefaults() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every custom action is deleted and the list goes back to the shipped defaults. Edits to default actions reset too.")
+            Text("Every custom action will be deleted and the list will go back to the shipped defaults. Edits to default actions reset too.")
         }
     }
 

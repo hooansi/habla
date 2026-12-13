@@ -130,7 +130,7 @@ struct UtilityView: View {
     private var intro: some View {
         HStack(spacing: Space.m + 2) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("This is a showcase of everything Habla can do, chained into one easy-to-follow pipeline. Dictate into the scratchpad (or transcribe any audio or video file), send the result down to be rewritten by any mode - your dictionaries and voice commands apply just like a real dictation - then finish it with a one-shot AI action like translate or summarize. Every card has Copy and Insert, and \u{201C}Send below\u{201D} passes text to the next step. It's the whole app, laid out on one workbench.")
+                Text("This is a showcase of everything Habla can do, chained into one easy-to-follow pipeline. Dictate into the scratchpad (or transcribe any audio or video file), send the result down to be rewritten by an AI mode - your dictionaries and voice commands apply just like a real dictation - then finish it with a one-shot AI action like translate or summarize. Every card has Copy and Insert, and \u{201C}Send below\u{201D} passes text to the next step. It's the whole app, laid out on one workbench.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -249,7 +249,7 @@ struct UtilityView: View {
     // MARK: Transform text
 
     private var transformCard: some View {
-        CardSection("Transform text", subtitle: "Paste rough text and reformat it through any mode, like turning notes into an email.") {
+        CardSection("Transform text", subtitle: "Paste rough text and reformat it through an AI mode, like turning notes into an email. Raw Transcription has no AI step, so it is not listed here.") {
             TextEditor(text: $utility.transformInput)
                 .font(.body).editorBox(minHeight: 80)
                 .overlay(alignment: .topLeading) {
@@ -260,7 +260,8 @@ struct UtilityView: View {
                     }
                 }
             HStack(spacing: Space.m) {
-                aiModePicker(selection: $utility.transformModeID)
+                Text(String(localized: "AI mode")).font(.caption).foregroundStyle(.secondary)
+                aiModePicker(selection: $utility.transformModeID, label: String(localized: "AI mode"))
                 Spacer(minLength: Space.s)
                 Button {
                     runTransform()
@@ -386,12 +387,27 @@ struct UtilityView: View {
 
     // MARK: Shared pieces
 
-    private func aiModePicker(selection: Binding<UUID?>, includeRaw: Bool = false) -> some View {
-        let modes = includeRaw ? controller.switchableModes : aiModes
-        return Picker("Mode", selection: selection) {
+    /// Picker contents by card. Transform is AI-only by design: its
+    /// job is the AI rewrite, and Raw has no AI step to run on pasted
+    /// text. The file picker opts Raw in because transcription alone
+    /// is a complete result there. The recording chips list every
+    /// switchable mode, Raw included, so only these two pickers carry
+    /// the AI-only rule (QA8 L2).
+    static func pickerModes(switchable: [Mode], includeRaw: Bool) -> [Mode] {
+        includeRaw ? switchable : switchable.filter(\.usesAI)
+    }
+
+    private func aiModePicker(selection: Binding<UUID?>, includeRaw: Bool = false,
+                              label: String = "Mode") -> some View {
+        let modes = Self.pickerModes(switchable: controller.switchableModes, includeRaw: includeRaw)
+        return Picker(label, selection: selection) {
             ForEach(modes) { Text($0.name).tag(Optional($0.id)) }
         }
         .labelsHidden().pickerStyle(.menu).fixedSize()
+        .accessibilityLabel(label)
+        .help(includeRaw
+              ? String(localized: "Mode used for the finished text")
+              : String(localized: "AI modes only. Raw Transcription has no AI step; use it for dictation or file transcription."))
     }
 
     private func outputBox(_ text: String) -> some View {

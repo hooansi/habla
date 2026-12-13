@@ -128,7 +128,7 @@ struct ModelsSettingsView: View {
             Button("Remove \(model.displayName)", role: .destructive) { removeUserModel(model) }
             Button("Cancel", role: .cancel) {}
         } message: { model in
-            Text("\u{201C}\(model.displayName)\u{201D} and its file are deleted from this Mac. If it is the selected model, the default takes its place. You can add the same file again any time.")
+            Text("\u{201C}\(model.displayName)\u{201D} and its file will be deleted from this Mac. If it is the selected model, the default takes its place. You can add the same file again any time.")
         }
     }
 

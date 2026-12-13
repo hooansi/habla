@@ -213,6 +213,11 @@ final class DictationController {
     /// Fired when the whole pipeline returns to idle (after recording AND any processing). Used to
     /// keep the Escape cancel key armed through transcription/cleanup so a stuck run can be killed.
     var onDidBecomeIdle: (() -> Void)?
+    /// Fired when a picker file job starts with its panel showing. A
+    /// file job never passes through .recording, so the recording
+    /// hooks never arm Escape for it; the app arms the cancel key
+    /// here instead (QA8 L3).
+    var onFileJobDidStart: (() -> Void)?
     /// Fired whenever the menu-bar icon's inputs change (phase, blink, spinner tick). AppDelegate
     /// redraws the NSStatusItem image directly in AppKit - deliberately NOT observation-driven, so
     /// the icon never creates SwiftUI render transactions in the system's glass menu bar.
@@ -1299,6 +1304,16 @@ final class DictationController {
     /// (QA7 L-c).
     nonisolated static func fileJobStillLive(fileSession: Int, currentSession: Int) -> Bool {
         fileSession == currentSession
+    }
+
+    /// Whether Escape arms for a picker file job. The job shows its
+    /// panel for the whole run, and the panel is the job's only
+    /// surface, so Escape grabs only while that panel is up. With
+    /// the panel setting off the job runs invisibly and Escape stays
+    /// with the apps (QA8 L3).
+    nonisolated static func escapeArmsForFileJob(isFileTranscription: Bool, panelIsPresented: Bool,
+                                                 isBusy: Bool) -> Bool {
+        isFileTranscription && panelIsPresented && isBusy
     }
 
     /// Whether a silence-gated stop records a cancelled History entry
@@ -3319,6 +3334,14 @@ final class DictationController {
         // panel, a file transcription ran invisibly: its error appeared only
         // in the main-window strip for four seconds, then vanished.
         if settings.showRecordingPanel { onPresentPanel?() }
+        // Arm Escape for the job now that its panel is up. The app's
+        // save/open panel stand-down still wins while a modal panel
+        // is key (QA7 L-a); Escape then runs the same cancel() the
+        // pill X runs (QA8 L3).
+        if Self.escapeArmsForFileJob(isFileTranscription: isFileTranscription,
+                                     panelIsPresented: panelIsPresented, isBusy: isBusy) {
+            onFileJobDidStart?()
+        }
         Task {
             do {
                 let engine = makeEngine(for: mode, livePreview: false)   // no UI wants partials here
