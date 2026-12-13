@@ -118,6 +118,31 @@ final class QA4DeliveryTests: XCTestCase {
         XCTAssertEqual(kept.repastes, 0)
     }
 
+    func testPanelReleasesBeforePasteOnceItHasSettled() {
+        XCTAssertFalse(RecordingPanel.releasesBeforePaste(isVisible: true, visibleFor: 0.2))
+        XCTAssertTrue(RecordingPanel.releasesBeforePaste(isVisible: true, visibleFor: 0.40))
+        XCTAssertTrue(RecordingPanel.releasesBeforePaste(isVisible: true, visibleFor: 3))
+        XCTAssertFalse(RecordingPanel.releasesBeforePaste(isVisible: false, visibleFor: 3))
+    }
+
+    func testPasteChordUsesTheHardwareSource() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Habla/Insertion/TextInserter.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        XCTAssertTrue(source.contains("postPasteChord()"))
+        XCTAssertTrue(source.contains("CGEventSource(stateID: .hidSystemState)"))
+        XCTAssertFalse(source.contains("postKey(0x09"),
+                       "Cmd+V must use the paste chord, not the session-state key poster")
+        let finishURL = sourceURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Dictation/DictationController.swift")
+        let finish = try String(contentsOf: finishURL, encoding: .utf8)
+        XCTAssertTrue(finish.contains("onReleasePanelForPaste?()"))
+    }
+
     func testPasteWatchUsesTheSharedAction() throws {
         let sourceURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

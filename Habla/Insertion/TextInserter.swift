@@ -279,7 +279,8 @@ enum TextInserter {
         }
         let borrowedToken = pb.changeCount
         noteOwnWrite(pb)
-        postKey(0x09, flags: .maskCommand)   // Cmd+V
+        publishPasteboard()
+        postPasteChord()
         if let snapshot {
             // REAL DATA ON THE PASTEBOARD, ALWAYS. Promised data (NSPasteboardItemDataProvider)
             // is the only way to learn the exact moment a paste lands, and it was tried twice
@@ -362,7 +363,8 @@ enum TextInserter {
                             pb.clearContents()
                             pb.setString(text, forType: .string)
                             noteOwnWrite(pb)
-                            postKey(0x09, flags: .maskCommand)
+                            publishPasteboard()
+                            postPasteChord()
                             yapdiag("insert: clipboard was wiped by a late empty copy after the paste - pasted again")
                         }
                     }
@@ -428,6 +430,31 @@ enum TextInserter {
 
     /// Post Cmd-C to copy the current selection (used by the selection editor).
     static func postCopy() { postKey(0x08, flags: .maskCommand) }   // Cmd+C
+
+    /// Let the pasteboard server publish the transcript before Cmd+V.
+    /// A key posted in the same turn can arrive first. The target then
+    /// pastes the previous clipboard, often nothing. A manual paste works
+    /// because the user presses it after the write has landed.
+    static func publishPasteboard() {
+        RunLoop.current.run(mode: .common, before: Date().addingTimeInterval(0.05))
+    }
+
+    /// Cmd+V for a transcript. The hardware event source keeps a modifier
+    /// from the dictation hotkey out of this chord. A merged Option or
+    /// Control is not Paste. The user's own Cmd+V still works.
+    static func postPasteChord() {
+        let source = CGEventSource(stateID: .hidSystemState)
+        source?.localEventsSuppressionInterval = 0
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else { return }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        down.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
+        up.setIntegerValueField(.eventSourceUserData, value: BareKeyTap.syntheticMarker)
+        down.post(tap: .cghidEventTap)
+        usleep(12_000)
+        up.post(tap: .cghidEventTap)
+    }
 
     private static func pressReturn() { postKey(0x24, flags: []) }   // Return
 

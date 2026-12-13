@@ -179,6 +179,9 @@ final class DictationController {
     /// Set by AppDelegate to show/hide the floating panel.
     var onPresentPanel: (() -> Void)?
     var onDismissPanel: (() -> Void)?
+    /// Order the recording panel out before Cmd+V. The animated hide runs
+    /// too late: the paste already missed the field.
+    var onReleasePanelForPaste: (() -> Void)?
     /// Fired when active recording begins/ends. AppDelegate uses these to arm the
     /// double-Escape cancel key only while the user is actually dictating.
     var onRecordingDidStart: (() -> Void)?
@@ -1689,6 +1692,16 @@ final class DictationController {
                         copiedForNoTarget = true
                         flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
                     }
+                }
+                // The recording panel is still ordered front. A text field in
+                // the target app does not take Cmd+V while that panel is up.
+                // A later manual paste works, because the field has focus
+                // again. Order the panel out, hand the target app back its
+                // window, then paste.
+                if deliveryTarget != .clipboardOnly {
+                    onReleasePanelForPaste?()
+                    sessionTargetApp?.activate()
+                    try? await Task.sleep(nanoseconds: 80_000_000)
                 }
                 let outcome = await TextInserter.deliver(delivered, target: deliveryTarget,
                                      method: method,

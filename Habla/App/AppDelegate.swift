@@ -178,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panel?.show()
         }
         state.controller.onDismissPanel = { [weak self] in self?.panel?.hide() }
+        state.controller.onReleasePanelForPaste = { [weak self] in self?.panel?.releaseForPaste() }
         state.controller.onRecordingDidStart = { [weak self] in
             guard let self else { return }
             self.lastPrewarmAt = nil   // a dictation tears down the warm engine; allow a re-warm next foreground

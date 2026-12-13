@@ -461,6 +461,23 @@ final class RecordingPanel {
     /// choreography is running and let ITS timer do the orderOut instead.
     private var lastHideGeneration = 0
 
+    /// The panel must leave before Cmd+V once it has been up long enough
+    /// that an immediate orderOut is outside the show/hide crash window.
+    nonisolated static let pasteReleaseDelay: TimeInterval = 0.40
+
+    nonisolated static func releasesBeforePaste(isVisible: Bool, visibleFor: TimeInterval) -> Bool {
+        isVisible && visibleFor >= pasteReleaseDelay
+    }
+
+    /// Order the panel out now so the target field can take the paste.
+    /// A panel that just appeared keeps the animated hide instead.
+    func releaseForPaste() {
+        guard Self.releasesBeforePaste(isVisible: panel.isVisible,
+                                        visibleFor: Date().timeIntervalSince(shownAt)) else { return }
+        panel.orderOut(nil)
+        controller.panelIsPresented = false
+    }
+
     func show() {
         visibilityGeneration += 1
         yapdiag("panel.show gen=\(visibilityGeneration) style=\(settings.panelStyle.rawValue) rec=\(controller.isRecording)")
