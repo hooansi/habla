@@ -12,10 +12,29 @@ import Foundation
 /// the same bins. A timer samples the output route (rate, channels, engaged, depth)
 /// ten times a second. The dump merges all three into one CSV:
 /// heard = replay while the muffle is engaged, the mix otherwise.
+///
+/// Start runs off the main actor (QA7 M2). A device start can wedge in the
+/// HAL with no error. On the main thread that froze the whole app. The build
+/// now runs in a detached task. A watchdog degrades a wedged start to an
+/// unavailable probe. The app stays responsive at all times.
 @available(macOS 14.2, *)
 @MainActor
 final class AudioLevelProbe {
     static let shared = AudioLevelProbe()
+
+    /// Seconds a start may take before the watchdog gives up on it.
+    nonisolated static let probeStartTimeout: TimeInterval = 3
+
+    /// True when an unfinished start has run past the limit.
+    nonisolated static func shouldDegradeProbeStart(elapsed: TimeInterval, finished: Bool) -> Bool {
+        !finished && elapsed >= probeStartTimeout
+    }
+
+    /// True when a finished build may install its taps. A superseded or
+    /// wedged attempt must discard its build instead.
+    nonisolated static func canAcceptProbeStart(attempt: Int, currentAttempt: Int, wedged: Bool) -> Bool {
+        attempt == currentAttempt && !wedged
+    }
 
     private var tapID: AudioObjectID = 0
     private var aggregateID: AudioObjectID = 0
@@ -29,85 +48,93 @@ final class AudioLevelProbe {
     private var routeSamples: [(t: Double, rate: Double, channels: Int, running: Bool, engaged: Bool, depth: Float, volume: Float)] = []
     private var startedAt: Double = 0
     private var running = false
+    private var startInFlight = false
+    private var startAttempt = 0
+    private var startWedged = false
 
     private init() {}
+
+    /// One built tap chain. Carries ids from the detached build back to
+    /// the main actor for install.
+    private struct BuiltTap: @unchecked Sendable {
+        var tapID: AudioObjectID = 0
+        var aggregateID: AudioObjectID = 0
+        var ioProc: AudioDeviceIOProcID?
+    }
+
+    private struct BuildOutcome: @unchecked Sendable {
+        var main: BuiltTap?
+        var sw: BuiltTap?
+        var mainFailure: String?
+    }
+
+    private enum BuildResult: @unchecked Sendable {
+        case success(BuiltTap)
+        case failure(String)
+    }
 
     func start() {
         // Test hosts never build audio taps (see PermissionsManager.isRunningTests).
         guard !PermissionsManager.isRunningTests else { return }
-        guard !running else { return }
-        let ownProcess = SystemMuffle.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
-        let exclude = ownProcess.map { [$0] } ?? []
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
-        description.name = "Habla Probe"
-        description.muteBehavior = .unmuted
-        description.isPrivate = true
-        var newTapID: AudioObjectID = 0
-        let tapStatus = AudioHardwareCreateProcessTap(description, &newTapID)
-        guard tapStatus == noErr, newTapID != 0 else {
-            muffleNote("probe: tap failed (\(tapStatus))")
+        guard !running, !startInFlight else { return }
+        startWedged = false
+        startAttempt += 1
+        let attempt = startAttempt
+        startInFlight = true
+        let meter = self.meter
+        let swMeter = self.swMeter
+        let swPID = NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.superduper.superwhisper").first?.processIdentifier
+        let watchdogStart = Date()
+        // Watchdog: a wedged device start degrades to unavailable. It
+        // never holds the main thread hostage (QA7 M2).
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.probeStartTimeout * 1_000_000_000))
+            guard let self, startAttempt == attempt, startInFlight, !running else { return }
+            let elapsed = Date().timeIntervalSince(watchdogStart)
+            guard Self.shouldDegradeProbeStart(elapsed: elapsed, finished: false) else { return }
+            startInFlight = false
+            startWedged = true
+            muffleNote("probe: unavailable — device start wedged past \(Int(Self.probeStartTimeout))s; app stays responsive")
+        }
+        // The whole HAL build runs off the main actor. AudioDeviceStart
+        // is the call that wedged (QA7 M2).
+        Task.detached(priority: .userInitiated) {
+            let outcome = Self.buildTaps(meter: meter, swMeter: swMeter, swPID: swPID)
+            await MainActor.run { self.finishStart(attempt: attempt, outcome: outcome) }
+        }
+    }
+
+    /// Install a finished build on the main actor, or discard it. A
+    /// discarded build tears its taps down off the main thread.
+    private func finishStart(attempt: Int, outcome: BuildOutcome) {
+        guard Self.canAcceptProbeStart(attempt: attempt, currentAttempt: startAttempt, wedged: startWedged) else {
+            muffleNote("probe: unavailable — start discarded (superseded or wedged)")
+            let discarded = outcome
+            let meter = self.meter
+            let swMeter = self.swMeter
+            Task.detached(priority: .userInitiated) {
+                Self.destroy(discarded)
+                meter.reset()
+                swMeter.reset()
+            }
             return
         }
-        tapID = newTapID
-        guard let tapUID = SystemMuffle.tapUID(newTapID) else {
-            muffleNote("probe: tap has no UID")
-            teardown()
+        startInFlight = false
+        guard let main = outcome.main else {
+            muffleNote("probe: unavailable — \(outcome.mainFailure ?? "unknown failure")")
             return
         }
-        if let format = SystemMuffle.tapFormat(newTapID) {
-            meter.configure(rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
-            muffleNote("probe: mix tap \(Int(format.mSampleRate)) Hz, \(format.mChannelsPerFrame) ch")
-        }
-        guard let outputUID = SystemMuffle.defaultOutput()?.uid else {
-            muffleNote("probe: no default output")
-            teardown()
-            return
+        tapID = main.tapID
+        aggregateID = main.aggregateID
+        ioProcID = main.ioProc
+        if let sw = outcome.sw {
+            swTapID = sw.tapID
+            swAggregateID = sw.aggregateID
+            swIOProcID = sw.ioProc
         }
         // The output subdevice gives the aggregate a clock; a tap-only aggregate
         // never runs its IO cycle. The probe writes silence, which adds nothing.
-        let aggregateUID = "com.whoansi.habla.probe.\(UUID().uuidString)"
-        let spec: [String: Any] = [
-            kAudioAggregateDeviceUIDKey: aggregateUID,
-            kAudioAggregateDeviceNameKey: "Habla Probe",
-            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
-            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
-            kAudioAggregateDeviceIsPrivateKey: 1,
-            kAudioAggregateDeviceIsStackedKey: 0,
-            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapUID]],
-        ]
-        var newAggregateID: AudioObjectID = 0
-        let aggStatus = AudioHardwareCreateAggregateDevice(spec as CFDictionary, &newAggregateID)
-        guard aggStatus == noErr, newAggregateID != 0 else {
-            muffleNote("probe: aggregate failed (\(aggStatus))")
-            teardown()
-            return
-        }
-        aggregateID = newAggregateID
-        let meter = self.meter
-        var newProcID: AudioDeviceIOProcID?
-        let procStatus = AudioDeviceCreateIOProcIDWithBlock(&newProcID, newAggregateID, nil) {
-            _, inInputData, _, outOutputData, _ in
-            meter.process(input: inInputData)
-            let outputs = UnsafeMutableAudioBufferListPointer(outOutputData)
-            for buffer in outputs {
-                if let data = buffer.mData {
-                    memset(data, 0, Int(buffer.mDataByteSize))
-                }
-            }
-        }
-        guard procStatus == noErr, let procID = newProcID else {
-            muffleNote("probe: IO proc failed (\(procStatus))")
-            teardown()
-            return
-        }
-        ioProcID = procID
-        let startStatus = AudioDeviceStart(newAggregateID, procID)
-        guard startStatus == noErr else {
-            muffleNote("probe: start failed (\(startStatus))")
-            teardown()
-            return
-        }
-        startProcessTap(outputUID: outputUID)
         startedAt = muffleHostSeconds()
         routeSamples = []
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -120,34 +147,76 @@ final class AudioLevelProbe {
         muffleNote("probe: started")
     }
 
-    private func startProcessTap(outputUID: String) {
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.superduper.superwhisper").first,
-              let object = SystemMuffle.processObject(forPID: app.processIdentifier) else {
-            muffleNote("probe: Superwhisper not running; no per-app tap")
-            return
-        }
-        let description = CATapDescription(stereoMixdownOfProcesses: [object])
-        description.name = "Habla Probe SW"
+    /// Build the mix tap, then the optional Superwhisper tap. Off the
+    /// main actor. A Superwhisper failure never fails the mix tap.
+    nonisolated private static func buildTaps(meter: MixMeter, swMeter: MixMeter, swPID: pid_t?) -> BuildOutcome {
+        var outcome = BuildOutcome()
+        let ownProcess = SystemMuffle.processObject(forPID: ProcessInfo.processInfo.processIdentifier)
+        let exclude = ownProcess.map { [$0] } ?? []
+        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: exclude)
+        description.name = "Habla Probe"
         description.muteBehavior = .unmuted
         description.isPrivate = true
+        switch buildOne(description: description, aggregateName: "Habla Probe",
+                        aggregateUID: "com.whoansi.habla.probe.\(UUID().uuidString)",
+                        meter: meter, announceFormat: true) {
+        case .success(let tap):
+            outcome.main = tap
+        case .failure(let reason):
+            outcome.mainFailure = reason
+            return outcome
+        }
+        guard let swPID, let object = SystemMuffle.processObject(forPID: swPID) else {
+            muffleNote("probe: Superwhisper not running; no per-app tap")
+            return outcome
+        }
+        let swDescription = CATapDescription(stereoMixdownOfProcesses: [object])
+        swDescription.name = "Habla Probe SW"
+        swDescription.muteBehavior = .unmuted
+        swDescription.isPrivate = true
+        switch buildOne(description: swDescription, aggregateName: "Habla Probe SW",
+                        aggregateUID: "com.whoansi.habla.probe-sw.\(UUID().uuidString)",
+                        meter: swMeter, announceFormat: false) {
+        case .success(let tap):
+            outcome.sw = tap
+            muffleNote("probe: Superwhisper tap running (pid \(swPID))")
+        case .failure(let reason):
+            muffleNote("probe: Superwhisper \(reason)")
+        }
+        return outcome
+    }
+
+    /// Build and start one tap chain. Returns its ids or a failure
+    /// reason. A partial build cleans up before it returns.
+    nonisolated private static func buildOne(description: CATapDescription, aggregateName: String,
+                                             aggregateUID: String, meter: MixMeter,
+                                             announceFormat: Bool) -> BuildResult {
+        var tap = BuiltTap()
         var newTapID: AudioObjectID = 0
         let tapStatus = AudioHardwareCreateProcessTap(description, &newTapID)
         guard tapStatus == noErr, newTapID != 0 else {
-            muffleNote("probe: Superwhisper tap failed (\(tapStatus))")
-            return
+            return .failure("tap failed (\(tapStatus))")
         }
-        swTapID = newTapID
+        tap.tapID = newTapID
         guard let tapUID = SystemMuffle.tapUID(newTapID) else {
-            muffleNote("probe: Superwhisper tap has no UID")
-            return
+            destroy(tap)
+            return .failure("tap has no UID")
         }
         if let format = SystemMuffle.tapFormat(newTapID) {
-            swMeter.configure(rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
+            meter.configure(rate: format.mSampleRate, channels: Int(format.mChannelsPerFrame))
+            if announceFormat {
+                muffleNote("probe: mix tap \(Int(format.mSampleRate)) Hz, \(format.mChannelsPerFrame) ch")
+            }
         }
-        let aggregateUID = "com.whoansi.habla.probe-sw.\(UUID().uuidString)"
+        guard let outputUID = SystemMuffle.defaultOutput()?.uid else {
+            destroy(tap)
+            return .failure("no default output")
+        }
+        // The output subdevice gives the aggregate a clock; a tap-only
+        // aggregate never runs its IO cycle. The probe writes silence.
         let spec: [String: Any] = [
             kAudioAggregateDeviceUIDKey: aggregateUID,
-            kAudioAggregateDeviceNameKey: "Habla Probe SW",
+            kAudioAggregateDeviceNameKey: aggregateName,
             kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: 1,
@@ -157,15 +226,14 @@ final class AudioLevelProbe {
         var newAggregateID: AudioObjectID = 0
         let aggStatus = AudioHardwareCreateAggregateDevice(spec as CFDictionary, &newAggregateID)
         guard aggStatus == noErr, newAggregateID != 0 else {
-            muffleNote("probe: Superwhisper aggregate failed (\(aggStatus))")
-            return
+            destroy(tap)
+            return .failure("aggregate failed (\(aggStatus))")
         }
-        swAggregateID = newAggregateID
-        let swMeter = self.swMeter
+        tap.aggregateID = newAggregateID
         var newProcID: AudioDeviceIOProcID?
         let procStatus = AudioDeviceCreateIOProcIDWithBlock(&newProcID, newAggregateID, nil) {
             _, inInputData, _, outOutputData, _ in
-            swMeter.process(input: inInputData)
+            meter.process(input: inInputData)
             let outputs = UnsafeMutableAudioBufferListPointer(outOutputData)
             for buffer in outputs {
                 if let data = buffer.mData {
@@ -174,19 +242,46 @@ final class AudioLevelProbe {
             }
         }
         guard procStatus == noErr, let procID = newProcID else {
-            muffleNote("probe: Superwhisper IO proc failed (\(procStatus))")
-            return
+            destroy(tap)
+            return .failure("IO proc failed (\(procStatus))")
         }
-        swIOProcID = procID
+        tap.ioProc = procID
         let startStatus = AudioDeviceStart(newAggregateID, procID)
         guard startStatus == noErr else {
-            muffleNote("probe: Superwhisper start failed (\(startStatus))")
-            return
+            destroy(tap)
+            return .failure("start failed (\(startStatus))")
         }
-        muffleNote("probe: Superwhisper tap running (pid \(app.processIdentifier))")
+        return .success(tap)
+    }
+
+    nonisolated private static func destroy(_ tap: BuiltTap) {
+        if tap.aggregateID != 0, let proc = tap.ioProc {
+            AudioDeviceStop(tap.aggregateID, proc)
+            AudioDeviceDestroyIOProcID(tap.aggregateID, proc)
+        }
+        if tap.aggregateID != 0 {
+            AudioHardwareDestroyAggregateDevice(tap.aggregateID)
+        }
+        if tap.tapID != 0 {
+            AudioHardwareDestroyProcessTap(tap.tapID)
+        }
+    }
+
+    nonisolated private static func destroy(_ outcome: BuildOutcome) {
+        if let main = outcome.main { destroy(main) }
+        if let sw = outcome.sw { destroy(sw) }
     }
 
     func stopAndDump() {
+        // A start still in flight has no bins to dump. Give up on the
+        // attempt. Its late build gets discarded in finishStart.
+        if startInFlight {
+            startAttempt += 1
+            startInFlight = false
+            startWedged = false
+            muffleNote("probe: start cancelled before it finished")
+            return
+        }
         guard running else { return }
         running = false
         routeTimer?.invalidate()

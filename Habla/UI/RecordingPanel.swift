@@ -134,8 +134,12 @@ final class RecordingPanel {
     /// correction the condense link applies. Pure so the landing geometry
     /// stays under test.
     nonisolated static func coldProcessingChrome(style: PanelStyle, alignment: Alignment,
-                                     lastExpandedHeight: CGFloat, width: CGFloat) -> (size: CGSize, offset: CGSize) {
-        let target = CGSize(width: width, height: 54)
+                                     lastExpandedHeight: CGFloat, width: CGFloat,
+                                     fileJob: Bool = false) -> (size: CGSize, offset: CGSize) {
+        // A file job can run for minutes. It shows the mini pill only,
+        // so the wide pill never covers work surfaces (QA7 L-b).
+        let target = fileJob ? CGSize(width: width * 0.42, height: 44)
+                             : CGSize(width: width, height: 54)
         let fullHeight: CGFloat
         switch style {
         case .mini:     fullHeight = 44
@@ -251,7 +255,8 @@ final class RecordingPanel {
                         let cold = Self.coldProcessingChrome(style: self.settings.panelStyle,
                                                              alignment: self.settings.panelPosition.cardAlignment,
                                                              lastExpandedHeight: self.lastExpandedCardHeight,
-                                                             width: Self.panelWidth)
+                                                             width: Self.panelWidth,
+                                                             fileJob: self.controller.isFileTranscription)
                         self.chromeSize = cold.size
                         self.chromeOffset = cold.offset
                         // The settled measurement wins over a condense that
@@ -302,6 +307,10 @@ final class RecordingPanel {
             self.suppressGeometryUntil = Date().addingTimeInterval(duration + 0.3)
             let from = self.chromeSize
             guard from.width > 1 else { return }
+            // A file job already rendered its mini pill in show(). The
+            // shrink has nothing to do. It must not glide the pill off
+            // the wave (QA7 L-b).
+            if self.controller.isFileTranscription, abs(from.width - size.width) < 2 { return }
             // Share the wave's exact clock: zero skew between line ends and glass edge.
             // Same 5s staleness bound the wave applies: if the stamp is
             // ancient the wave starts its own fresh clock, and the glass must not instead
@@ -552,7 +561,8 @@ final class RecordingPanel {
             // full-height content measurement cannot re-inflate it.
             let cold = Self.coldProcessingChrome(style: settings.panelStyle, alignment: alignment,
                                                  lastExpandedHeight: lastExpandedCardHeight,
-                                                 width: Self.panelWidth)
+                                                 width: Self.panelWidth,
+                                                 fileJob: controller.isFileTranscription)
             chromeSize = cold.size
             chromeOffset = cold.offset
             coldShowPending = true

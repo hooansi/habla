@@ -127,6 +127,10 @@ final class DictationController {
     /// the Utility card shows its inline recording UI ONLY for its own session and never lights up
     /// for a background global dictation. Cleared when the whole session ends.
     private(set) var isScratchpadSession = false
+    /// True only while a picker file job runs. The panel reads it to
+    /// show the mini pill for the whole job (QA7 L-b). Cancel reads it
+    /// to name the abandonment (QA7 L-c).
+    private(set) var isFileTranscription = false
     /// History records currently being regenerated (drives the row spinner), and the last one
     /// that just finished (drives the brief green "updated" flash in History).
     private(set) var regeneratingIDs: Set<UUID> = []
@@ -1289,6 +1293,13 @@ final class DictationController {
         saveHistory && archiveCancelled
     }
 
+    /// Whether a file job still owns the session. Cancel bumps the
+    /// session id. A job with a stale id must not deliver or record
+    /// (QA7 L-c).
+    nonisolated static func fileJobStillLive(fileSession: Int, currentSession: Int) -> Bool {
+        fileSession == currentSession
+    }
+
     /// Whether a silence-gated stop records a cancelled History entry
     /// beside the no-save timing in `finish()` (QA5 B1). The gate still
     /// skips transcription, so no invented words are ever delivered or
@@ -1915,6 +1926,10 @@ final class DictationController {
     func cancel() {
         guard !isPreviewInstance else { return }   // preview panels are inert
         guard isBusy || startInFlight else { return }
+        // A picker file job names its abandonment in the status strip
+        // (QA7 L-c). Its session bump below stops the job task.
+        let wasFileJob = isFileTranscription
+        isFileTranscription = false
         // "Keep canceled dictations": file the cancelled session in History
         // (never inserted anywhere, never AI-processed - the user cancelled,
         // so we do the minimum: preserve what was said). A recording-phase
@@ -2016,7 +2031,9 @@ final class DictationController {
         self.engine = nil
         isFinishing = false
         if !archiveDrain { Task { await engine?.cancel() } }   // drain path drains its own engine; a processing cancel aborts it
-        if settings.playSounds { Sound.playError() }
+        // A file-job cancel flashes its status below, and that path
+        // plays the error sound. One sound is enough.
+        if settings.playSounds, !wasFileJob { Sound.playError() }
         // PHASE FIRST, THEN DISMISS. Every close choreography in RecordingPanel.hide() is
         // gated on the session being over (!isRecording / !isBusy); dismissing while the
         // phase still said .recording skipped all of them, so a cancel got no glass pinch,
@@ -2026,7 +2043,11 @@ final class DictationController {
         level = 0
         closeIsCancel = true
         onDismissPanel?()   // unconditional: if the setting was toggled off mid-session, the panel must still go away
-        announce(archiveCancelled ? String(localized: "Canceled, saved to History") : String(localized: "Canceled"))
+        if wasFileJob {
+            flashStatus(String(localized: "Transcribe cancelled — nothing saved."))
+        } else {
+            announce(archiveCancelled ? String(localized: "Canceled, saved to History") : String(localized: "Canceled"))
+        }
     }
 
     /// After a substituted Mac-mic session that stayed very quiet, offer the switch
@@ -3277,6 +3298,12 @@ final class DictationController {
         }
         lastError = nil
         errorResetTask?.cancel()
+        // Own a session id for the job. Cancel bumps the id, and the
+        // job checks it before it delivers or records (QA7 L-c). The
+        // flag also keeps the panel on the mini pill for the job (L-b).
+        sessionID += 1
+        let fileSession = sessionID
+        isFileTranscription = true
         let mode = activeMode
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
         setPhase(.transcribing)
@@ -3288,11 +3315,21 @@ final class DictationController {
             do {
                 let engine = makeEngine(for: mode, livePreview: false)   // no UI wants partials here
                 try await engine.beginSession(localeIdentifier: locale) { _ in }
+                guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
+                    yapdiag("transcribeFile: cancelled before decode; nothing saved")
+                    Task { await engine.cancel() }
+                    return
+                }
                 // Decode the audio track of ANY media file - audio or video, any extension - so
                 // an .mp4, a .mov, or a renamed clip all work, not just AVAudioFile's formats.
                 try await MediaAudioDecoder.decode(url: url) { buffer in engine.append(buffer) }
                 let raw = try await engine.endSession()
+                guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
+                    yapdiag("transcribeFile: cancelled after decode; nothing saved")
+                    return
+                }
                 guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    isFileTranscription = false
                     setError(String(localized: "No speech found in \(url.lastPathComponent)."))
                     schedulePanelDismissAfterError()
                     return
@@ -3302,6 +3339,11 @@ final class DictationController {
                 sessionCleanupApplied = false
                 sessionCleanupFallbackReason = nil
                 let text = await polish(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
+                guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
+                    yapdiag("transcribeFile: cancelled during polish; nothing saved")
+                    return
+                }
+                isFileTranscription = false
                 // If we know which app was active when the file was picked, type it in
                 // at the cursor, just like a live dictation. Otherwise keep it on the
                 // clipboard as a reliable fallback. The clipboard write must NOT come
@@ -3334,6 +3376,11 @@ final class DictationController {
                 setPhase(.idle)
                 onDismissPanel?()
             } catch {
+                guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
+                    yapdiag("transcribeFile: cancelled; error discarded, nothing saved")
+                    return
+                }
+                isFileTranscription = false
                 setError(String(localized: "Couldn't transcribe \(url.lastPathComponent). \(Self.message(for: error))"))
                 schedulePanelDismissAfterError()
             }

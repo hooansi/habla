@@ -226,11 +226,19 @@ struct ShellStatusBar: View {
         LiveState(controller).word
     }
 
+    /// The mode name with its "mode" suffix. A name that already ends in
+    /// "Mode" keeps its own word instead of doubling it (QA7 L-b).
+    static func modeLabel(_ name: String) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.lowercased().hasSuffix("mode") { return trimmed }
+        return String(localized: "\(trimmed) mode")
+    }
+
     private var contextText: String {
         if case .error(let message) = controller.phase { return message }
         // At rest, name the active mode and the mic. Match the dictate strip.
         // The controller detail can name a past session mode. Do not show it at rest.
-        let mode = String(localized: "\(modeName) mode")
+        let mode = Self.modeLabel(modeName)
         if controller.phase == .idle {
             // A fresh delivery rewrites the context, as in the mock: landed
             // names the landing, a fallback names why it fell back.
