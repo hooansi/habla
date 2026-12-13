@@ -563,14 +563,24 @@ struct DictationRow: View {
         case .paste:
             Self.insert(record, settings: state.settings,
                         flash: { state.controller.flashStatus($0) },
-                        announce: { state.controller.announceStatus($0) })
+                        announce: { state.controller.announceStatus($0) },
+                        onOutcome: { [state, record] outcome in
+                            // The outcome follows THIS delivery (QA6 M1):
+                            // a paste that lands stops underclaiming as
+                            // copied; a copy still records copied.
+                            guard var fresh = state.history.records.first(where: { $0.id == record.id }) else { return }
+                            fresh.outcome = DictationController.reinsertOutcomeString(outcome, method: state.settings.insertionMethod)
+                            fresh.deliveredAt = Date()
+                            state.history.update(fresh)
+                        })
         }
     }
 
     /// Insert into the app in front before Habla. Same path as the History row.
     static func insert(_ record: DictationRecord, settings: AppSettings,
                        flash: @escaping (String) -> Void = { _ in },
-                       announce: @escaping (String) -> Void = { _ in }) {
+                       announce: @escaping (String) -> Void = { _ in },
+                       onOutcome: @escaping (TextInserter.DeliveryOutcome) -> Void = { _ in }) {
         let text = record.finalText
         let method = settings.insertionMethod
         let restore = settings.restoreClipboard
@@ -581,6 +591,7 @@ struct DictationRow: View {
                 if NSWorkspace.shared.frontmostApplication?.bundleIdentifier != Bundle.main.bundleIdentifier { break }
             }
             let outcome = await TextInserter.deliver(text, target: .insertAtCursor, method: method, restoreClipboard: restore)
+            onOutcome(outcome)
             switch outcome {
             case .inserted:
                 break

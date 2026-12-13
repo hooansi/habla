@@ -654,8 +654,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         dnc.addObserver(forName: .init("yap.debug.insertlast"), object: nil, queue: .main) { [weak self] _ in
-            guard let self, let text = self.state.history.records.first?.finalText else { return }
-            self.insertIntoLastApp(text)
+            guard let self, let record = self.state.history.records.first else { return }
+            self.insertIntoLastApp(record.finalText, recordID: record.id)
         }
         dnc.addObserver(forName: .init("yap.debug.regenselect"), object: nil, queue: .main) { [weak self] _ in
             guard let self, let mode = self.state.modeStore.allModes.first(where: { $0.usesAI }) else { return }
@@ -986,13 +986,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                            icon: "clock.arrow.circlepath")
         }
         QuickPanel.shared.present(title: String(localized: "Insert Recent Dictation"), items: items) { [weak self] index in
-            Task { await self?.paste(records[index].finalText, into: target) }
+            Task { await self?.paste(records[index].finalText, into: target, recordID: records[index].id) }
         }
     }
 
     /// Re-activate `target`, wait until it is actually frontmost, then deliver the text.
     /// Shared by AI actions and the history palette so a paste can't land in the wrong app.
-    private func paste(_ text: String, into target: NSRunningApplication?) async {
+    /// `recordID` names the History record this text belongs to, when it
+    /// has one: its outcome then follows THIS delivery (QA6 M1), so a
+    /// paste that lands stops reading as copied, and a copy never reads
+    /// as pasted. AI-action text has no record and passes nil.
+    private func paste(_ text: String, into target: NSRunningApplication?, recordID: UUID? = nil) async {
         guard let target, target.bundleIdentifier != Bundle.main.bundleIdentifier else {
             state.controller.flashStatus(String(localized: "Lost the target app - select text and try again"))
             return
@@ -1004,10 +1008,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             state.controller.flashStatus(String(localized: "Couldn't return to the app to paste"))
             return
         }
+        let method = state.settings.insertionMethod
         let outcome = await TextInserter.deliver(text, target: .insertAtCursor,
-                             method: state.settings.insertionMethod,
+                             method: method,
                              restoreClipboard: state.settings.restoreClipboard,
                              expectedFrontmostPID: target.processIdentifier)
+        if let recordID, var record = state.history.records.first(where: { $0.id == recordID }) {
+            record.outcome = DictationController.reinsertOutcomeString(outcome, method: method)
+            record.deliveredAt = Date()
+            state.history.update(record)
+        }
         if outcome == .copiedNoPasteTarget {
             state.controller.flashStatus(String(localized: "Copied — no editable target."))
         } else if outcome == .copied {
@@ -1038,7 +1048,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
-    func insertIntoLastApp(_ text: String) {
+    func insertIntoLastApp(_ text: String, recordID: UUID? = nil) {
         guard !text.isEmpty else { return }
         // "Put it WHERE I AM": the app the user was working in right before opening the
         // popover. The old behavior (the app the dictation originally belonged to) was
@@ -1060,7 +1070,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.controller.insertLastBusy = true
         closeMenuPopover()
         Task {
-            await paste(text, into: target)
+            await paste(text, into: target, recordID: recordID)
             state.controller.insertLastBusy = false
         }
     }
