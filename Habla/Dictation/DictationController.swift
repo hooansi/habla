@@ -2467,7 +2467,7 @@ final class DictationController {
             sessionCleanupApplied = false
             sessionCleanupFallbackReason = nil
             do {
-                let text = try await transcribe(fileURL: url, mode: mode)
+                let text = try await transcribe(fileURL: url, mode: mode).text
                 guard !text.isEmpty else { AudioStore.delete(marker.audioFileName); return }
                 if settings.saveHistory {
                     history.add(DictationRecord(
@@ -2628,6 +2628,11 @@ final class DictationController {
     }
 
     // MARK: Preview (mode Test Bench)
+
+    /// Stage of a Utility file transcription. The caller shows it in-card.
+    enum FileStage {
+        case transcribing, polishing
+    }
 
     /// One preview run: the output text, plus the reason when an AI mode
     /// fell back to the raw transcript. The cards show the reason. A raw
@@ -3341,7 +3346,7 @@ final class DictationController {
                 sessionCleanupModel = nil
                 sessionCleanupApplied = false
                 sessionCleanupFallbackReason = nil
-                let text = await polish(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
+                let text = await polishOutcome(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode))).text
                 guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
                     yapdiag("transcribeFile: cancelled during polish; nothing saved")
                     return
@@ -3401,20 +3406,34 @@ final class DictationController {
     }
 
     /// The shared text pipeline: dictionaries, then AI cleanup (falling back to the transcript
-    /// if it's empty), then commands, then trimming. Used by file transcription.
-    private func polish(_ raw: String, mode: Mode, context: TransformContext) async -> String {
+    /// if it fails), then commands, then trimming. Used by file transcription. Returns the
+    /// fallback reason for AI fallbacks, so a raw passthrough never poses as a cleaned
+    /// result. Cleanup runs through the budgeted runCleanup path (#104).
+    private func polishOutcome(_ raw: String, mode: Mode, context: TransformContext,
+                               onStage: ((FileStage) -> Void)? = nil) async -> PreviewOutcome {
         var text = vocabulary.apply(to: raw, dictionaryIDs: mode.dictionaryIDs)
-        if mode.usesAI, cleanupAvailable(for: mode), !text.isEmpty {
-            let cleaned = await runCleanup(text, mode: mode, context: context)
-            if cleaned != text {
-                text = vocabulary.apply(to: cleaned, dictionaryIDs: mode.dictionaryIDs)
+        var rawFallbackReason: String?
+        if mode.usesAI, !text.isEmpty {
+            if cleanupAvailable(for: mode) {
+                onStage?(.polishing)
+                let cleaned = await runCleanup(text, mode: mode, context: context)
+                if sessionCleanupApplied {
+                    if cleaned != text {
+                        text = vocabulary.apply(to: cleaned, dictionaryIDs: mode.dictionaryIDs)
+                    }
+                } else {
+                    rawFallbackReason = sessionCleanupFallbackReason
+                        ?? String(localized: "cleanup did not apply")
+                }
+            } else {
+                rawFallbackReason = String(localized: "no cleanup model is available")
             }
         }
         text = commands.apply(to: text)
         if mode.trimTrailingNewlines ?? settings.trimTrailingNewlines {
             text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return text
+        return PreviewOutcome(text: text, rawFallbackReason: rawFallbackReason)
     }
 
     // MARK: AI actions (on selected text)
@@ -3468,8 +3487,11 @@ final class DictationController {
 
     /// Transcribe a media file and RETURN the finished text (dictionaries + AI + commands) rather
     /// than inserting it. Used by the Utility hub, which shows the result in-app. Runs on its own
-    /// engine so it doesn't disturb the live-dictation state.
-    func transcribe(fileURL url: URL, mode: Mode) async throws -> String {
+    /// engine so it doesn't disturb the live-dictation state. Whisper runs without a budget.
+    /// The polish stage runs inside the 30s cleanup budget. On timeout the caller gets the raw
+    /// transcript plus the reason. `onStage` reports transcribing, then polishing.
+    func transcribe(fileURL url: URL, mode: Mode, onStage: ((FileStage) -> Void)? = nil) async throws -> PreviewOutcome {
+        onStage?(.transcribing)
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
         let engine = makeEngine(for: mode, livePreview: false)
         try await engine.beginSession(localeIdentifier: locale) { _ in }
@@ -3478,7 +3500,7 @@ final class DictationController {
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TranscriptionError.unavailable(String(localized: "No speech was found in \(url.lastPathComponent)."))
         }
-        return await polish(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
+        return await polishOutcome(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)), onStage: onStage)
     }
 
     /// Speak a short status to VoiceOver / used to surface selection-editing feedback.

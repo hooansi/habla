@@ -291,18 +291,19 @@ enum LlamaEngine {
         var promptOK = true
         var decoded = reuse
         while decoded < tokens.count {
-            // Stop between prefill slices. Slices cap at 32 tokens so the
-            // token check bounds the stop latency. One full nBatch slice
-            // can take over a minute on a slow machine, and the abort
-            // callback cannot interrupt every backend mid-decode. The
-            // overshoot after a cancel is one slice of at most 32 tokens.
-            // The abort callback still stops most decodes at once.
+            // Stop between prefill slices. Slices cap at 8 tokens so the
+            // token check bounds the stop latency. One slice can run for
+            // minutes on a slow, memory-pressed machine (QA7: a 32-token
+            // slice). The abort callback cannot interrupt every backend
+            // mid-decode. The overshoot after a cancel is one slice of at
+            // most 8 tokens. The abort callback still stops most decodes
+            // at once.
             if cancellation?.isCancelled == true {
                 llama_kv_cache_clear(ctx)
                 yapdiag("llama: prefill stopped (cancelled) at \(decoded)/\(tokens.count) tokens")
                 throw LlamaError.cancelled
             }
-            let sliceLen = min(nBatch, 32, tokens.count - decoded)
+            let sliceLen = min(nBatch, 8, tokens.count - decoded)
             let ok = tokens.withUnsafeMutableBufferPointer { buf -> Bool in
                 let batch = llama_batch_get_one(buf.baseAddress!.advanced(by: decoded), Int32(sliceLen))
                 return llama_decode(ctx, batch) == 0
