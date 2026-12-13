@@ -305,7 +305,7 @@ struct MenuBarView: View {
         let stamp = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(Self.previewText(record.finalText, maxCharacters: 88))
+                Text(Self.previewText(record.finalText, maxCharacters: 70))
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
                     .lineLimit(2)
