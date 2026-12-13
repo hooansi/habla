@@ -44,6 +44,15 @@ final class ModesNavigationTests: XCTestCase {
         XCTAssertEqual(File.content.count(".toolbar {"), 0)
     }
 
+    func testHintMatchesRowActivation() {
+        // QA4 Low: the hint must say a plain click opens the editor and the
+        // Move/Duplicate menu lives on right-click, not claim the row's
+        // first click does both.
+        XCTAssertEqual(File.modes.count("Click a mode to edit it."), 1)
+        XCTAssertEqual(File.modes.count("Right-click a mode for Move, Duplicate, and more."), 1)
+        XCTAssertEqual(File.modes.count("Click any mode to edit its prompt"), 0)
+    }
+
     func testDetailReliesOnStackBackButton() {
         // No in-content duplicate: the stack back button renders in the
         // window toolbar whenever the editor is pushed.
