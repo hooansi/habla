@@ -288,7 +288,7 @@ struct WelcomeView: View {
         case .permissions: permissionsStep(compact: shortWindow)
         case .demo: demoStep
         case .quickEdit: quickEditStep
-        case .appearance: appearanceStep
+        case .appearance: appearanceStep(compact: shortWindow)
         case .controls: controlsStep(compact: shortWindow)
         case .privacy: privacyStep
         case .ready: readyStep(compact: shortWindow)
@@ -350,8 +350,12 @@ struct WelcomeView: View {
                 // System Settings updates here (and starts working) without relaunching the app.
                 HStack {
                     Button {
-                        state.permissions.refresh()
-                        AppDelegate.shared?.reloadRightCommandTrigger()
+                        // Live probe, not the cached status: an external TCC
+                        // reset must show here, not only after a relaunch.
+                        Task {
+                            await state.permissions.refreshWithLiveProbe()
+                            AppDelegate.shared?.reloadRightCommandTrigger()
+                        }
                     } label: {
                         HStack(spacing: 7) {
                             Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
@@ -490,9 +494,9 @@ struct WelcomeView: View {
     // the SELECTED option letterboxed directly underneath, so picking one instantly shows how it
     // behaves. The editable rows (Esc, custom shortcut) follow below.
     private func controlsStep(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+        VStack(alignment: .leading, spacing: compact ? 8 : 14) {
             stepCaption(.controls)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: compact ? 8 : 10) {
                 serifTitle(compact ? "Pick your dictation " : "Pick your\ndictation ", italic: "key.")
                     .fixedSize(horizontal: false, vertical: true)
                 Text("One key starts and stops dictation, from any app. Pick how it behaves, you can change it later in Settings.")
@@ -516,7 +520,7 @@ struct WelcomeView: View {
     /// One unit: the real dictation-key row (the same control the Dictation page uses)
     /// with the live demo letterboxed beneath it.
     private func dictationKeyCard(compact: Bool) -> some View {
-        VStack(spacing: compact ? 9 : 12) {
+        VStack(spacing: compact ? 6 : 12) {
             AdaptiveRow {
                 HStack(spacing: 8) {
                     Image(systemName: "mic.fill").font(.caption).foregroundStyle(NothingColor.soft).frame(width: 16)
@@ -544,8 +548,9 @@ struct WelcomeView: View {
                 .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // The demo scales to this box. The clip guards the box edge.
-            ControlsPopupDemo(pushToTalk: pushToTalk, height: compact ? 275 : 337)
-                .frame(maxWidth: .infinity).frame(height: compact ? 275 : 337).clipped()
+            // Compact is shorter so the Esc row below stays reachable at rest.
+            ControlsPopupDemo(pushToTalk: pushToTalk, height: compact ? 178 : 298)
+                .frame(maxWidth: .infinity).frame(height: compact ? 178 : 298).clipped()
                 .background(NothingColor.cardAlt,
                             in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
@@ -585,11 +590,11 @@ struct WelcomeView: View {
         }
     }
 
-    private var appearanceStep: some View {
+    private func appearanceStep(compact: Bool) -> some View {
         stepScaffold(step: .appearance,
-                     title: serifTitle(String(localized: "Pop-up layout")),
+                     title: serifTitle(String(localized: "Pop-up layout"), size: compact ? 30 : 34),
                      subtitle: String(localized: "The dictation pop-up and the Quick Edit card, live. Pick layout and position. The theme is fixed: black pop-ups, grey wave.")) {
-            AppearanceQuickPicker()
+            AppearanceQuickPicker(compact: compact)
                 .frame(maxWidth: .infinity)
         }
     }
@@ -1065,6 +1070,9 @@ struct WelcomeView: View {
         AppDelegate.shared?.reloadHotkey()
         AppDelegate.shared?.reloadRightCommandTrigger()
         AppDelegate.shared?.reloadSwitcherHotkey()
+        // Setup is the calm moment to spend the system-audio (muffle) prompt:
+        // prime the tap chain now, never under the first recording panel.
+        SystemMuffle.shared.primeIfNeeded()
         withAnimation(.easeInOut(duration: 0.45)) { isPresented = false }
     }
 }
@@ -1078,12 +1086,12 @@ struct WelcomeView: View {
 private struct ControlsPopupDemo: View {
     @Environment(AppState.self) private var state
     let pushToTalk: Bool
-    /// Total height the caller grants. Keycap + arrow + 280 pt preview = 337 pt at scale 1.
-    var height: CGFloat = 337
+    /// Total height the caller grants. Keycap + arrow + 240 pt preview = 298 pt at scale 1.
+    var height: CGFloat = 298
     @State private var phase: DictationPopupPreview.DemoPhase = .idle
     @State private var keyPressed = false
 
-    private static let designHeight: CGFloat = 337
+    private static let designHeight: CGFloat = 298
 
     var body: some View {
         VStack(spacing: 6) {
@@ -1091,8 +1099,8 @@ private struct ControlsPopupDemo: View {
             Image(systemName: "arrow.down").font(.caption2).foregroundStyle(NothingColor.soft).opacity(0.7)
             // THE panel, not a stand-in: the genuine recording pop-up in the user's layout and
             // colors, walked through listening and transcribing by the key above.
-            // Preview box 280 pt, not the real window's 320 pt. The card needs about 220 pt plus margin.
-            DictationPopupPreview(settings: state.settings, demoPhase: phase, boxHeight: 280)
+            // Preview box 240 pt, not the real window's 320 pt. The card needs about 190 pt plus margin.
+            DictationPopupPreview(settings: state.settings, demoPhase: phase, boxHeight: 240)
         }
         .frame(maxWidth: 420)
         // Scale to the granted height, fix layout to it, clip at the box edge.

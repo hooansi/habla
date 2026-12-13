@@ -585,9 +585,13 @@ struct HomeView: View {
                     .font(NothingFont.ui(11.5)).foregroundStyle(NothingColor.soft)
                 Spacer()
                 Button {
-                    state.permissions.refresh()
-                    AppDelegate.shared?.reloadRightCommandTrigger()
-                    AppDelegate.shared?.reloadHotkey()
+                    // Live probe, not the cached status: an external TCC reset
+                    // must show here, not only after a relaunch.
+                    Task {
+                        await state.permissions.refreshWithLiveProbe()
+                        AppDelegate.shared?.reloadRightCommandTrigger()
+                        AppDelegate.shared?.reloadHotkey()
+                    }
                 } label: {
                     Label(String(localized: "Recheck"), systemImage: "arrow.clockwise")
                 }

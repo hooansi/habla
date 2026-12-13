@@ -83,6 +83,22 @@ final class SystemMuffle {
     var isEngaged: Bool { phase == .engaged || phase == .releasing }
     private var isWarm: Bool { if case .warm = phase { return true }; return false }
 
+    /// True once a tap chain has been built successfully. The first build is
+    /// what raises the system-audio TCC prompt, so it must happen at a calm
+    /// moment (launch, settings, onboarding), never mid-dictation.
+    private(set) var hasPrimedChain = false
+    /// Set by the dictation controller for the length of a recording. While
+    /// set, a cold (never-primed) chain defers engagement instead of
+    /// creating the tap under the panel.
+    var dictationActive = false
+
+    /// Whether creating the tap chain right now is safe. An existing chain
+    /// needs no creation; a primed chain already passed the TCC prompt; a
+    /// calm moment may prime. Only a cold chain during dictation defers.
+    nonisolated static func shouldCreateTapNow(chainExists: Bool, hasPrimedChain: Bool, dictationActive: Bool) -> Bool {
+        chainExists || hasPrimedChain || !dictationActive
+    }
+
     /// Keep a chain warm whenever a Bluetooth output is present.
     var warmWanted = false {
         didSet { if warmWanted { prewarmIfNeeded() } }
@@ -115,6 +131,13 @@ final class SystemMuffle {
         }
         guard let output = Self.defaultOutput(), output.isBluetooth else {
             muffleNote("output is not Bluetooth; leaving playback alone")
+            return false
+        }
+        // First-ever tap creation raises the system-audio TCC prompt. Never
+        // spend it under the recording panel: fail open this session and let
+        // dictationEnded() prime at the next calm moment.
+        guard Self.shouldCreateTapNow(chainExists: chain != nil, hasPrimedChain: hasPrimedChain, dictationActive: dictationActive) else {
+            muffleNote("deferred: unprimed tap would prompt mid-dictation; priming after this session")
             return false
         }
         guard ensureChain(output: output) else { return false }
@@ -155,6 +178,25 @@ final class SystemMuffle {
         muffleNote("chain prewarmed on \(output.name)")
     }
 
+    /// Build the tap chain at a calm moment (launch, a settings toggle,
+    /// onboarding finish) so the system-audio TCC prompt is spent there,
+    /// not over the recording panel. No-ops mid-dictation.
+    func primeIfNeeded() {
+        guard !dictationActive else { return }
+        prewarmIfNeeded()
+    }
+
+    /// End-of-dictation hook: release an engaged muffle, or prime the chain
+    /// a deferred session skipped so the NEXT dictation engages cleanly.
+    func dictationEnded() {
+        dictationActive = false
+        if phase == .engaged {
+            release()
+        } else {
+            primeIfNeeded()
+        }
+    }
+
     private func ensureChain(output: OutputInfo) -> Bool {
         if let chain {
             if chain.route.uid == output.uid { return true }
@@ -168,12 +210,16 @@ final class SystemMuffle {
         }
         guard let built = buildChain(output: output) else { return false }
         chain = built
+        hasPrimedChain = true
         return true
     }
 
     private func tick() {
         guard let chain else {
-            if warmWanted, phase == .off { prewarmIfNeeded() }
+            if warmWanted, phase == .off,
+               Self.shouldCreateTapNow(chainExists: false, hasPrimedChain: hasPrimedChain, dictationActive: dictationActive) {
+                prewarmIfNeeded()
+            }
             return
         }
         tickCount += 1

@@ -256,6 +256,23 @@ struct MenuBarView: View {
         .help(title)
     }
 
+    /// Ellipsize at a word boundary, never mid-word ("...start ta..."). Text
+    /// up to the limit is unchanged; longer text backs off to the last space
+    /// inside the limit and ends with a single ellipsis. A single word longer
+    /// than the limit hard-cuts (stem + ellipsis).
+    static func previewText(_ text: String, maxCharacters: Int) -> String {
+        guard maxCharacters > 0, text.count > maxCharacters else { return text }
+        var stem = String(text.prefix(maxCharacters))
+        let next = text.dropFirst(stem.count).first
+        if let next, next != " ", !stem.hasSuffix(" ") {
+            if let lastSpace = stem.lastIndex(of: " ") {
+                stem = String(stem[..<lastSpace])
+            }
+        }
+        while stem.hasSuffix(" ") { stem.removeLast() }
+        return stem + "\u{2026}"
+    }
+
     // MARK: Recent
 
     private var recentSection: some View {
@@ -263,9 +280,11 @@ struct MenuBarView: View {
             caption("Recent")
                 .padding(.bottom, 2)
             if state.history.records.isEmpty {
-                Text("No dictations yet. Press \(state.settings.hotkey.displayString) and start talking.")
+                Text(Self.previewText("No dictations yet. Press \(state.settings.hotkey.displayString) and start talking.", maxCharacters: 52))
                     .font(NothingFont.ui(12.5))
                     .foregroundStyle(NothingColor.soft)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.top, 6)
             } else {
                 ForEach(Array(state.history.records.prefix(3))) { record in
@@ -286,7 +305,7 @@ struct MenuBarView: View {
         let stamp = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
         return HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(record.finalText)
+                Text(Self.previewText(record.finalText, maxCharacters: 70))
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
                     .lineLimit(2)
