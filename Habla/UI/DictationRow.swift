@@ -39,7 +39,9 @@ struct DictationRow: View {
     @FocusState private var focused: Bool
     @State private var showDetails = false
     @State private var copied = false
-    @State private var insertNotice = false
+    /// Transient row-local Insert feedback (why the text was copied instead
+    /// of inserted). Shown in the meta line while Habla stays frontmost.
+    @State private var insertNotice: String?
     @State private var editing = false
     @State private var draft = ""
 
@@ -102,6 +104,16 @@ struct DictationRow: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             metaLine
+            // Insert feedback gets its own line: the meta line is too crowded
+            // to show the full sentence (QA4 M2 notice truncated there).
+            if let insertNotice {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle").font(.system(size: 10, weight: .semibold))
+                    Text(insertNotice).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(NothingFont.ui(11.5, weight: .medium))
+                .foregroundStyle(NothingColor.alert)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture { copy() }
@@ -128,21 +140,21 @@ struct DictationRow: View {
             Text(ShellStatusBar.wordsText(words))
             Text(ShellStatusBar.clock(record.durationSeconds))
             if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
+            // A cancelled dictation must not read as delivered (QA4 M1): badge
+            // it in place of the target arrow until the user opens Details.
+            if Self.showsCancelledBadge(outcome: record.outcome) {
+                Text(String(localized: "Cancelled"))
+                    .padding(.horizontal, 8).padding(.vertical, 1)
+                    .overlay(Capsule().strokeBorder(NothingColor.alert, lineWidth: 1))
+                    .foregroundStyle(NothingColor.alert)
             // Recovery records carry a sentence as their app name. Do not show it as a target.
-            if record.ending == .recovered {
+            } else if record.ending == .recovered {
                 Text(String(localized: "Recovered")).lineLimit(1)
             } else if let app = record.appName, !app.isEmpty {
                 Text("→ \(app)").lineLimit(1)
             }
             Spacer(minLength: 8)
-            if insertNotice {
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle").font(.system(size: 10, weight: .semibold))
-                    Text(String(localized: "Copied — needs Accessibility to paste"))
-                }
-                .font(NothingFont.ui(11.5, weight: .medium))
-                .foregroundStyle(NothingColor.alert)
-            } else if copied {
+            if copied {
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
                     Text(String(localized: "Copied"))
@@ -485,27 +497,65 @@ struct DictationRow: View {
 
     /// What Insert does first. Without Accessibility trust macOS drops
     /// the synthetic paste, so the text goes to the clipboard instead.
+    /// When the record's app is no longer running, there is nowhere to
+    /// insert at all: copy and say so, without hiding Habla (QA4 M2).
     enum InsertPlan: Equatable {
         case paste
         case copyNeedsAccessibility
+        case copyAppNotRunning
     }
 
     static func insertPlan(accessibilityTrusted: Bool, method: InsertionMethod) -> InsertPlan {
-        (method != .clipboardOnly && !accessibilityTrusted) ? .copyNeedsAccessibility : .paste
+        insertPlan(accessibilityTrusted: accessibilityTrusted, method: method, recordAppRunning: nil)
+    }
+
+    /// `recordAppRunning`: nil when the record carries no bundle id (the
+    /// target is unknowable — insert into the app in front, as before);
+    /// false only when a known app has terminated.
+    static func insertPlan(accessibilityTrusted: Bool, method: InsertionMethod, recordAppRunning: Bool?) -> InsertPlan {
+        if recordAppRunning == false { return .copyAppNotRunning }
+        return (method != .clipboardOnly && !accessibilityTrusted) ? .copyNeedsAccessibility : .paste
+    }
+
+    /// The row notice for a terminated target app (QA4 M2).
+    static func insertNoticeText(appName: String?) -> String {
+        guard let appName, !appName.isEmpty else {
+            return String(localized: "That app isn't running — copied to clipboard instead")
+        }
+        return String(localized: "\(appName) isn't running — copied to clipboard instead")
+    }
+
+    /// Whether the meta line badges this record as cancelled (QA4 M1).
+    static func showsCancelledBadge(outcome: String?) -> Bool {
+        outcome == "cancelled"
     }
 
     private func insert() {
         state.permissions.refresh()
+        let appRunning: Bool? = record.appBundleID.map { bid in
+            NSRunningApplication.runningApplications(withBundleIdentifier: bid).first(where: { !$0.isTerminated }) != nil
+        }
         switch Self.insertPlan(accessibilityTrusted: state.permissions.accessibilityGranted,
-                               method: state.settings.insertionMethod) {
+                               method: state.settings.insertionMethod,
+                               recordAppRunning: appRunning) {
         case .copyNeedsAccessibility:
             // Do not hide the window for a paste that cannot land. Put
             // the text on the clipboard and say why, in the row.
             TextInserter.setClipboard(record.finalText)
-            insertNotice = true
+            insertNotice = String(localized: "Copied — needs Accessibility to paste")
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
-                insertNotice = false
+                insertNotice = nil
+            }
+        case .copyAppNotRunning:
+            // The app this dictation belonged to has quit. Habla stays
+            // frontmost and the row says where the text went — hiding to
+            // paste at the desktop gave no feedback at all (QA4 M2).
+            TextInserter.setClipboard(record.finalText)
+            insertNotice = Self.insertNoticeText(appName: record.appName)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                insertNotice = nil
             }
         case .paste:
             Self.insert(record, settings: state.settings,

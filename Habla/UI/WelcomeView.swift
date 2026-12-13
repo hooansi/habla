@@ -562,7 +562,9 @@ struct WelcomeView: View {
             FlatKeycap(text: "esc")
             VStack(alignment: .leading, spacing: 1) {
                 Text("Esc cancels dictation").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
-                Text("Stops and discards it. Nothing is inserted or saved.")
+                Text(state.settings.recordCancelledDictations
+                     ? "Stops it and saves it to History as cancelled. Nothing is inserted."
+                     : "Stops and discards it. Nothing is inserted or saved.")
                     .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -179,8 +179,26 @@ enum InsertionContext {
     ///    from), so this layer mainly serves the non-sandboxed variant.
     /// 2. A window check the sandbox CAN see (CGWindowList, as in previousApp):
     ///    no on-screen window in the frontmost app means no paste target exists.
+    /// Whether the system-wide AX probe may run at all. The shipped build is
+    /// sandboxed, and the sandbox refuses system-wide AX reads of other apps —
+    /// slowly: in the QA4 lane the synchronous probe blocked the main thread
+    /// 12–97 s before returning kAXErrorCannotComplete, after callers had
+    /// already verified frontmost focus. That stall is the gap in which a
+    /// paste went stale and landed nowhere (QA4 B1). Sandboxed delivery
+    /// therefore skips the probe and uses the window fallback below, which is
+    /// the answer it always reached here. The probe only serves the
+    /// non-sandboxed Developer-ID variant.
+    static func axProbeAllowed(isSandboxed: Bool) -> Bool { !isSandboxed }
+
+    /// True when this process runs under the App Sandbox (the container-id
+    /// environment the sandbox stamps on its processes).
+    static var isSandboxed: Bool {
+        ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    }
+
     static func pasteDestination() -> PasteDestination {
-        if let ax = axPasteDestination(), ax != .unknown { return ax }
+        if axProbeAllowed(isSandboxed: isSandboxed),
+           let ax = axPasteDestination(), ax != .unknown { return ax }
         let fallback = classifyWindowFallback(hasOnScreenWindow: frontmostAppHasOnScreenWindow())
         if fallback == .notEditable {
             yapdiag("insertctx: paste destination notEditable (frontmost app has no on-screen window)")

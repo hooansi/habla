@@ -993,9 +993,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let outcome = await TextInserter.deliver(text, target: .insertAtCursor,
                              method: state.settings.insertionMethod,
-                             restoreClipboard: state.settings.restoreClipboard)
+                             restoreClipboard: state.settings.restoreClipboard,
+                             expectedFrontmostPID: target.processIdentifier)
         if outcome == .copiedNoPasteTarget {
             state.controller.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+        } else if outcome == .copied {
+            // Clipboard-only method (or empty text): say copied, not inserted.
+            state.controller.announceStatus(String(localized: "Copied to clipboard"))
         } else {
             state.controller.announceStatus(String(localized: "Inserted"))
         }
@@ -1802,7 +1806,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Double-Escape cancel
 
     /// Escape is grabbed globally only while a dictation is in progress, so it does not
-    /// interfere with Escape in other apps the rest of the time. A press cancels and discards.
+    /// interfere with Escape in other apps the rest of the time. A press cancels the
+    /// dictation (and saves it to History when "Keep canceled dictations" is on).
     /// `force` arms Escape even when the cancel-on-Escape setting is off - used during processing
     /// so a stuck transcription/cleanup can always be cancelled with the keyboard.
     private func armCancelKey(force: Bool = false) {

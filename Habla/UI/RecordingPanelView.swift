@@ -39,11 +39,11 @@ struct RecordingPanelView: View {
             .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.phase.userFacingLabel)
             // The mini layout only draws its transport on hover, so pointer-free input
             // (VoiceOver, Switch Control, Voice Control) had NO way to stop or pause a
-            // dictation from the panel - only Escape, which discards it. These card-level
+            // dictation from the panel - only Escape cancels. These card-level
             // actions give every layout the same reachable transport; each one is already
             // phase-guarded in the controller, so they are safe no-ops when inapplicable.
             .accessibilityAction(named: "Stop and insert") { controller.stop() }
-            .accessibilityAction(named: "Cancel and discard") { controller.cancel() }
+            .accessibilityAction(named: DictationController.cancelActionLabel(recordCancelledDictations: settings.recordCancelledDictations)) { controller.cancel() }
             .accessibilityAction(named: controller.isPaused ? "Resume" : "Pause") { controller.togglePause() }
     }
 
@@ -554,7 +554,7 @@ struct RecordingPanelView: View {
                             .transition(.opacity)
                         }
                         GeometryReader { geo in
-                            controlButton("xmark", String(localized: "Cancel and discard"), NothingColor.soft) { controller.cancel() }
+                            controlButton("xmark", DictationController.cancelActionLabel(recordCancelledDictations: settings.recordCancelledDictations), NothingColor.soft) { controller.cancel() }
                                 .position(x: xAtCenter ? geo.size.width / 2 : 13,
                                           y: geo.size.height / 2)
                         }
@@ -849,16 +849,17 @@ struct RecordingPanelView: View {
     // MARK: Controls
 
     // No Cancel "X": Stop (during recording) keeps the transcript, and pressing Escape cancels
-    // and discards from anywhere - so the panel stays clean with no stray close control.
+    // from anywhere - so the panel stays clean with no stray close control. What cancel does
+    // with the audio follows "Keep canceled dictations"; the label names it either way (QA4 M1).
     // GLASS RULE: one stable structure - the buttons and the spinner are BOTH always mounted and
     // cross-fade, because structurally swapping them at the recording->transcribing instant is a
     // confirmed macOS 26.5 DesignLibrary crash trigger.
     private var controls: some View {
         ZStack {
             HStack(spacing: 7 * scale) {
-                // Cancel lives on the LEFT: discard is the escape hatch, kept away from the
+                // Cancel lives on the LEFT: it is the escape hatch, kept away from the
                 // stop/insert side so a hurried click can't throw a dictation away.
-                controlButton("xmark", String(localized: "Cancel and discard"), NothingColor.soft) { controller.cancel() }
+                controlButton("xmark", DictationController.cancelActionLabel(recordCancelledDictations: settings.recordCancelledDictations), NothingColor.soft) { controller.cancel() }
                 controlButton(controller.isPaused ? "play.fill" : "pause.fill",
                               controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"), NothingColor.ink) { controller.togglePause() }
                 controlButton("stop.fill", String(localized: "Stop and insert"), NothingColor.ink, ring: true) { controller.stop() }
