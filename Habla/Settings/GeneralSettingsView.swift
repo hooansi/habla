@@ -6,7 +6,21 @@ struct GeneralSettingsView: View {
     /// Edit binding links. Fades out on its own.
     @State private var highlightShortcuts = false
     @State private var launchAtLoginError: String?
-    @State private var revertingLaunchAtLogin = false
+
+    /// The toggle writes through `LaunchAtLogin.apply` so a refused
+    /// registration reverts to the service's true state and surfaces its
+    /// error in the same transaction (the old onChange revert lost both).
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { state.settings.launchAtLogin },
+            set: { wanted in
+                let result = LaunchAtLogin.apply(wanted)
+                state.settings.launchAtLogin = result.applied
+                launchAtLoginError = result.error.map {
+                    String(localized: "Could not change launch at login: \($0.localizedDescription)")
+                }
+            })
+    }
 
     var body: some View {
         @Bindable var settings = state.settings
@@ -169,18 +183,8 @@ struct GeneralSettingsView: View {
             LanguageCard()
 
             CardSection("System") {
-                Toggle("Launch Habla at login", isOn: $settings.launchAtLogin)
+                Toggle("Launch Habla at login", isOn: launchAtLoginBinding)
                     .toggleStyle(.switch).controlSize(.small)
-                    .onChange(of: settings.launchAtLogin) {
-                        guard !revertingLaunchAtLogin else { revertingLaunchAtLogin = false; return }
-                        if let error = LaunchAtLogin.set(settings.launchAtLogin) {
-                            revertingLaunchAtLogin = true
-                            settings.launchAtLogin = LaunchAtLogin.isEnabled
-                            launchAtLoginError = String(localized: "Could not change launch at login: \(error.localizedDescription)")
-                        } else {
-                            launchAtLoginError = nil
-                        }
-                    }
                 if let message = launchAtLoginError {
                     Caption(verbatim: message).foregroundStyle(NothingColor.alert)
                 }
@@ -220,7 +224,16 @@ struct GeneralSettingsView: View {
 
             DictationSections()
         }
-        .onAppear { state.permissions.refresh() }
+        .onAppear {
+            state.permissions.refresh()
+            // The persisted preference can drift from the service (the app
+            // moved, BTM dropped the item). Show the service's true state.
+            let actual = LaunchAtLogin.isEnabled
+            if state.settings.launchAtLogin != actual {
+                state.settings.launchAtLogin = actual
+                yapdiag("launchAtLogin: synced toggle to service state \(actual)")
+            }
+        }
     }
 
     private func soundPicker(_ label: String, _ selection: Binding<String>) -> some View {

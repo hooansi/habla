@@ -790,7 +790,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.lastActiveOtherApp = app
         }
 
-        if state.settings.launchAtLogin { LaunchAtLogin.set(true) }
+        if state.settings.launchAtLogin, let error = LaunchAtLogin.set(true) {
+            yapdiag("launchAtLogin: persisted-on registration failed at launch: \(error.localizedDescription)")
+        }
         yapdiag("launch: AXIsProcessTrusted=\(AXIsProcessTrusted()) rightCmd=\(state.settings.rightCommandTrigger.rawValue) hotkeyBehavior=\(state.settings.hotkeyBehavior.rawValue) engine=\(state.controller.resolvedSpeechEngineDescription) speech=\(state.settings.selectedSpeechModelID) aiCleanup=\(state.settings.aiCleanupEnabled)")
         state.history.pruneOlderThan(days: state.settings.autoDeleteDays)
         // If the last session died mid-dictation, rescue whatever audio made it to disk.
@@ -996,7 +998,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              restoreClipboard: state.settings.restoreClipboard,
                              expectedFrontmostPID: target.processIdentifier)
         if outcome == .copiedNoPasteTarget {
-            state.controller.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+            state.controller.flashStatus(String(localized: "Copied — no editable target."))
         } else if outcome == .copied {
             // Clipboard-only method (or empty text): say copied, not inserted.
             state.controller.announceStatus(String(localized: "Copied to clipboard"))
