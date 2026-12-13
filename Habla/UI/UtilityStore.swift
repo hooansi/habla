@@ -29,6 +29,14 @@ final class UtilityStore {
     var fileBusy = false
     var fileError: String?
     var fileModeID: UUID?
+    /// Stage of the in-flight file load. The drop zone label names it.
+    enum FileStage {
+        case idle, transcribing, polishing
+    }
+    var fileStage: FileStage = .idle
+    /// Why the last file polish fell back to the raw transcript. Nil for a
+    /// cleaned result or a raw-by-mode load. The card shows the reason.
+    var fileFallback: String?
     // AI action on text
     var actionInput = ""
     var actionOutput = ""
@@ -51,7 +59,34 @@ final class UtilityStore {
         invalidateDownstreamOutputs()
         fileOutput = ""
         fileError = nil
+        fileFallback = nil
+        fileStage = .idle
         return true
+    }
+
+    /// The drop zone busy label for the current stage. Transcribing covers
+    /// decode plus Whisper. Polishing covers the AI cleanup pass.
+    var fileBusyLabel: String {
+        let name = fileName ?? String(localized: "file")
+        switch fileStage {
+        case .polishing: return String(localized: "Polishing \(name)\u{2026}")
+        case .idle, .transcribing: return String(localized: "Transcribing \(name)\u{2026}")
+        }
+    }
+
+    /// The raw-fallback caption for the Transcribe card. Nil when the
+    /// result was cleaned, or raw by mode choice.
+    var fileFallbackCaption: String? {
+        guard let fileFallback else { return nil }
+        return String(localized: "Raw transcript — cleanup unavailable: \(fileFallback)")
+    }
+
+    /// Map a controller file stage onto the store stage.
+    func noteFileStage(_ stage: DictationController.FileStage) {
+        switch stage {
+        case .transcribing: fileStage = .transcribing
+        case .polishing: fileStage = .polishing
+        }
     }
 
     /// Clear everything downstream of the Transcribe card. A new file load

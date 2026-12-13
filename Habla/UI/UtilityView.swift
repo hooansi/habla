@@ -299,8 +299,11 @@ struct UtilityView: View {
                 Label(fileError, systemImage: "exclamationmark.triangle").font(.caption).iconTint(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let fileFallbackCaption = utility.fileFallbackCaption {
+                Caption(verbatim: fileFallbackCaption)
+            }
             if !utility.fileOutput.isEmpty { outputBox(utility.fileOutput) }
-            resultActions(text: utility.fileOutput, tag: "file", sendTo: .transform, onClear: { utility.fileOutput = ""; utility.fileName = nil })
+            resultActions(text: utility.fileOutput, tag: "file", sendTo: .transform, onClear: { utility.fileOutput = ""; utility.fileName = nil; utility.fileFallback = nil; utility.fileStage = .idle })
         }
     }
 
@@ -324,7 +327,7 @@ struct UtilityView: View {
                 VStack(spacing: 4) {
                     if utility.fileBusy {
                         ProgressView().controlSize(.small)
-                        Text("Transcribing \(utility.fileName ?? String(localized: "file"))\u{2026}").font(.caption).foregroundStyle(.secondary)
+                        Text(utility.fileBusyLabel).font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     } else {
                         Image(systemName: "arrow.down.doc").font(.title3).foregroundStyle(.secondary)
@@ -522,13 +525,19 @@ struct UtilityView: View {
         let selected = mode(for: utility.fileModeID, fallback: aiModes.first ?? controller.activeMode)
         utility.fileName = url.lastPathComponent
         utility.fileError = nil
+        utility.fileStage = .transcribing
         utility.fileBusy = true
         Task {
             do {
-                utility.fileOutput = try await controller.transcribe(fileURL: url, mode: selected)
+                let outcome = try await controller.transcribe(fileURL: url, mode: selected) { stage in
+                    utility.noteFileStage(stage)
+                }
+                utility.fileOutput = outcome.text
+                utility.fileFallback = outcome.rawFallbackReason
             } catch {
                 utility.fileError = (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't transcribe that file.")
             }
+            utility.fileStage = .idle
             utility.fileBusy = false
         }
     }
