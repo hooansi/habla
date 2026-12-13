@@ -77,12 +77,12 @@ final class QA4DeliveryTests: XCTestCase {
         }
     }
 
-    func testElectronEmptyClipboardNeverRepastesAcrossTheWatch() {
-        // T3 Code rewrites the pasteboard after a paste that already
-        // landed. The watch must see that empty string for the whole
-        // window and still post no second Cmd+V.
-        XCTAssertFalse(InsertionContext.isBrowser("com.t3tools.t3code"))
-        let result = walkLateEmptyCopy(bundleID: "com.t3tools.t3code")
+    func testTextEditEmptyClipboardNeverRepastesAcrossTheWatch() {
+        // TextEdit ships with macOS. It is not a browser, so an empty
+        // clipboard after paste must not draw a second Cmd+V. The walk
+        // uses the bundle id only. It does not launch TextEdit.
+        XCTAssertFalse(InsertionContext.isBrowser("com.apple.TextEdit"))
+        let result = walkLateEmptyCopy(bundleID: "com.apple.TextEdit")
         XCTAssertEqual(result.repastes, 0)
         XCTAssertEqual(result.waits, 24)
         XCTAssertTrue(result.stopped)
@@ -100,7 +100,7 @@ final class QA4DeliveryTests: XCTestCase {
         // The first ticks see a drifted focus. The watch stays armed.
         // The later tick, with the target back in front, repastes once.
         let result = walkLateEmptyCopy(
-            bundleID: "com.google.Chrome",
+            bundleID: "com.apple.Safari",
             frontmost: [false, false, true])
         XCTAssertEqual(result.repastes, 1)
         XCTAssertEqual(result.waits, 2)
@@ -127,7 +127,7 @@ final class QA4DeliveryTests: XCTestCase {
         XCTAssertTrue(source.contains("isBrowser: isBrowserTarget"),
                       "paste() must pass the live bundle check into the watch")
         XCTAssertFalse(source.contains("isBrowser: true"),
-                       "a hardcoded browser flag would repaste into T3 Code again")
+                       "a hardcoded browser flag would repaste into TextEdit again")
         XCTAssertTrue(source.contains("let isBrowserTarget = InsertionContext.isBrowser("))
     }
 
