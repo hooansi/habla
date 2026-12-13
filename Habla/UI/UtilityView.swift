@@ -9,25 +9,12 @@ struct UtilityView: View {
     @Environment(AppState.self) private var state
     private var controller: DictationController { state.controller }
 
-    // Dictate scratchpad
-    @State private var dictateText = ""
-    // Transform text
-    @State private var transformInput = ""
-    @State private var transformOutput = ""
-    @State private var transformModeID: UUID?
-    @State private var transformBusy = false
-    // Transcribe a file
-    @State private var fileOutput = ""
-    @State private var fileName: String?
-    @State private var fileBusy = false
-    @State private var fileError: String?
+    // The pipeline state lives in the store that AppState owns. A page
+    // switch destroys this view, so view-local state would lose the loaded
+    // file and every output. The store keeps them for the app session.
+    @Bindable var utility: UtilityStore
+
     @State private var dropTargeted = false
-    @State private var fileModeID: UUID?
-    // AI action on text
-    @State private var actionInput = ""
-    @State private var actionOutput = ""
-    @State private var actionID: UUID?
-    @State private var actionBusy = false
     // Transient "Copied" feedback, keyed by card.
     @State private var copiedTag: String?
     // "Send below" pipeline: which card is briefly highlighted, and the scroll target.
@@ -67,9 +54,9 @@ struct UtilityView: View {
             }
         }
         .onAppear {
-            if transformModeID == nil { transformModeID = aiModes.first?.id }
-            if fileModeID == nil { fileModeID = (aiModes.first ?? controller.switchableModes.first)?.id }
-            if actionID == nil { actionID = state.actions.actions.first?.id }
+            if utility.transformModeID == nil { utility.transformModeID = aiModes.first?.id }
+            if utility.fileModeID == nil { utility.fileModeID = (aiModes.first ?? controller.switchableModes.first)?.id }
+            if utility.actionID == nil { utility.actionID = state.actions.actions.first?.id }
         }
     }
 
@@ -91,8 +78,8 @@ struct UtilityView: View {
     /// connectors along the way so the hand-off visibly flows down the page.
     private func sendBelow(_ text: String, from source: String, to target: SendTarget) {
         switch target {
-        case .transform: transformInput = text
-        case .action: actionInput = text
+        case .transform: utility.transformInput = text
+        case .action: utility.actionInput = text
         }
         let order = ["dictate", "transcribe", "transform", "action"]
         if let s = order.firstIndex(of: source), let t = order.firstIndex(of: target.cardID), s < t {
@@ -182,17 +169,17 @@ struct UtilityView: View {
                 }
             }
 
-            TextEditor(text: $dictateText)
+            TextEditor(text: $utility.dictateText)
                 .font(.body).editorBox(minHeight: 96)
                 .overlay(alignment: .topLeading) {
-                    if dictateText.isEmpty && !(controller.isScratchpadSession && controller.isRecording) {
+                    if utility.dictateText.isEmpty && !(controller.isScratchpadSession && controller.isRecording) {
                         Text("Your dictation will appear here.")
                             .font(.body).foregroundStyle(.tertiary)
                             .padding(.horizontal, 11).padding(.vertical, 12).allowsHitTesting(false)
                     }
                 }
 
-            resultActions(text: dictateText, tag: "dictate", sendTo: .transform, onClear: { dictateText = "" })
+            resultActions(text: utility.dictateText, tag: "dictate", sendTo: .transform, onClear: { utility.dictateText = "" })
         }
     }
 
@@ -226,10 +213,10 @@ struct UtilityView: View {
             .buttonStyle(SolidButton(tint: .yapRecord))
         } else {
             Button {
-                controller.startScratchpad { result in
+                controller.startScratchpad { [utility] result in
                     let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
-                    dictateText += (dictateText.isEmpty ? "" : "\n\n") + trimmed
+                    utility.dictateText += (utility.dictateText.isEmpty ? "" : "\n\n") + trimmed
                 }
             } label: {
                 Label("Dictate", systemImage: "mic.fill").frame(minWidth: 96)
@@ -252,32 +239,32 @@ struct UtilityView: View {
 
     private var transformCard: some View {
         CardSection("Transform text", subtitle: "Paste rough text and reformat it through any mode, like turning notes into an email.") {
-            TextEditor(text: $transformInput)
+            TextEditor(text: $utility.transformInput)
                 .font(.body).editorBox(minHeight: 80)
                 .overlay(alignment: .topLeading) {
-                    if transformInput.isEmpty {
+                    if utility.transformInput.isEmpty {
                         Text("Paste or type text to reformat.")
                             .font(.body).foregroundStyle(.tertiary)
                             .padding(.horizontal, 11).padding(.vertical, 12).allowsHitTesting(false)
                     }
                 }
             HStack(spacing: Space.m) {
-                aiModePicker(selection: $transformModeID)
+                aiModePicker(selection: $utility.transformModeID)
                 Spacer(minLength: Space.s)
                 Button {
                     runTransform()
                 } label: {
-                    if transformBusy { ProgressView().controlSize(.small).frame(minWidth: 96) }
+                    if utility.transformBusy { ProgressView().controlSize(.small).frame(minWidth: 96) }
                     else { Label("Transform", systemImage: "wand.and.stars").frame(minWidth: 96) }
                 }
                 .buttonStyle(.solid)
-                .disabled(transformBusy || transformInput.trimmingCharacters(in: .whitespaces).isEmpty || aiModes.isEmpty)
+                .disabled(utility.transformBusy || utility.transformInput.trimmingCharacters(in: .whitespaces).isEmpty || aiModes.isEmpty)
             }
             if aiModes.isEmpty {
                 Caption("No AI modes are engaged. Turn one on in Modes to use this.")
             }
-            if !transformOutput.isEmpty { outputBox(transformOutput) }
-            resultActions(text: transformOutput, tag: "transform", sendTo: .action, onClear: { transformOutput = "" })
+            if !utility.transformOutput.isEmpty { outputBox(utility.transformOutput) }
+            resultActions(text: utility.transformOutput, tag: "transform", sendTo: .action, onClear: { utility.transformOutput = "" })
         }
     }
 
@@ -287,26 +274,26 @@ struct UtilityView: View {
         CardSection("Transcribe a file", subtitle: "Drop or choose any audio or video file, including Voice Memos, and get the text.") {
             dropZone
             HStack(spacing: Space.m) {
-                aiModePicker(selection: $fileModeID, includeRaw: true)
+                aiModePicker(selection: $utility.fileModeID, includeRaw: true)
                 Spacer(minLength: Space.s)
                 Button { chooseFile() } label: {
                     Label("Choose File\u{2026}", systemImage: "folder").frame(minWidth: 96)
                 }
-                .buttonStyle(.solidSecondary).disabled(fileBusy)
+                .buttonStyle(.solidSecondary).disabled(utility.fileBusy)
             }
-            if let fileError {
+            if let fileError = utility.fileError {
                 Label(fileError, systemImage: "exclamationmark.triangle").font(.caption).iconTint(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !fileOutput.isEmpty { outputBox(fileOutput) }
-            resultActions(text: fileOutput, tag: "file", sendTo: .transform, onClear: { fileOutput = ""; fileName = nil })
+            if !utility.fileOutput.isEmpty { outputBox(utility.fileOutput) }
+            resultActions(text: utility.fileOutput, tag: "file", sendTo: .transform, onClear: { utility.fileOutput = ""; utility.fileName = nil })
         }
     }
 
     /// The drop zone's resting label: the loaded file's name after a successful
     /// load, the drop prompt otherwise (including after any failure).
     private var loadedLabel: String {
-        guard let fileName, fileError == nil else { return String(localized: "Drop an audio or video file here") }
+        guard let fileName = utility.fileName, utility.fileError == nil else { return String(localized: "Drop an audio or video file here") }
         return String(localized: "Loaded \(fileName)")
     }
 
@@ -321,9 +308,9 @@ struct UtilityView: View {
             // truncated line so the extension stays visible in this fixed box.
             .overlay {
                 VStack(spacing: 4) {
-                    if fileBusy {
+                    if utility.fileBusy {
                         ProgressView().controlSize(.small)
-                        Text("Transcribing \(fileName ?? String(localized: "file"))\u{2026}").font(.caption).foregroundStyle(.secondary)
+                        Text("Transcribing \(utility.fileName ?? String(localized: "file"))\u{2026}").font(.caption).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
                     } else {
                         Image(systemName: "arrow.down.doc").font(.title3).foregroundStyle(.secondary)
@@ -352,30 +339,30 @@ struct UtilityView: View {
             if state.actions.actions.isEmpty {
                 Caption("No AI actions yet. Create some in the AI Actions tab.")
             } else {
-                TextEditor(text: $actionInput)
+                TextEditor(text: $utility.actionInput)
                     .font(.body).editorBox(minHeight: 70)
                     .overlay(alignment: .topLeading) {
-                        if actionInput.isEmpty {
+                        if utility.actionInput.isEmpty {
                             Text("Paste text to run an action on.")
                                 .font(.body).foregroundStyle(.tertiary)
                                 .padding(.horizontal, 11).padding(.vertical, 12).allowsHitTesting(false)
                         }
                     }
                 HStack(spacing: Space.m) {
-                    Picker("Action", selection: $actionID) {
+                    Picker("Action", selection: $utility.actionID) {
                         ForEach(state.actions.actions) { Text($0.name).tag(Optional($0.id)) }
                     }
                     .labelsHidden().pickerStyle(.menu).fixedSize()
                     Spacer(minLength: Space.s)
                     Button { runAction() } label: {
-                        if actionBusy { ProgressView().controlSize(.small).frame(minWidth: 96) }
+                        if utility.actionBusy { ProgressView().controlSize(.small).frame(minWidth: 96) }
                         else { Label("Run", systemImage: "sparkles").frame(minWidth: 96) }
                     }
                     .buttonStyle(.solid)
-                    .disabled(actionBusy || actionInput.trimmingCharacters(in: .whitespaces).isEmpty || actionID == nil)
+                    .disabled(utility.actionBusy || utility.actionInput.trimmingCharacters(in: .whitespaces).isEmpty || utility.actionID == nil)
                 }
-                if !actionOutput.isEmpty { outputBox(actionOutput) }
-                resultActions(text: actionOutput, tag: "action", onClear: { actionOutput = "" })
+                if !utility.actionOutput.isEmpty { outputBox(utility.actionOutput) }
+                resultActions(text: utility.actionOutput, tag: "action", onClear: { utility.actionOutput = "" })
             }
         }
     }
@@ -463,30 +450,19 @@ struct UtilityView: View {
         return String(localized: "\(url.lastPathComponent) isn't an audio or video file. Choose an audio or video file to transcribe.")
     }
 
-    /// A new file or transcribe invalidates everything downstream of the Transcribe
-    /// card. Without this, the Transform and AI cards keep the previous run's text
-    /// enabled and copyable after the Transcribe result empties, so stale output
-    /// poses as the current file's result.
-    private func invalidateDownstreamOutputs() {
-        transformInput = ""
-        transformOutput = ""
-        actionInput = ""
-        actionOutput = ""
-    }
-
     private func mode(for id: UUID?, fallback: Mode) -> Mode {
         controller.switchableModes.first { $0.id == id } ?? fallback
     }
 
     private func runTransform() {
-        let text = transformInput
-        let selected = mode(for: transformModeID, fallback: aiModes.first ?? BuiltInModes.clean)
-        transformBusy = true
-        transformOutput = ""
+        let text = utility.transformInput
+        let selected = mode(for: utility.transformModeID, fallback: aiModes.first ?? BuiltInModes.clean)
+        utility.transformBusy = true
+        utility.transformOutput = ""
         Task {
             let result = (try? await controller.preview(text, mode: selected)) ?? ""
-            transformOutput = result
-            transformBusy = false
+            utility.transformOutput = result
+            utility.transformBusy = false
         }
     }
 
@@ -501,39 +477,39 @@ struct UtilityView: View {
     }
 
     private func transcribe(_ url: URL) {
-        guard !fileBusy else { return }
+        guard !utility.fileBusy else { return }
         // A new load starts a new pipeline run: clear everything downstream first,
         // so no card can show the previous file's text as this file's result. A
         // rejected file type stops here with the error showing in this card.
-        invalidateDownstreamOutputs()
-        fileOutput = ""
+        utility.invalidateDownstreamOutputs()
+        utility.fileOutput = ""
         if let message = Self.mediaRejectionMessage(for: url) {
-            fileName = nil
-            fileError = message
+            utility.fileName = nil
+            utility.fileError = message
             return
         }
-        let selected = mode(for: fileModeID, fallback: aiModes.first ?? controller.activeMode)
-        fileName = url.lastPathComponent
-        fileError = nil
-        fileBusy = true
+        let selected = mode(for: utility.fileModeID, fallback: aiModes.first ?? controller.activeMode)
+        utility.fileName = url.lastPathComponent
+        utility.fileError = nil
+        utility.fileBusy = true
         Task {
             do {
-                fileOutput = try await controller.transcribe(fileURL: url, mode: selected)
+                utility.fileOutput = try await controller.transcribe(fileURL: url, mode: selected)
             } catch {
-                fileError = (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't transcribe that file.")
+                utility.fileError = (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't transcribe that file.")
             }
-            fileBusy = false
+            utility.fileBusy = false
         }
     }
 
     private func runAction() {
-        guard let action = state.actions.actions.first(where: { $0.id == actionID }) else { return }
-        let text = actionInput
-        actionBusy = true
-        actionOutput = ""
+        guard let action = state.actions.actions.first(where: { $0.id == utility.actionID }) else { return }
+        let text = utility.actionInput
+        utility.actionBusy = true
+        utility.actionOutput = ""
         Task {
-            actionOutput = (try? await controller.applyAIAction(instructions: action.instructions, to: text)) ?? ""
-            actionBusy = false
+            utility.actionOutput = (try? await controller.applyAIAction(instructions: action.instructions, to: text)) ?? ""
+            utility.actionBusy = false
         }
     }
 

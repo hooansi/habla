@@ -368,7 +368,7 @@ struct ContentView: View {
         case .quickEdit:
             SettingsView(tab: settingsTabBinding)
         case .utility:
-            UtilityView()
+            UtilityView(utility: state.utility)
         case .models:
             SettingsView(tab: settingsTabBinding)
         case .energy:

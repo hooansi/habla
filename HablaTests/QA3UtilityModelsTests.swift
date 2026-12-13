@@ -85,7 +85,9 @@ final class QA3UtilityModelsTests: XCTestCase {
     // MARK: View wiring pins
 
     private enum Source {
-        static let utility = read("Habla/UI/UtilityView.swift")
+        // QA4 hoisted the pipeline state from the view into UtilityStore.
+        // The counts below span both files; the sites are the same.
+        static let utility = read("Habla/UI/UtilityView.swift") + read("Habla/UI/UtilityStore.swift")
         static let models = read("Habla/Settings/ModelsSettingsView.swift")
 
         private static func read(_ path: String) -> String {
