@@ -27,17 +27,31 @@ enum TextInserter {
                         target: OutputTarget,
                         method: InsertionMethod,
                         restoreClipboard: Bool,
-                        presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
+                        presurround: InsertionContext.Surround? = nil,
+                        expectedFrontmostPID: Int32? = nil) async -> DeliveryOutcome {
         guard !text.isEmpty else { return .copied }
         switch target {
         case .clipboardOnly:
             setClipboard(text)
             return .copied
         case .insertAtCursor:
-            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround)
+            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: false, presurround: presurround, expectedFrontmostPID: expectedFrontmostPID)
         case .sendAndSubmit:
-            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround)
+            return await insert(text, method: method, restoreClipboard: restoreClipboard, submit: true, presurround: presurround, expectedFrontmostPID: expectedFrontmostPID)
         }
+    }
+
+    /// Whether keys may be posted right now, as a pure pid decision — the
+    /// post-time twin of `DictationController.canPaste`. With an expected
+    /// target, exactly that app must be frontmost; without one, any app but
+    /// Habla itself may receive the keys. Callers verify focus BEFORE
+    /// delivery prep, but prep awaits (the paste-destination probe, the
+    /// surround adapt) can run long — the probe alone stalled 12–97 s in
+    /// the QA4 lane — so the check that counts is the one at posting time.
+    nonisolated static func frontmostAllowsPost(frontmostPID: Int32?, expectedPID: Int32?, selfPID: Int32) -> Bool {
+        if let expectedPID { return frontmostPID == expectedPID }
+        guard let frontmostPID else { return false }
+        return frontmostPID != selfPID
     }
 
     static func setClipboard(_ text: String) {
@@ -53,7 +67,7 @@ enum TextInserter {
     /// The exact text the last insert put on screen (post-adaptation). Main-actor only.
     static private(set) var lastDelivered: String?
 
-    private static func insert(_ text: String, method: InsertionMethod, restoreClipboard: Bool, submit: Bool, presurround: InsertionContext.Surround? = nil) async -> DeliveryOutcome {
+    private static func insert(_ text: String, method: InsertionMethod, restoreClipboard: Bool, submit: Bool, presurround: InsertionContext.Surround? = nil, expectedFrontmostPID: Int32? = nil) async -> DeliveryOutcome {
         // NOWHERE-TO-PASTE GATE, before any key is posted: when focus positively sits
         // on a non-text surface (desktop, a page with no input clicked, a file list),
         // Cmd+V inserts nothing and typing is worse (it drives type-selection in a
@@ -74,6 +88,22 @@ enum TextInserter {
         // read of the focused field, no-op when the app exposes no text. Async: the
         // sandbox key-sim read awaits instead of blocking, so the panel keeps animating.
         let text = adaptToSurroundings() ? await InsertionContext.adapted(text, presurround: presurround) : text
+        // POST-TIME FRONTMOST GATE: every await above (the destination probe,
+        // the adapt read) is time in which focus can drift — the probe alone
+        // stalled for over a minute in the QA4 lane. Callers verified focus
+        // before delivery; this re-checks at the moment keys would post, so a
+        // drifted focus keeps the text on the clipboard (no restore follows on
+        // this path) instead of posting into the wrong window and recording
+        // "pasted". Clipboard-only delivery posts no keys and skips the gate.
+        if method != .clipboardOnly,
+           !frontmostAllowsPost(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                expectedPID: expectedFrontmostPID,
+                                selfPID: ProcessInfo.processInfo.processIdentifier) {
+            yapdiag("insert: frontmost drifted before posting (front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nil")) - copied to clipboard instead")
+            setClipboard(text)
+            lastDelivered = text
+            return .copiedNoPasteTarget
+        }
         // What actually landed, AFTER adaptation - the only string a later "scratch that"
         // can delete by length (adapt can add or drop a space or a period).
         lastDelivered = text
@@ -91,7 +121,7 @@ enum TextInserter {
                 typeString(text)          // paste is unreliable while Secure Input is on
             } else {
                 yapdiag("insert: paste (AXTrusted=\(AXIsProcessTrusted()))")
-                paste(text, restoreClipboard: restoreClipboard)
+                paste(text, restoreClipboard: restoreClipboard, expectedFrontmostPID: expectedFrontmostPID)
             }
             if submit { pressReturn() }
             return .inserted
@@ -189,7 +219,7 @@ enum TextInserter {
         }
     }
 
-    private static func paste(_ text: String, restoreClipboard: Bool) {
+    private static func paste(_ text: String, restoreClipboard: Bool, expectedFrontmostPID: Int32? = nil) {
         let pb = NSPasteboard.general
         // Snapshot the WHOLE clipboard (images, files, RTF, every type) - not just plain text -
         // so restoring can't drop a copied picture or file the way a text-only save does.
@@ -242,36 +272,40 @@ enum TextInserter {
             DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
                 attemptTimedRestore(id: restoreID, retry: true)
             }
-            // A browser can service a leftover Cmd+C from the surround read AFTER the
+            // A target can service a leftover Cmd+C from the surround read AFTER the
             // transcript was loaded: its empty copy wipes the clipboard, and the Cmd+V it
-            // handles next pastes nothing (Gmail in Safari 2026-10-21; Chrome reports). An
-            // EMPTY clipboard this soon after our paste can only be that, so put the
-            // transcript back and paste once more: the first paste put nothing in.
-            if InsertionContext.isBrowser(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") {
-                var repasted = false
-                func watch(_ left: Int) {
-                    // Stop once this paste's restore has resolved (early, timed, or
-                    // superseded): an empty string from the RESTORED clipboard is the
-                    // user's own content, not a wiped transcript to paste again.
-                    guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        let pb = NSPasteboard.general
-                        // Exactly an empty STRING: a copied image or file (no string at all)
-                        // is the user's own copy and must never trigger a second paste.
-                        if pb.changeCount != borrowedToken, pb.string(forType: .string) == "" {
-                            repasted = true
-                            pb.clearContents()
-                            pb.setString(text, forType: .string)
-                            noteOwnWrite(pb)
-                            postKey(0x09, flags: .maskCommand)
-                            yapdiag("insert: clipboard was wiped by a late empty copy after the paste - pasted again")
-                            return
-                        }
-                        watch(left - 1)
+            // handles next pastes nothing (Gmail in Safari 2026-10-21; Chrome reports; the
+            // same late-copy class in any app whose copy writes an empty string with no
+            // selection). An EMPTY clipboard this soon after our paste can only be that, so
+            // put the transcript back and paste once more — the first paste put nothing in.
+            // The re-post re-checks frontmost: focus that drifted during the watch window
+            // must not receive the retry either.
+            var repasted = false
+            func watch(_ left: Int) {
+                // Stop once this paste's restore has resolved (early, timed, or
+                // superseded): an empty string from the RESTORED clipboard is the
+                // user's own content, not a wiped transcript to paste again.
+                guard left > 0, !repasted, pendingRestore?.id == restoreID else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    let pb = NSPasteboard.general
+                    // Exactly an empty STRING: a copied image or file (no string at all)
+                    // is the user's own copy and must never trigger a second paste.
+                    if pb.changeCount != borrowedToken, pb.string(forType: .string) == "" {
+                        guard frontmostAllowsPost(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                                  expectedPID: expectedFrontmostPID,
+                                                  selfPID: ProcessInfo.processInfo.processIdentifier) else { return }
+                        repasted = true
+                        pb.clearContents()
+                        pb.setString(text, forType: .string)
+                        noteOwnWrite(pb)
+                        postKey(0x09, flags: .maskCommand)
+                        yapdiag("insert: clipboard was wiped by a late empty copy after the paste - pasted again")
+                        return
                     }
+                    watch(left - 1)
                 }
-                watch(24)   // ~1.2 s, inside the 1.5 s restore window
             }
+            watch(24)   // ~1.2 s, inside the 1.5 s restore window
         }
     }
 

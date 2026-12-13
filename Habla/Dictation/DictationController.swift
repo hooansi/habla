@@ -1152,6 +1152,46 @@ final class DictationController {
         return frontmostPID != selfPID
     }
 
+    /// The History outcome for a delivery, mapped from what `deliver` actually
+    /// did — never from the target/method guess. A clipboard-only method used
+    /// to fall through both mappings and record "pasted" for text that was
+    /// only copied (QA4 B1).
+    nonisolated static func deliveredOutcomeString(_ delivery: TextInserter.DeliveryOutcome, method: InsertionMethod) -> String {
+        switch delivery {
+        case .inserted: return method == .type ? "typed" : "pasted"
+        case .copied, .copiedNoPasteTarget: return "copied to clipboard"
+        }
+    }
+
+    /// The `finish()` outcome string, with its two failure causes named.
+    /// `copiedForNoTarget` covers both the pre-delivery frontmost gate and a
+    /// `.copiedNoPasteTarget` return from delivery itself.
+    nonisolated static func finishOutcomeString(delivery: TextInserter.DeliveryOutcome, method: InsertionMethod,
+                                                axFallback: Bool, copiedForNoTarget: Bool) -> String {
+        if axFallback { return "failed: needs Accessibility, copied instead" }
+        if copiedForNoTarget { return "failed: no paste target, copied instead" }
+        return deliveredOutcomeString(delivery, method: method)
+    }
+
+    /// Whether `cancel()` archives the recording to History instead of
+    /// discarding it. Mirrors the one archive path in `cancel()`: the
+    /// "Keep canceled dictations" setting on, a genuine mic recording in
+    /// progress (never a cancel during transcription, never scratchpad
+    /// tool input, which must never enter History).
+    nonisolated static func shouldArchiveCancelled(recordCancelledDictations: Bool, isRecordingPhase: Bool,
+                                                   hasEngine: Bool, isScratchpad: Bool) -> Bool {
+        recordCancelledDictations && isRecordingPhase && hasEngine && !isScratchpad
+    }
+
+    /// The panel cancel control's label, matching what `cancel()` will do
+    /// under the current setting (QA4 M1): with archiving on, the button
+    /// must not promise a discard it does not perform.
+    nonisolated static func cancelActionLabel(recordCancelledDictations: Bool) -> String {
+        recordCancelledDictations
+            ? String(localized: "Cancel and save to History")
+            : String(localized: "Cancel and discard")
+    }
+
     /// Bring `app` to the front and wait (up to ~1.2s, with a second nudge) until it actually is,
     /// so a paste/type can't miss. Returns true once it's frontmost (or already was).
     private func activate(_ app: NSRunningApplication) async -> Bool {
@@ -1226,7 +1266,8 @@ final class DictationController {
                 }
                 let outcome: TextInserter.DeliveryOutcome
                 if targetFrontmost {
-                    outcome = await TextInserter.deliver(trimmed, target: target, method: method, restoreClipboard: restore)
+                    outcome = await TextInserter.deliver(trimmed, target: target, method: method, restoreClipboard: restore,
+                                                         expectedFrontmostPID: app?.processIdentifier)
                 } else {
                     TextInserter.setClipboard(trimmed)
                     outcome = .copiedNoPasteTarget
@@ -1234,14 +1275,17 @@ final class DictationController {
                 }
                 if outcome == .copiedNoPasteTarget {
                     self?.flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
+                } else if outcome == .copied {
+                    self?.announce(String(localized: "Copied to clipboard"))
                 } else {
                     self?.announce(String(localized: "Inserted"))
                 }
                 if var record {
                     record.finalText = trimmed
                     record.deliveredText = trimmed
-                    record.outcome = outcome == .copiedNoPasteTarget ? "copied to clipboard"
-                        : (method == .type ? "typed" : "pasted")
+                    // From the actual delivery, never the method guess: a
+                    // clipboard-only method records "copied", not "pasted".
+                    record.outcome = Self.deliveredOutcomeString(outcome, method: method)
                     record.deliveredAt = Date()
                     self?.history.add(record)
                     if !keepAudio { AudioStore.delete(audioName) }
@@ -1356,6 +1400,10 @@ final class DictationController {
             // went to the clipboard instead. The closing announcement must not claim
             // "Inserted" for it.
             var copiedForNoTarget = false
+            // Any non-inserted delivery (clipboard-only method, AX fallback,
+            // drifted focus): the closing announcement must say so via the
+            // paths below, never "Inserted".
+            var deliveryLandedOnClipboard = false
             if !text.isEmpty, !quickEditHandled, settings.reviewBeforeInsert,
                target != .clipboardOnly, liveTypedText.isEmpty,
                // Long-only scope: short phrases auto-insert; the long ones - where a silent
@@ -1556,7 +1604,8 @@ final class DictationController {
                 let outcome = await TextInserter.deliver(delivered, target: deliveryTarget,
                                      method: method,
                                      restoreClipboard: settings.restoreClipboard,
-                                     presurround: presurround)
+                                     presurround: presurround,
+                                     expectedFrontmostPID: sessionTargetApp?.processIdentifier)
                 // Nowhere to paste: the transcript is on the clipboard and stays
                 // there (deliver restores nothing on this path). Treat the delivery
                 // as clipboard-only from here on - no lastInsert, no after-insert
@@ -1564,15 +1613,23 @@ final class DictationController {
                 // behavior pasted into the void, restored the user's clipboard over
                 // the transcript, and still said "Inserted".
                 if outcome == .copiedNoPasteTarget {
-                    deliveryTarget = .clipboardOnly
                     copiedForNoTarget = true
                     flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))
                 }
+                // ANY non-inserted delivery went to the clipboard — a
+                // clipboard-only method included. From here on the record,
+                // the announcement, lastInsert and the after-insert key all
+                // follow that fact; mapping the outcome from the
+                // target/method guess instead recorded "pasted" for text
+                // that was only copied (QA4 B1).
+                if outcome != .inserted {
+                    deliveryTarget = .clipboardOnly
+                    deliveryLandedOnClipboard = true
+                }
                 sessionDelivered = delivered
-                sessionOutcome = deliveryTarget == .clipboardOnly
-                    ? (announcedAXFallback ? "failed: needs Accessibility, copied instead"
-                       : copiedForNoTarget ? "failed: no paste target, copied instead" : "copied to clipboard")
-                    : (method == .type ? "typed" : "pasted")
+                sessionOutcome = Self.finishOutcomeString(delivery: outcome, method: method,
+                                                         axFallback: announcedAXFallback,
+                                                         copiedForNoTarget: copiedForNoTarget)
                 if deliveryTarget == .clipboardOnly, target != .clipboardOnly, !announcedAXFallback, !copiedForNoTarget {
                     announce(String(localized: "Copied to clipboard"))
                 }
@@ -1609,8 +1666,12 @@ final class DictationController {
                 announce(String(localized: "Nothing heard"))
             } else if reviewHandled {
                 announce(String(localized: "Ready to review"))
-            } else if !quickEditHandled, !copiedForNoTarget {
+            } else if !quickEditHandled, !copiedForNoTarget,
+                      !deliveryLandedOnClipboard || target == .clipboardOnly {
                 // copiedForNoTarget already flashed (and announced) its own message.
+                // A delivery that landed on the clipboard under an insert
+                // target already announced "Copied" above (or the AX-fallback
+                // message); only a clipboard-only TARGET still needs this line.
                 announce(target == .clipboardOnly ? String(localized: "Copied to clipboard") : String(localized: "Inserted"))
             }
             // Say it the moment it happens, not on a settings page later: under the measured
@@ -1693,8 +1754,11 @@ final class DictationController {
         // quietly file the raw transcript in History (never inserted anywhere, never AI-processed -
         // the user cancelled, so we do the minimum: preserve what was said). Only a genuine mic
         // recording qualifies; a scratchpad session or a cancel during transcription does not.
-        let archiveCancelled = settings.recordCancelledDictations
-            && phase == .recording && engine != nil && !isScratchpadSession
+        let archiveCancelled = Self.shouldArchiveCancelled(
+            recordCancelledDictations: settings.recordCancelledDictations,
+            isRecordingPhase: phase == .recording,
+            hasEngine: engine != nil,
+            isScratchpad: isScratchpadSession)
         if archiveCancelled, let engineToDrain = engine {
             let start = sessionStart
             let mode = sessionMode
@@ -2872,7 +2936,8 @@ final class DictationController {
                     if await activate(target) {
                         delivered = await TextInserter.deliver(text, target: .insertAtCursor,
                                              method: mode.insertionMethod ?? settings.insertionMethod,
-                                             restoreClipboard: settings.restoreClipboard)
+                                             restoreClipboard: settings.restoreClipboard,
+                                             expectedFrontmostPID: target.processIdentifier)
                         inserted = delivered == .inserted
                     }
                 }

@@ -198,7 +198,10 @@ struct ShellStatusBar: View {
             // Listening reads Pause / Stop / Cancel. Paused reads Resume /
             // Finish / Discard: Finish inserts what you have, Discard drops it.
             transportButton(controller.isPaused ? String(localized: "Finish") : String(localized: "Stop")) { controller.toggle() }
-            transportButton(controller.isPaused ? String(localized: "Discard") : String(localized: "Cancel")) { controller.cancel() }
+            // "Discard" only when cancel truly discards; with canceled
+            // dictations kept, the honest word is "Cancel" (QA4 M1).
+            transportButton(controller.isPaused && !state.settings.recordCancelledDictations
+                            ? String(localized: "Discard") : String(localized: "Cancel")) { controller.cancel() }
         }
         // At rest and while busy the bar stays clean: the strip carries the
         // wave, and the delivery banner below it carries the ending.

@@ -32,7 +32,7 @@ struct DictationSections: View {
                         .toggleStyle(.switch).controlSize(.small)
                     SubOptions {
                         Caption(settings.doubleEscapeToCancel
-                                ? "Escape asks for a second press within a moment before discarding a dictation."
+                                ? "Escape asks for a second press within a moment before cancelling a dictation."
                                 : "One press of Escape cancels the dictation immediately.")
                     }
                 }
