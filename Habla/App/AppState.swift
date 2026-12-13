@@ -14,6 +14,7 @@ final class AppState {
     let history: HistoryStore
     let permissions: PermissionsManager
     let models: ModelLibrary
+    let utility: UtilityStore
     let controller: DictationController
 
     /// False when the global shortcut could not be registered (already claimed elsewhere).
@@ -53,6 +54,7 @@ final class AppState {
         self.history = history
         self.permissions = permissions
         self.models = models
+        self.utility = UtilityStore()
         self.controller = DictationController(settings: settings, modeStore: modeStore,
                                               vocabulary: vocabulary, commands: commands, history: history,
                                               permissions: permissions, models: models)
