@@ -37,6 +37,100 @@ final class QA4DeliveryTests: XCTestCase {
         XCTAssertFalse(TextInserter.frontmostAllowsPost(frontmostPID: nil, expectedPID: 42, selfPID: 7))
     }
 
+    /// Walk the same tick function `paste()` runs, for the full 24-tick
+    /// window. Each `.repaste` is one extra Cmd+V.
+    private func walkLateEmptyCopy(
+        bundleID: String,
+        changeCount: Int = 8,
+        borrowedToken: Int = 3,
+        currentString: String? = "",
+        frontmost: [Bool] = [true]
+    ) -> (repastes: Int, waits: Int, stopped: Bool) {
+        var ticks = 24
+        var already = false
+        var restoreStill = true
+        var repastes = 0
+        var waits = 0
+        var tickIndex = 0
+        while true {
+            let allows = frontmost[min(tickIndex, frontmost.count - 1)]
+            let action = TextInserter.lateEmptyCopyAction(
+                ticksLeft: ticks, alreadyRepasted: already,
+                restoreStillThisPaste: restoreStill,
+                isBrowser: InsertionContext.isBrowser(bundleID),
+                changeCount: changeCount, borrowedToken: borrowedToken,
+                currentString: currentString, frontmostAllowsPost: allows)
+            switch action {
+            case .repaste:
+                repastes += 1
+                already = true
+                ticks -= 1
+                tickIndex += 1
+            case .wait:
+                waits += 1
+                ticks -= 1
+                tickIndex += 1
+            case .stop:
+                return (repastes, waits, true)
+            }
+            if ticks < -1 { return (repastes, waits, false) }
+        }
+    }
+
+    func testTextEditEmptyClipboardNeverRepastesAcrossTheWatch() {
+        // TextEdit ships with macOS. It is not a browser, so an empty
+        // clipboard after paste must not draw a second Cmd+V. The walk
+        // uses the bundle id only. It does not launch TextEdit.
+        XCTAssertFalse(InsertionContext.isBrowser("com.apple.TextEdit"))
+        let result = walkLateEmptyCopy(bundleID: "com.apple.TextEdit")
+        XCTAssertEqual(result.repastes, 0)
+        XCTAssertEqual(result.waits, 24)
+        XCTAssertTrue(result.stopped)
+    }
+
+    func testBrowserEmptyCopyRepastesOnceThenStops() {
+        XCTAssertTrue(InsertionContext.isBrowser("com.apple.Safari"))
+        let result = walkLateEmptyCopy(bundleID: "com.apple.Safari")
+        XCTAssertEqual(result.repastes, 1)
+        XCTAssertEqual(result.waits, 0)
+        XCTAssertTrue(result.stopped)
+    }
+
+    func testBrowserEmptyCopyWaitsUntilFocusReturns() {
+        // The first ticks see a drifted focus. The watch stays armed.
+        // The later tick, with the target back in front, repastes once.
+        let result = walkLateEmptyCopy(
+            bundleID: "com.apple.Safari",
+            frontmost: [false, false, true])
+        XCTAssertEqual(result.repastes, 1)
+        XCTAssertEqual(result.waits, 2)
+        XCTAssertTrue(result.stopped)
+    }
+
+    func testEmptyCopyWatchIgnoresOwnWriteImagesAndRealCopies() {
+        let ownWrite = walkLateEmptyCopy(
+            bundleID: "com.apple.Safari", changeCount: 3, borrowedToken: 3)
+        XCTAssertEqual(ownWrite.repastes, 0)
+        XCTAssertEqual(ownWrite.waits, 24)
+        let image = walkLateEmptyCopy(bundleID: "com.apple.Safari", currentString: nil)
+        XCTAssertEqual(image.repastes, 0)
+        let kept = walkLateEmptyCopy(bundleID: "com.apple.Safari", currentString: "kept")
+        XCTAssertEqual(kept.repastes, 0)
+    }
+
+    func testPasteWatchUsesTheSharedAction() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Habla/Insertion/TextInserter.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        XCTAssertTrue(source.contains("isBrowser: isBrowserTarget"),
+                      "paste() must pass the live bundle check into the watch")
+        XCTAssertFalse(source.contains("isBrowser: true"),
+                       "a hardcoded browser flag would repaste into TextEdit again")
+        XCTAssertTrue(source.contains("let isBrowserTarget = InsertionContext.isBrowser("))
+    }
+
     func testPostGateWithoutExpectedRejectsSelfFrontmost() {
         XCTAssertFalse(TextInserter.frontmostAllowsPost(frontmostPID: 7, expectedPID: nil, selfPID: 7))
         XCTAssertFalse(TextInserter.frontmostAllowsPost(frontmostPID: nil, expectedPID: nil, selfPID: 7))
