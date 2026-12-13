@@ -466,6 +466,22 @@ struct UtilityView: View {
         }
     }
 
+    /// Picker gate for the file chooser. `allowedContentTypes` alone did
+    /// not keep a plain-text file from being selected with Open enabled
+    /// (QA5 M1, shot 51), so the delegate disables every non-media file
+    /// itself. Directories stay enabled for navigation. A file that still
+    /// reaches `transcribe` (path entry, drop) meets the rejection check
+    /// there, which now preserves the current result.
+    private final class MediaOpenPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+        func panel(_ sender: Any, shouldEnableFile url: URL) -> Bool {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return false }
+            if isDirectory.boolValue { return true }
+            guard let type = UTType(filenameExtension: url.pathExtension.lowercased()) else { return false }
+            return type.conforms(to: .audio) || type.conforms(to: .movie)
+        }
+    }
+
     private func chooseFile() {
         let panel = NSOpenPanel()
         panel.title = String(localized: "Transcribe a File")
@@ -473,21 +489,20 @@ struct UtilityView: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.audio, .movie]
+        let delegate = MediaOpenPanelDelegate()
+        panel.delegate = delegate
         if panel.runModalInFront() == .OK, let url = panel.url { transcribe(url) }
     }
 
     private func transcribe(_ url: URL) {
         guard !utility.fileBusy else { return }
-        // A new load starts a new pipeline run: clear everything downstream first,
-        // so no card can show the previous file's text as this file's result. A
-        // rejected file type stops here with the error showing in this card.
-        utility.invalidateDownstreamOutputs()
-        utility.fileOutput = ""
-        if let message = Self.mediaRejectionMessage(for: url) {
-            utility.fileName = nil
-            utility.fileError = message
-            return
-        }
+        // Validate before anything is cleared. A rejected file type stops
+        // here with the named error showing in this card, and the previous
+        // transcript and downstream outputs stay intact (QA5 M1: the old
+        // order invalidated first, so a wrong-type pick silently erased a
+        // finished transcription). Only an accepted load starts a new
+        // pipeline run and clears downstream state (#94).
+        guard utility.prepareLoad(rejectionMessage: Self.mediaRejectionMessage(for: url)) else { return }
         let selected = mode(for: utility.fileModeID, fallback: aiModes.first ?? controller.activeMode)
         utility.fileName = url.lastPathComponent
         utility.fileError = nil
