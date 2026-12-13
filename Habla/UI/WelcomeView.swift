@@ -100,7 +100,7 @@ struct WelcomeView: View {
                         .frame(maxWidth: .infinity, minHeight: max(0, geo.size.height - 200), alignment: .center)
                         // Opacity crossfade only. A slide triggers _layoutSubtreeWithOldSize relayout.
                         .transition(.opacity).id(step)
-                        .padding(.horizontal, 44).padding(.top, 46).padding(.bottom, 24)
+                        .padding(.horizontal, 44).padding(.top, shortWindow ? 34 : 46).padding(.bottom, 24)
                 }
                 VStack(spacing: 12) { permissionsWarningRow; primaryButton; pageDots; footerBar }
             }
@@ -549,8 +549,8 @@ struct WelcomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             // The demo scales to this box. The clip guards the box edge.
             // Compact is shorter so the Esc row below stays reachable at rest.
-            ControlsPopupDemo(pushToTalk: pushToTalk, height: compact ? 178 : 298)
-                .frame(maxWidth: .infinity).frame(height: compact ? 178 : 298).clipped()
+            ControlsPopupDemo(pushToTalk: pushToTalk, height: compact ? 150 : 298)
+                .frame(maxWidth: .infinity).frame(height: compact ? 150 : 298).clipped()
                 .background(NothingColor.cardAlt,
                             in: RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Metrics.panelRadius, style: .continuous)
