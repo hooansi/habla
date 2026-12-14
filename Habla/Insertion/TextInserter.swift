@@ -92,7 +92,7 @@ enum TextInserter {
         // Secure Input field, whose AX surface may be unreadable, is never gated.
         if method != .clipboardOnly, !isSecureInputActive,
            InsertionContext.pasteDestination() == .notEditable {
-            yapdiag("insert: no editable focus in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") - copied to clipboard instead")
+            yapdiag("insert: no editable focus in \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") pid=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) expected=\(expectedFrontmostPID ?? -1) - copied to clipboard instead")
             setClipboard(text)
             lastDelivered = text
             return .copiedNoPasteTarget
@@ -113,7 +113,7 @@ enum TextInserter {
            !frontmostAllowsPost(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
                                 expectedPID: expectedFrontmostPID,
                                 selfPID: ProcessInfo.processInfo.processIdentifier) {
-            yapdiag("insert: frontmost drifted before posting (front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nil")) - copied to clipboard instead")
+            yapdiag("insert: frontmost drifted before posting (front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nil") pid=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) expected=\(expectedFrontmostPID ?? -1)) - copied to clipboard instead")
             setClipboard(text)
             lastDelivered = text
             return .copiedNoPasteTarget
@@ -131,6 +131,25 @@ enum TextInserter {
             setClipboard(text)
             lastDelivered = text
             return .copiedNeedsAccessibility
+        }
+        // POST-TIME REACTIVATION (QA9 classic2): every await above (the surround
+        // read, the settle, the destination probe) is time in which the target
+        // can stay frontmost-app yet lose its live key window; keys posted then
+        // land nowhere while the delivery still records "pasted" (lane proof:
+        // classic read keys landed, the paste after them did not, helper keys
+        // landed throughout; the palette path landed because it posts within
+        // ~45 ms of its own activation). Re-assert activation immediately
+        // before posting, for a known non-self target only, with the palette
+        // settle, so the keystrokes post into the re-asserted window. The
+        // frontmost gate above already refused on drift, so this never
+        // activates a wrong app.
+        if method != .clipboardOnly, let expectedFrontmostPID,
+           let targetApp = NSRunningApplication(processIdentifier: expectedFrontmostPID),
+           targetApp.bundleIdentifier != Bundle.main.bundleIdentifier {
+            if #available(macOS 14.0, *) { NSApp.yieldActivation(to: targetApp) }
+            targetApp.activate(options: [.activateIgnoringOtherApps])
+            try? await Task.sleep(nanoseconds: 40_000_000)
+            yapdiag("insert: post-time reactivation pid=\(expectedFrontmostPID)")
         }
         // What actually landed, AFTER adaptation - the only string a later "scratch that"
         // can delete by length (adapt can add or drop a space or a period).
@@ -307,6 +326,7 @@ enum TextInserter {
         }
         let borrowedToken = pb.changeCount
         noteOwnWrite(pb)
+        flushEventTapChain()
         postKey(0x09, flags: .maskCommand)   // Cmd+V
         if let snapshot {
             // REAL DATA ON THE PASTEBOARD, ALWAYS. Promised data (NSPasteboardItemDataProvider)
@@ -451,6 +471,36 @@ enum TextInserter {
                 up.post(tap: .cghidEventTap)
             }
             usleep(3_000)
+        }
+    }
+
+    // QA9 classic2 lane proof: creating and enabling a HEAD-INSERT tap right
+    // before the paste made the classic paste land (the only run in the matrix
+    // that landed without helper keys); without it the posted Cmd+V entered
+    // the HID stream (tap-verified) yet never reached the target text view,
+    // while read keys and palette pastes landed. Creating the tap flushes
+    // the tap chain ahead of the paste keystroke. Silent pass-through,
+    // removed after a short window; the paste-shortcut tap below is the
+    // standing mechanism for restore, this one only unsticks delivery.
+    private static var flushTapPort: CFMachPort?
+    private static var flushTapSource: CFRunLoopSource?
+    private static func flushEventTapChain() {
+        guard flushTapPort == nil else { return }
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
+            options: .defaultTap, eventsOfInterest: CGEventMask(mask),
+            callback: { _, _, event, _ in
+                Unmanaged.passUnretained(event)
+            }, userInfo: nil) else { return }
+        flushTapPort = tap
+        flushTapSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        if let flushTapSource { CFRunLoopAddSource(CFRunLoopGetMain(), flushTapSource, .commonModes) }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            if let flushTapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), flushTapSource, .commonModes) }
+            if let flushTapPort { CGEvent.tapEnable(tap: flushTapPort, enable: false) }
+            flushTapSource = nil
+            flushTapPort = nil
         }
     }
 

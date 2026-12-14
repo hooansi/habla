@@ -1768,7 +1768,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if #available(macOS 14.0, *) { NSApp.yieldActivation(to: app) }
             app.activate(options: [.activateIgnoringOtherApps])
         }
-        nudge()
+        // Only nudge a target that is not already frontmost: yielding to an
+        // already-frontmost app resigns its key window asynchronously (QA9
+        // classic2 lane), and keys posted during that transition are lost.
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+            nudge()
+        }
         for i in 0..<48 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { break }
             if i == 16 || i == 32 { nudge() }   // re-nudge

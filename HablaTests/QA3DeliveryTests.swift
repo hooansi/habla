@@ -41,10 +41,14 @@ final class QA3DeliveryTests: XCTestCase {
 
     // MARK: mustActivateBeforePost (classic paste vanished with no gate refused)
 
-    func testMustActivateBeforePostNudgesKnownTargetEvenWhenFrontmost() {
-        // Proven lane case: target already frontmost, no delivery gate
-        // refused, keys posted, nothing landed. The nudge must still fire.
-        XCTAssertTrue(DictationController.mustActivateBeforePost(frontmostPID: 42, targetPID: 42))
+    func testMustActivateBeforePostNudgesOnlyDriftedTarget() {
+        // QA9 classic2 lane: an always-nudge doomed the classic paste. Yielding
+        // to an already-frontmost target resigns its key window asynchronously
+        // and keys posted in that transition land nowhere, while every pid
+        // gate still passes. Only a drifted target gets the early nudge; an
+        // already-frontmost target keeps its key window, and TextInserter
+        // re-asserts activation at post time instead.
+        XCTAssertFalse(DictationController.mustActivateBeforePost(frontmostPID: 42, targetPID: 42))
         XCTAssertTrue(DictationController.mustActivateBeforePost(frontmostPID: 7, targetPID: 42))
         XCTAssertTrue(DictationController.mustActivateBeforePost(frontmostPID: nil, targetPID: 42))
         XCTAssertFalse(DictationController.mustActivateBeforePost(frontmostPID: 42, targetPID: nil))
