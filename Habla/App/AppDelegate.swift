@@ -414,6 +414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "inserting":    c.setPreviewPhase(.inserting)
             default:             c.setPreviewPhase(.recording)
             }
+            c.resetPreviewElapsed()
             self.stagingPanel?.show()
             self.stagingFeed?.cancel()
             self.stagingFeed = Task { @MainActor in
