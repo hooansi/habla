@@ -23,7 +23,7 @@ enum TranscriptionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unavailable(let message): message
-        case .microphoneDenied: String(localized: "Microphone access was denied. Allow it in System Settings > Privacy & Security > Microphone.")
+        case .microphoneDenied: PermissionsManager.microphoneDeniedMessage
         }
     }
 }

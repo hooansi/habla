@@ -23,6 +23,11 @@ final class UtilityStore {
     var transformFallback: String?
     var transformModeID: UUID?
     var transformBusy = false
+    /// Start of the busy Transform run. The card shows elapsed time
+    /// against it (QA9 L2). Nil when no run is live.
+    var transformStartedAt: Date?
+    /// Handle of the busy Transform run, so the card Cancel can stop it.
+    var transformTask: Task<Void, Never>?
     // Transcribe a file
     var fileOutput = ""
     var fileName: String?
@@ -47,6 +52,11 @@ final class UtilityStore {
     var actionOutput = ""
     var actionID: UUID?
     var actionBusy = false
+    /// Start of the busy AI action run. The card shows elapsed time
+    /// against it (QA9 L2). Nil when no run is live.
+    var actionStartedAt: Date?
+    /// Handle of the busy AI action run, so the card Cancel can stop it.
+    var actionTask: Task<Void, Never>?
     /// Why the last AI action run fell back to the input text. Nil for a
     /// real result. The card shows this reason above the output.
     var actionFallback: String?

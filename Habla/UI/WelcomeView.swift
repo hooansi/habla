@@ -377,7 +377,7 @@ struct WelcomeView: View {
                 // place, with the pane one click away.
                 if state.permissions.microphoneDenied {
                     HStack(spacing: 8) {
-                        Text(String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone."))
+                        Text(PermissionsManager.microphoneDeniedMessage)
                             .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()

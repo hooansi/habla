@@ -271,7 +271,14 @@ struct UtilityView: View {
                 }
                 .buttonStyle(.solid)
                 .disabled(utility.transformBusy || utility.transformInput.trimmingCharacters(in: .whitespaces).isEmpty || aiModes.isEmpty)
+                if utility.transformBusy {
+                    Button(role: .destructive) { cancelTransformRun() } label: {
+                        Label("Cancel", systemImage: "xmark").frame(minWidth: 96)
+                    }
+                    .buttonStyle(.solidSecondary)
+                }
             }
+            if utility.transformBusy { busyRunCaption(startedAt: utility.transformStartedAt) }
             if aiModes.isEmpty {
                 Caption("No AI modes are engaged. Turn one on in Modes to use this.")
             }
@@ -387,7 +394,14 @@ struct UtilityView: View {
                     }
                     .buttonStyle(.solid)
                     .disabled(utility.actionBusy || utility.actionInput.trimmingCharacters(in: .whitespaces).isEmpty || utility.actionID == nil)
+                    if utility.actionBusy {
+                        Button(role: .destructive) { cancelActionRun() } label: {
+                            Label("Cancel", systemImage: "xmark").frame(minWidth: 96)
+                        }
+                        .buttonStyle(.solidSecondary)
+                    }
                 }
+                if utility.actionBusy { busyRunCaption(startedAt: utility.actionStartedAt) }
                 if let actionFallbackCaption = utility.actionFallbackCaption {
                     Caption(verbatim: actionFallbackCaption)
                 }
@@ -503,13 +517,36 @@ struct UtilityView: View {
         let text = utility.transformInput
         let selected = mode(for: utility.transformModeID, fallback: aiModes.first ?? BuiltInModes.clean)
         utility.transformBusy = true
+        utility.transformStartedAt = Date()
         utility.transformOutput = ""
         utility.transformFallback = nil
-        Task {
+        utility.transformTask = Task {
             let outcome = try? await controller.preview(text, mode: selected)
             utility.transformOutput = outcome?.text ?? ""
             utility.transformFallback = outcome?.rawFallbackReason
             utility.transformBusy = false
+            utility.transformStartedAt = nil
+            utility.transformTask = nil
+        }
+    }
+
+    /// Cancel the busy Transform run from the card. The preview budget
+    /// race sees the cancelled task and stops the generation. The tail
+    /// then keeps the raw input and names the cancel (QA9 L2).
+    private func cancelTransformRun() {
+        utility.transformTask?.cancel()
+        yapdiag("utilityTransform: cancelled from card")
+    }
+
+    /// Elapsed-time line for a busy interactive run (QA9 L2). It states
+    /// the soft window and the hard cap, so the bound stays visible
+    /// while the run goes.
+    @ViewBuilder
+    private func busyRunCaption(startedAt: Date?) -> some View {
+        if let startedAt {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                Caption(verbatim: String(localized: "Running — \(Int(Date().timeIntervalSince(startedAt)))s elapsed. Stops after \(Int(DictationController.interactiveBudgetSeconds))s with no progress (\(Int(DictationController.interactiveHardCapSeconds))s max)."))
+            }
         }
     }
 
@@ -598,14 +635,18 @@ struct UtilityView: View {
         guard let action = state.actions.actions.first(where: { $0.id == utility.actionID }) else { return }
         let text = utility.actionInput
         utility.actionBusy = true
+        utility.actionStartedAt = Date()
         utility.actionOutput = ""
         utility.actionFallback = nil
-        Task {
+        utility.actionTask = Task {
             do {
                 utility.actionOutput = try await controller.applyAIAction(instructions: action.instructions, to: text)
-            } catch DictationController.AIActionError.timedOut {
+            } catch DictationController.AIActionError.timedOut(let seconds) {
                 utility.actionOutput = text
-                utility.actionFallback = DictationController.aiActionTimeoutReason()
+                utility.actionFallback = DictationController.aiActionTimeoutReason(seconds: seconds)
+            } catch DictationController.AIActionError.cancelled {
+                utility.actionOutput = text
+                utility.actionFallback = String(localized: "cancelled; original text kept")
             } catch DictationController.AIActionError.notAnEdit {
                 utility.actionOutput = text
                 utility.actionFallback = String(localized: "the model did not return an edit")
@@ -618,7 +659,17 @@ struct UtilityView: View {
                     ?? String(localized: "the AI action failed")
             }
             utility.actionBusy = false
+            utility.actionStartedAt = nil
+            utility.actionTask = nil
         }
+    }
+
+    /// Cancel the busy AI action run from the card. The budget race
+    /// sees the cancelled task and stops the generation. The tail then
+    /// keeps the input text and names the cancel (QA9 L2).
+    private func cancelActionRun() {
+        utility.actionTask?.cancel()
+        yapdiag("utilityAction: cancelled from card")
     }
 
     private func copy(_ text: String, tag: String) {

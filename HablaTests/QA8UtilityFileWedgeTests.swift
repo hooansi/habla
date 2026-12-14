@@ -213,8 +213,10 @@ final class QA8UtilityFileWedgeTests: XCTestCase {
     }
 
     func testCardCancelAffordanceAndStaleGuards() {
-        XCTAssertEqual(Source.count("Label(\"Cancel\", systemImage: \"xmark\")", in: Source.utilityView), 1,
-                       "the Transcribe card must show a Cancel affordance while busy")
+        // QA9 L2: the Transform and AI action cards join the Transcribe
+        // card. Every busy card shows the same Cancel affordance.
+        XCTAssertEqual(Source.count("Label(\"Cancel\", systemImage: \"xmark\")", in: Source.utilityView), 3,
+                       "each busy card (Transcribe, Transform, AI action) must show a Cancel affordance")
         XCTAssertEqual(Source.count("controller.cancelUtilityFileJob()", in: Source.utilityView), 1,
                        "the card Cancel must abandon the controller job")
         XCTAssertEqual(Source.count("utility.cancelFileLoad()", in: Source.utilityView), 1,

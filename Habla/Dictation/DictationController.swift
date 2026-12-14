@@ -476,7 +476,7 @@ final class DictationController {
                 // A denial never prompts again. Open the pane where the
                 // grant turns back on, and keep the visible error beside it.
                 permissions.openMicrophoneSettings()
-                let message = String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone.")
+                let message = PermissionsManager.microphoneDeniedMessage
                 if isScratchpadSession { scratchpadError = message }
                 setError(message, autoClear: false)
                 return
@@ -2751,7 +2751,9 @@ final class DictationController {
         var rawFallbackReason: String?
         if mode.usesAI, !out.isEmpty {
             if cleanupAvailable(for: mode) {
-                let cleaned = await runCleanup(out, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
+                // A preview is work the user starts by hand. It runs on
+                // the interactive budget, not the dictation budget (QA9 L2).
+                let cleaned = await runCleanup(out, mode: mode, context: TransformContext(userName: promptUserName(for: mode)), interactive: true)
                 if sessionCleanupApplied {
                     if cleaned != out {
                         out = vocabulary.apply(to: cleaned, dictionaryIDs: mode.dictionaryIDs)
@@ -3166,13 +3168,61 @@ final class DictationController {
     /// Total cleanup budget across every chunk. Legit single-chunk runs
     /// finish in seconds (worst seen: ~14s cold); 30s only ever fires on a
     /// hang or a dictation long enough to chunk for over half a minute.
+    /// Dictation cleanup keeps this fixed bound. Interactive work the
+    /// user starts by hand uses the interactive budget below (QA9 L2).
     static let cleanupBudgetSeconds: Double = 30
 
-    /// How a budgeted cleanup attempt ended. The preview cards name the
+    /// Soft window for user-started interactive runs (AI actions, the
+    /// Utility Transform preview). A run with no token progress for one
+    /// full window stops here. The Apple path reports no tokens, so this
+    /// window is its whole bound.
+    static let interactiveBudgetSeconds: Double = 60
+
+    /// Hard cap for interactive runs. Token progress extends the soft
+    /// window one window at a time, never past this cap. The bound is
+    /// stated in the busy UI and in the timeout reason.
+    static let interactiveHardCapSeconds: Double = 300
+
+    /// Whether a passed soft deadline extends again. Extension needs a
+    /// progress source, progress since the last check, and room under
+    /// the hard cap. Pure, so tests pin the decision table.
+    nonisolated static func shouldExtendBudget(elapsed: Double, softSeconds: Double,
+                                               hardCapSeconds: Double, hasProgressSource: Bool,
+                                               progressAdvanced: Bool) -> Bool {
+        guard hasProgressSource, progressAdvanced else { return false }
+        return elapsed < hardCapSeconds
+    }
+
+    /// Monotonic token counter for one interactive run. Engines report a
+    /// per-call count (a fresh chunk restarts near zero). The counter
+    /// folds reports into one rising total: a restart resyncs the base,
+    /// equal or lower reports add nothing.
+    final class ProgressCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var totalStorage = 0
+        private var lastReportedStorage = 0
+
+        func record(_ reported: Int) {
+            lock.lock(); defer { lock.unlock() }
+            if reported < lastReportedStorage { lastReportedStorage = reported }
+            if reported > lastReportedStorage {
+                totalStorage += reported - lastReportedStorage
+                lastReportedStorage = reported
+            }
+        }
+
+        var value: Int {
+            lock.lock(); defer { lock.unlock() }
+            return totalStorage
+        }
+    }
+
+    /// How a budgeted attempt ended. The preview cards name the
     /// failure. Live delivery only needs value-or-raw.
     enum BudgetOutcome<T> {
         case value(T)
         case timedOut
+        case cancelled
         case failed(Error)
     }
 
@@ -3185,25 +3235,73 @@ final class DictationController {
     ///   chunk loops also check for cancellation between chunks.
     /// A late result can still arrive after the deadline. The gate drops
     /// it. The caller already holds the raw transcript by then.
+    ///
+    /// Interactive runs pass a hard cap and a token-progress probe. The
+    /// watchdog then extends the soft deadline one window at a time
+    /// while the probe value rises, never past the cap. With no probe
+    /// the deadline is fixed, as before. Cancelling the caller's task
+    /// ends the race as `.cancelled` at once and cancels the work.
     nonisolated static func budgetedOutcome<T: Sendable>(seconds: Double,
+                                                         hardCapSeconds: Double? = nil,
+                                                         progress: (@Sendable () -> Int)? = nil,
                                                          work: @escaping @Sendable () async throws -> T) async -> BudgetOutcome<T> {
         let gate = ResumeGate<BudgetOutcome<T>>()
-        return await withCheckedContinuation { continuation in
-            let workTask = Task.detached {
-                do {
-                    gate.resume(continuation, with: .value(try await work()))
-                } catch {
-                    gate.resume(continuation, with: .failed(error))
+        let callerCancelled = LlamaEngine.CompletionFlag()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let workTask = Task.detached {
+                    do {
+                        gate.resume(continuation, with: .value(try await work()))
+                    } catch {
+                        gate.resume(continuation, with: .failed(error))
+                    }
+                }
+                if Task.isCancelled {
+                    gate.resume(continuation, with: .cancelled)
+                    workTask.cancel()
+                    return
+                }
+                let hardCap = hardCapSeconds ?? seconds
+                let start = Date()
+                var deadline = start.addingTimeInterval(seconds)
+                var lastProgress = progress?() ?? 0
+                Task.detached {
+                    while !gate.isResumed {
+                        try? await Task.sleep(nanoseconds: 100_000_000)
+                        if gate.isResumed { return }
+                        if callerCancelled.isDone {
+                            gate.resume(continuation, with: .cancelled)
+                            workTask.cancel()
+                            yapdiag("budget: caller cancelled; work task cancelled")
+                            return
+                        }
+                        let now = Date()
+                        guard now >= deadline else { continue }
+                        let current = progress?() ?? lastProgress
+                        let advanced = current > lastProgress
+                        lastProgress = current
+                        let elapsed = now.timeIntervalSince(start)
+                        if Self.shouldExtendBudget(elapsed: elapsed, softSeconds: seconds,
+                                                   hardCapSeconds: hardCap,
+                                                   hasProgressSource: progress != nil,
+                                                   progressAdvanced: advanced) {
+                            deadline = min(now.addingTimeInterval(seconds),
+                                           start.addingTimeInterval(hardCap))
+                            yapdiag("budget: extending deadline; progress=\(current) elapsed=\(Int(elapsed))s")
+                            continue
+                        }
+                        // Claim the timeout first. A fast cancellation
+                        // failure in the work must not win the gate and
+                        // pose as a model error.
+                        gate.resume(continuation, with: .timedOut)
+                        workTask.cancel()
+                        yapdiag("budget: deadline reached at \(Int(elapsed))s (progress=\(current)); work task cancelled")
+                        return
+                    }
                 }
             }
-            Task.detached {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                // Claim the timeout first. A fast cancellation failure in
-                // the work must not win the gate and pose as a model error.
-                gate.resume(continuation, with: .timedOut)
-                workTask.cancel()
-                yapdiag("budget: work task cancelled at deadline")
-            }
+        } onCancel: {
+            callerCancelled.markDone()
         }
     }
 
@@ -3213,7 +3311,7 @@ final class DictationController {
                                                   work: @escaping @Sendable () async throws -> T) async -> T? {
         switch await budgetedOutcome(seconds: seconds, work: work) {
         case .value(let value): return value
-        case .timedOut, .failed: return nil
+        case .timedOut, .cancelled, .failed: return nil
         }
     }
 
@@ -3302,7 +3400,11 @@ final class DictationController {
         modeUsesAI && cleanupModel != nil && cleanupApplied
     }
 
-    private func runCleanup(_ text: String, mode: Mode, context: TransformContext) async -> String {
+    /// `interactive` runs (the Utility Transform preview, QA9 L2) use
+    /// the progress-aware interactive budget. Dictation and file polish
+    /// keep the fixed cleanup budget.
+    private func runCleanup(_ text: String, mode: Mode, context: TransformContext,
+                            interactive: Bool = false) async -> String {
         guard let transformer = cleanupTransformer(for: mode) else {
             sessionCleanupFallbackReason = String(localized: "no cleanup model is available")
             return text
@@ -3324,16 +3426,29 @@ final class DictationController {
         // Cleaning while the words wait: past the budget the raw transcript
         // is the delivery. The budget cancels the work task at the deadline.
         // The llama token and the ggml abort callback stop the generation.
-        // CPU burn stops with it. See budgetedOutcome.
+        // CPU burn stops with it. See budgetedOutcome. Interactive
+        // previews extend only while tokens flow, to the hard cap (QA9 L2).
+        let progressCounter = interactive ? ProgressCounter() : nil
         let modelOutput: String
-        switch await Self.budgetedOutcome(seconds: Self.cleanupBudgetSeconds, work: {
-            try await transformer.transform(text, mode: mode, context: context)
+        switch await Self.budgetedOutcome(seconds: interactive ? Self.interactiveBudgetSeconds : Self.cleanupBudgetSeconds,
+                                          hardCapSeconds: interactive ? Self.interactiveHardCapSeconds : nil,
+                                          progress: progressCounter.map { counter in { counter.value } },
+                                          work: {
+            try await transformer.transform(text, mode: mode, context: context,
+                                            onProgress: progressCounter.map { counter in { counter.record($0) } })
         }) {
         case .value(let value):
             modelOutput = value
         case .timedOut:
-            yapdiag("cleanup: exceeded \(Int(Self.cleanupBudgetSeconds))s budget, generation cancelled, using raw transcript")
-            sessionCleanupFallbackReason = String(localized: "timed out after \(Int(Self.cleanupBudgetSeconds))s; generation stopped")
+            let elapsed = Date().timeIntervalSince(stageClock)
+            yapdiag("cleanup: exceeded budget at \(Int(elapsed))s, generation cancelled, using raw transcript")
+            sessionCleanupFallbackReason = interactive
+                ? Self.aiActionTimeoutReason(seconds: elapsed)
+                : String(localized: "timed out after \(Int(Self.cleanupBudgetSeconds))s; generation stopped")
+            return text
+        case .cancelled:
+            yapdiag("cleanup: cancelled by caller, generation stopped, using raw transcript")
+            sessionCleanupFallbackReason = String(localized: "cancelled; generation stopped")
             return text
         case .failed(let error):
             yapdiag("cleanup: generation failed (\(error.localizedDescription)), using raw transcript")
@@ -3621,13 +3736,16 @@ final class DictationController {
     // MARK: AI actions (on selected text)
 
     /// Run a one-shot AI action's instructions over arbitrary text (e.g. the current selection).
-    enum AIActionError: Error { case notAnEdit, declined, timedOut }
+    enum AIActionError: Error {
+        case notAnEdit, declined, timedOut(seconds: Double), cancelled
+    }
 
     /// Why a model-backed AI action fell back to the input text after the
     /// budget. Callers show this reason verbatim (Utility card caption,
-    /// selection-action status). Same wording as the cleanup timeout.
-    static func aiActionTimeoutReason() -> String {
-        String(localized: "timed out after \(Int(cleanupBudgetSeconds))s; generation stopped")
+    /// selection-action status). The seconds are the elapsed run time:
+    /// the soft window on a stall, the hard cap on a slow success path.
+    nonisolated static func aiActionTimeoutReason(seconds: Double) -> String {
+        String(localized: "timed out after \(Int(seconds))s; generation stopped")
     }
 
     func applyAIAction(instructions: String, to text: String, modelID: String? = nil) async throws -> String {
@@ -3635,22 +3753,35 @@ final class DictationController {
         action.isEditAction = true
         if let modelID { action.languageModelID = modelID }
         guard let transformer = cleanupTransformer(for: action) else { return text }
-        // The 30s cleanup budget (#104) covers one-shot actions too. Past
-        // the deadline the work task is cancelled, which cancels the llama
-        // token (or stops the Apple response). The caller keeps the
-        // original text and shows the reason. A wedged engine fails fast
-        // inside the budget and its reason passes through unchanged.
+        // An AI action is work the user starts by hand. It runs on the
+        // interactive budget (QA9 L2): a 60s soft window that extends
+        // only while tokens flow, to a 300s hard cap. Past the bound the
+        // work task is cancelled, which cancels the llama token (or
+        // stops the Apple response). The caller keeps the original text
+        // and shows the reason. Cancelling the caller's task stops the
+        // run at once as `.cancelled`. A wedged engine fails fast inside
+        // the budget and its reason passes through unchanged.
         let userName = promptUserName(for: action)
+        let progressCounter = ProgressCounter()
+        let startedAt = Date()
         let rawOut: String
-        switch await Self.budgetedOutcome(seconds: Self.cleanupBudgetSeconds, work: {
+        switch await Self.budgetedOutcome(seconds: Self.interactiveBudgetSeconds,
+                                          hardCapSeconds: Self.interactiveHardCapSeconds,
+                                          progress: { progressCounter.value },
+                                          work: {
             try await transformer.transform(text, mode: action,
-                                            context: TransformContext(userName: userName))
+                                            context: TransformContext(userName: userName),
+                                            onProgress: { progressCounter.record($0) })
         }) {
         case .value(let value):
             rawOut = value
         case .timedOut:
-            yapdiag("aiAction: exceeded \(Int(Self.cleanupBudgetSeconds))s budget, generation cancelled, keeping original text")
-            throw AIActionError.timedOut
+            let elapsed = Date().timeIntervalSince(startedAt)
+            yapdiag("aiAction: exceeded budget at \(Int(elapsed))s (progress=\(progressCounter.value)), generation cancelled, keeping original text")
+            throw AIActionError.timedOut(seconds: elapsed)
+        case .cancelled:
+            yapdiag("aiAction: cancelled by caller, keeping original text")
+            throw AIActionError.cancelled
         case .failed(let error):
             throw error
         }

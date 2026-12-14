@@ -10,11 +10,23 @@ struct TransformContext: Sendable {
 }
 
 /// Applies a mode's optional AI transformation to a raw transcript.
+/// `onProgress` receives a rising per-call token count on engines that
+/// can report one (the llama path). Nil means the caller needs none.
+/// Engines with no token surface ignore it.
 protocol TextTransformer: Sendable {
-    func transform(_ text: String, mode: Mode, context: TransformContext) async throws -> String
+    func transform(_ text: String, mode: Mode, context: TransformContext,
+                   onProgress: (@Sendable (Int) -> Void)?) async throws -> String
+}
+
+extension TextTransformer {
+    /// Caller that needs no progress report.
+    func transform(_ text: String, mode: Mode, context: TransformContext) async throws -> String {
+        try await transform(text, mode: mode, context: context, onProgress: nil)
+    }
 }
 
 /// Used for raw modes and whenever AI is unavailable: returns the text unchanged.
 struct PassthroughTransformer: TextTransformer {
-    func transform(_ text: String, mode: Mode, context: TransformContext) async throws -> String { text }
+    func transform(_ text: String, mode: Mode, context: TransformContext,
+                   onProgress: (@Sendable (Int) -> Void)?) async throws -> String { text }
 }
