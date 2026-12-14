@@ -888,6 +888,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+#if DEBUG
+        // Quit while staged: run the staging restore first. A
+        // finish() during staging must keep its completion.
+        if state.settings.isMarketingStaged { state.settings.stageMarketingLook(false) }
+#endif
         UserDefaults.standard.set(true, forKey: "diag.cleanExit")
         AppLanguage.launchReplacement()   // Restart Now: the new copy starts as this one quits
         // Stop any in-flight dictation cleanly (releases the recorder/engine, restores the
