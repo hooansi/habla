@@ -1249,13 +1249,18 @@ final class DictationController {
     }
 
     /// Whether delivery must send a fresh activation nudge to a known target
-    /// before it posts keys, as a pure pid decision. Frontmost equality alone
-    /// is not enough: after a dictation session the target can read as
-    /// frontmost while its key window does not take posted keys, and the
-    /// palette path proves a nudge (yield + activateIgnoringOtherApps) lands
-    /// the same paste. So every known target gets the nudge.
+    /// before it posts keys, as a pure pid decision. Only a target that is NOT
+    /// already frontmost gets the nudge (yield + activateIgnoringOtherApps):
+    /// yielding to an already-frontmost app makes WindowServer deactivate and
+    /// reactivate it asynchronously, and the target's key window is dead
+    /// during that transition - keys posted then land nowhere (QA9 classic2
+    /// lane: read keys landed, the paste 150 ms after the read did not; the
+    /// palette path landed only because it posts ~45 ms after its nudge,
+    /// before the transition lands). An already-frontmost target keeps the
+    /// key window it has.
     nonisolated static func mustActivateBeforePost(frontmostPID: Int32?, targetPID: Int32?) -> Bool {
-        targetPID != nil
+        guard let targetPID else { return false }
+        return frontmostPID != targetPID
     }
 
     /// The History outcome for a delivery, mapped from what `deliver` actually
@@ -1706,7 +1711,7 @@ final class DictationController {
                         deliveryTarget = .clipboardOnly
                     }
                 }
-                yapdiag("finish: delivering \(delivered.count) chars target=\(deliveryTarget) front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") method=\(method.rawValue)")
+                yapdiag("finish: delivering \(delivered.count) chars target=\(deliveryTarget) front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") frontPID=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) targetPID=\(sessionTargetApp?.processIdentifier ?? -1) method=\(method.rawValue)")
                 let deliverClock = Date()
                 defer {
                     sessionDeliverySeconds = Date().timeIntervalSince(deliverClock)
@@ -1788,7 +1793,7 @@ final class DictationController {
                         presurround = nil   // read in the app that was in front; stale now
                         yapdiag("finish: re-activated target after focus drifted during delivery prep")
                     } else {
-                        yapdiag("finish: target not frontmost at paste time; copying to clipboard instead")
+                        yapdiag("finish: target not frontmost at paste time (front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "nil") pid=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1) targetPID=\(sessionTargetApp?.processIdentifier ?? -1)); copying to clipboard instead")
                         deliveryTarget = .clipboardOnly
                         copiedForNoTarget = true
                         flashStatus(String(localized: "Couldn't paste there. Copied to clipboard."))

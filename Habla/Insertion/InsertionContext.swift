@@ -885,11 +885,23 @@ enum InsertionContext {
         guard let pending = unansweredRead else { return nil }
         unansweredRead = nil
         let pb = NSPasteboard.general
-        let base = pb.changeCount
+        var base = pb.changeCount
         let deadline = Date().addingTimeInterval(budget)
         while Date() < deadline {
             if pb.changeCount != base {
                 let late = pb.string(forType: .string) ?? ""
+                // The probe sentinel is never a copy answer: a concurrent
+                // retry read's probe writes it while this settle watches.
+                // Treating it as the late copy restored the snapshot and
+                // collapsed the selection, then delivery raced the keys the
+                // target had still queued (QA9 classic2 lane: settle consumed
+                // the sentinel as a 1.5 s late answer, collapsed, and the
+                // paste after it landed nowhere). Keep waiting instead.
+                if late == "\u{E000}" {
+                    base = pb.changeCount
+                    try? await Task.sleep(nanoseconds: 40_000_000)
+                    continue
+                }
                 pending.snapshot.write(to: pb)
                 if !pending.keysSent {
                     // Only the selection check was sent, so this is its answer: the live
