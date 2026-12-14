@@ -305,9 +305,8 @@ struct HistorySettingsView: View {
             Spacer()
             Button("Export…") { export() }
                 .buttonStyle(FlatSmallButtonStyle())
-                .help(results.isEmpty
-                      ? String(localized: "No dictations to export yet. Dictate something first, or clear the filters.")
-                      : String(localized: "Export the dictations shown here as Markdown."))
+                .help(Self.exportHelpText(resultCount: results.count,
+                                          exportableCount: Self.exportableRecords(results).count))
             Button("Clear All") { confirmClearAll = true }
                 .buttonStyle(FlatSmallButtonStyle(destructive: true))
                 .disabled(state.history.records.isEmpty)
@@ -345,21 +344,62 @@ struct HistorySettingsView: View {
         query = ""; dateFilter = .all; modeFilter = nil; aiOnly = false
     }
 
+    /// The rows an export carries: delivered dictations only.
+    /// Cancelled rows archive in History for diagnosis. They add
+    /// blank sections to a user export, so the export skips them.
+    /// Every other row keeps its place and its byte format.
+    static func exportableRecords(_ records: [DictationRecord]) -> [DictationRecord] {
+        records.filter(\.isDelivered)
+    }
+
+    /// The Markdown file body for a set of shown rows. Cancelled
+    /// rows contribute no section. Kept rows use the one format.
+    static func exportMarkdown(_ records: [DictationRecord]) -> String {
+        exportableRecords(records).map { record in
+            "### \(record.modeName) (\(record.date.formatted()))\n\n\(record.finalText)\n"
+        }.joined(separator: "\n")
+    }
+
+    /// Why Export cannot run. Three empties read differently:
+    /// no history at all, filters that match nothing, and shown
+    /// rows that are all cancelled.
+    static func exportEmptyMessage(totalCount: Int, resultCount: Int) -> String {
+        if totalCount == 0 {
+            return String(localized: "Dictate something first. Your exports will appear here.")
+        }
+        if resultCount > 0 {
+            return String(localized: "No delivered dictations to export. Cancelled dictations stay in History but are left out of exports.")
+        }
+        return String(localized: "No dictations match the current filters. Clear the filters to export more.")
+    }
+
+    /// The Export button tip. It follows the exportable rows,
+    /// not the shown rows: all-cancelled results read as nothing
+    /// to export, as the click alert does.
+    static func exportHelpText(resultCount: Int, exportableCount: Int) -> String {
+        if exportableCount > 0 {
+            return String(localized: "Export the dictations shown here as Markdown.")
+        }
+        if resultCount > 0 {
+            return String(localized: "No delivered dictations to export here. Cancelled dictations are left out of exports.")
+        }
+        return String(localized: "No dictations to export yet. Dictate something first, or clear the filters.")
+    }
+
     private func export() {
         let results = computeResults()
-        guard !results.isEmpty else {
-            emptyExportMessage = state.history.records.isEmpty
-                ? String(localized: "Dictate something first. Your exports will appear here.")
-                : String(localized: "No dictations match the current filters. Clear the filters to export more.")
+        let exportable = Self.exportableRecords(results)
+        guard !exportable.isEmpty else {
+            emptyExportMessage = Self.exportEmptyMessage(
+                totalCount: state.history.records.count,
+                resultCount: results.count)
             return
         }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "habla-history.md"
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         guard panel.runModalInFront() == .OK, let url = panel.url else { return }
-        let markdown = results.map { record in
-            "### \(record.modeName) (\(record.date.formatted()))\n\n\(record.finalText)\n"
-        }.joined(separator: "\n")
+        let markdown = Self.exportMarkdown(exportable)
         try? markdown.write(to: url, atomically: true, encoding: .utf8)
     }
 }

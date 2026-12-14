@@ -771,6 +771,7 @@ struct RecordingPanelView: View {
 
     private var displayText: String {
         if controller.isPaused { return String(localized: "Paused") }
+        if controller.isStarting { return String(localized: "Starting\u{2026}") }
         if controller.isRecording {
             return controller.liveText.isEmpty ? String(localized: "Listening…") : controller.liveText
         }

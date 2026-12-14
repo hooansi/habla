@@ -64,6 +64,7 @@ struct MenuBarView: View {
         let live = LiveState(controller)
         switch live {
         case .error(let message): return message
+        case .starting: return "\(mode) · starting\u{2026}"
         case .idle: return "\(mode) · this Mac only"
         case .listening: return "\(mode) · speak now"
         case .paused: return "\(mode) · paused"

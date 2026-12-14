@@ -141,11 +141,11 @@ final class QA10PolishTests: XCTestCase {
         XCTAssertEqual(Source.count("let phase = state.controller.phase",
                                     in: Source.contentView), 1,
                        "ContentView body must read the phase it passes down")
-        XCTAssertEqual(Source.count("ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused)",
+        XCTAssertEqual(Source.count("ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting)",
                                     in: Source.contentView), 1,
                        "the bar must take phase as a value input")
-        XCTAssertEqual(Source.count("var phase: DictationController.Phase\n    var isPaused: Bool",
+        XCTAssertEqual(Source.count("var phase: DictationController.Phase\n    var isPaused: Bool\n    var isStarting: Bool",
                                     in: Source.shellBars), 1,
-                       "the bar must store the passed phase and pause")
+                       "the bar must store the passed phase, pause, and starting flag")
     }
 }
