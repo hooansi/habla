@@ -123,10 +123,11 @@ struct ContentView: View {
         // had long returned to idle.
         let phase = state.controller.phase
         let paused = state.controller.isPaused
+        let starting = state.controller.isStarting
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused)
+                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting)
                 // No scroll-fade mask. The status bar caps the pane now,
                 // so content cuts clean at its hairline.
                 detail
@@ -330,17 +331,30 @@ struct ContentView: View {
         }
     }
 
+    /// The rail badge name for assistive tech. The History badge
+    /// counts every row, cancelled rows included, unlike the
+    /// delivered-only counts on Home. The label says so; the
+    /// count itself stays as it is.
+    static func railAccessibilityLabel(for dest: AppDestination, count: Int?) -> String {
+        guard dest == .history, let count, count > 0 else { return dest.label }
+        return count == 1
+            ? String(localized: "History, 1 recording including cancelled")
+            : String(localized: "History, \(count) recordings including cancelled")
+    }
+
+    @ViewBuilder
     private func railItem(_ dest: AppDestination) -> some View {
         // Highlight the rail item that owns the visible page.
         let active = Self.railParent(for: destination) == dest
-        return Button { destination = dest } label: {
+        let count = railCount(for: dest)
+        let item = Button { destination = dest } label: {
             HStack(spacing: 10) {
                 Image(systemName: dest.icon)
                     .font(.system(size: 15))
                     .frame(width: 18)
                 Text(dest.label).font(NothingFont.ui(13.5, weight: .medium)).lineLimit(1)
                 Spacer()
-                if let count = railCount(for: dest) {
+                if let count {
                     Text("\(count)")
                         .font(NothingFont.mono(10.5))
                         .foregroundStyle(active ? NothingColor.accentText : NothingColor.soft)
@@ -359,9 +373,18 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .onHover { hoveredRail = $0 ? dest : nil }
-        .accessibilityLabel(dest.label)
-        .accessibilityValue(railCount(for: dest).map { "\($0)" } ?? "")
+        .accessibilityLabel(Self.railAccessibilityLabel(for: dest, count: count))
+        // The History label already carries its count. A second
+        // count as the value would only repeat it.
+        .accessibilityValue(dest == .history ? "" : (count.map { "\($0)" } ?? ""))
         .accessibilityAddTraits(active ? [.isSelected] : [])
+        // The History tip names the badge scope for pointer users
+        // too. Other rail items carry no tip.
+        if dest == .history, let count, count > 0 {
+            item.help(Self.railAccessibilityLabel(for: dest, count: count))
+        } else {
+            item
+        }
     }
 
     /// The count at the rail edge. Hide a zero count.

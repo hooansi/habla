@@ -438,11 +438,24 @@ struct QuickEditPopupView: View {
         }
     }
 
+    /// The listening detail line. Live words quote back as they
+    /// land. At rest the line names how this session stops:
+    /// push-to-talk ends on release, toggle ends on a second
+    /// press. Only push-to-talk gets the release copy.
+    static func listeningDetail(trigger: ModifierTrigger, liveText: String) -> String {
+        let live = liveText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard live.isEmpty else { return "\u{201C}\(live)\u{201D}" }
+        return trigger == .pushToTalk
+            ? String(localized: "Say what to change, then release the key.")
+            : String(localized: "Say what to change, then press the key again to finish.")
+    }
+
     private var detail: String {
         switch model.stage {
         case .listening:
-            let live = (previewData != nil ? model.liveCommand : controller.liveText).trimmingCharacters(in: .whitespacesAndNewlines)
-            return live.isEmpty ? String(localized: "Say what to change, then release the key.") : "\u{201C}\(live)\u{201D}"
+            let live = previewData != nil ? model.liveCommand : controller.liveText
+            return Self.listeningDetail(trigger: settings?.quickEditTrigger ?? .toggle,
+                                        liveText: live)
         case .working(let command):
             return command.isEmpty ? String(localized: "Working on your edit\u{2026}") : "\u{201C}\(command)\u{201D}"
         case .result:

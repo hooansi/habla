@@ -56,24 +56,32 @@ struct PulsingDot: View {
 /// branching on phase again.
 enum LiveState: Equatable {
     case idle, listening, paused
+    /// A start is in flight: the mic ask, the capture-first arm,
+    /// the speech session warm-up. Surfaces read Starting until
+    /// the session arms or fails.
+    case starting
     /// Busy carrying its stage word, so surfaces never re-switch on phase.
     case busy(String)
     case error(String)
 
     @MainActor init(_ controller: DictationController) {
-        self.init(phase: controller.phase, isPaused: controller.isPaused)
+        self.init(phase: controller.phase, isPaused: controller.isPaused, isStarting: controller.isStarting)
     }
 
     /// Pure phase mapping. The shell bar takes this from values its
     /// parent read (QA10 L1), so the bar re-renders on every phase
     /// change even when SwiftUI skips a child update.
-    @MainActor init(phase: DictationController.Phase, isPaused: Bool) {
+    @MainActor init(phase: DictationController.Phase, isPaused: Bool, isStarting: Bool = false) {
         // Paused wins over error, as the old state word did: a paused mic
         // with a late error still reads Paused. The dot follows the case.
+        // Error wins over starting: a failed arm keeps its error
+        // surface, never a calm Starting word.
         if isPaused {
             self = .paused
         } else if case .error(let message) = phase {
             self = .error(message)
+        } else if isStarting {
+            self = .starting
         } else {
             switch phase {
             case .idle: self = .idle
@@ -89,6 +97,7 @@ enum LiveState: Equatable {
     var word: String {
         switch self {
         case .idle: return String(localized: "Ready")
+        case .starting: return String(localized: "Starting\u{2026}")
         case .listening: return String(localized: "Listening")
         case .paused: return String(localized: "Paused")
         case .busy(let stage): return stage
@@ -100,7 +109,7 @@ enum LiveState: Equatable {
         switch self {
         case .idle: return NothingColor.ready
         case .listening: return NothingColor.accent
-        case .paused, .busy: return NothingColor.soft
+        case .paused, .busy, .starting: return NothingColor.soft
         case .error: return NothingColor.alert
         }
     }
@@ -144,9 +153,10 @@ struct ShellStatusBar: View {
     /// had long returned to idle.
     var phase: DictationController.Phase
     var isPaused: Bool
+    var isStarting: Bool
 
     private var controller: DictationController { state.controller }
-    private var live: LiveState { LiveState(phase: phase, isPaused: isPaused) }
+    private var live: LiveState { LiveState(phase: phase, isPaused: isPaused, isStarting: isStarting) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -394,7 +404,7 @@ struct DictateStrip: View {
         .accessibilityLabel({
             if controller.isPaused { return String(localized: "Resume dictation") }
             if controller.isRecording { return String(localized: "Stop dictation") }
-            if controller.isBusy { return ShellStatusBar.stateWord(controller) }
+            if controller.isBusy || controller.isStarting { return ShellStatusBar.stateWord(controller) }
             return String(localized: isHold ? "Hold to talk" : "Tap to talk")
         }())
         .accessibilityValue(ShellStatusBar.stateWord(controller))
@@ -412,7 +422,7 @@ struct DictateStrip: View {
                     .font(NothingFont.dot(15))
                     .foregroundStyle(live.clockColor)
             }
-        } else if controller.isBusy {
+        } else if controller.isBusy || controller.isStarting {
             SpectrumDotWave(controller: controller, tint: NothingColor.soft)
                 .frame(maxWidth: .infinity)
                 .frame(height: SpectrumDotWave.height)

@@ -290,7 +290,7 @@ final class DictationController {
     /// finishing Task can tell if the session it belongs to was cancelled out from under it.
     private var sessionID = 0
     /// True while start()'s async prologue (mic prompt) runs before phase == .recording.
-    private var startInFlight = false
+    private(set) var startInFlight = false
     /// Set when a push-to-talk key is released before recording has actually begun, so we
     /// can stop as soon as it does (otherwise a quick tap records forever).
     private var stopRequested = false
@@ -310,6 +310,11 @@ final class DictationController {
     }
 
     var isRecording: Bool { phase == .recording }
+    /// True from the start press until the session arms or fails.
+    /// Status surfaces read Starting for this window. The phase
+    /// already says recording during capture-first arm, and idle
+    /// during the mic ask, so neither word alone is honest here.
+    var isStarting: Bool { startInFlight }
     /// Seconds on the dictation clock. Held time does not count.
     var recordingElapsed: TimeInterval {
         guard phase != .idle else { return 0 }
