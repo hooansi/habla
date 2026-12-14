@@ -449,9 +449,21 @@ final class DictationController {
             // never got saved or inserted. Ignore it instead: the work finishes and lands normally.
             // Deliberate cancellation is still available via the panel's Stop/X or double-Escape.
             yapdiag("toggle: ignored press during \(phase.userFacingLabel); letting it finish")
+            // Answer honestly while the work is stuck (QA13): a wedged
+            // engine names itself and the restart route. The press still
+            // does not cancel the in-flight result.
+            if let reason = LlamaEngine.healthSnapshotNonBlocking().wedgedReason {
+                flashStatus(Self.wedgedStatusText(reason: reason))
+            }
         } else if isBusy || startInFlight {
             cancel()
         } else {
+            // Warn now, not at stop time (QA13): recording still works
+            // while the cleanup engine is wedged, and cleanup then fails
+            // fast to the raw transcript.
+            if let reason = LlamaEngine.healthSnapshotNonBlocking().wedgedReason {
+                flashStatus(Self.wedgedStatusText(reason: reason))
+            }
             start()
         }
     }
@@ -1774,7 +1786,16 @@ final class DictationController {
                 if let task = sessionSurroundTask {
                     sessionSurroundTask = nil
                     if deliveryTargetIsFrontmost() {
-                        presurround = await task.value
+                        // BOUNDED WAIT (QA13): the pre-read budgets itself,
+                        // but delivery must never hang on it. Past the
+                        // budget the late read below still runs.
+                        switch await Self.budgetedOutcome(seconds: Self.surroundPreReadBudgetSeconds,
+                                                          work: { await task.value }) {
+                        case .value(let surround):
+                            presurround = surround
+                        default:
+                            yapdiag("insertctx: pre-read wait exceeded budget; reading again at delivery")
+                        }
                     } else { task.cancel() }
                 }
                 // The pre-read ran alongside the decode, and a web editor starved by it can
@@ -2043,6 +2064,12 @@ final class DictationController {
         // cancelled and the card resolves. A decode parked inside
         // AVAssetReader may keep running on its thread. The race drops
         // its late result. Nothing saves from it.
+        // Honest wedged state on the cancel path too (QA13): cancel still
+        // stops the session at once; it just names why cleanup then
+        // fails fast until Habla restarts.
+        if let reason = LlamaEngine.healthSnapshotNonBlocking().wedgedReason {
+            yapdiag("cancel: engine wedged (\(reason)); session cancel proceeds regardless")
+        }
         let abandonedUtilityJob = abandonUtilityFileJobIfActive()
         guard isBusy || startInFlight else {
             if abandonedUtilityJob {
@@ -2866,11 +2893,40 @@ final class DictationController {
     private func classifyForAutoMode(_ text: String) async -> AutoContext.Verdict {
         let probe = Mode(name: "Classifier", usesAI: true, instructions: AutoContext.aiPrompt)
         guard let transformer = cleanupTransformer(for: probe) else { return .cleanup }
-        let sample = String(text.prefix(400))
-        guard let reply = try? await transformer.transform(sample, mode: probe, context: TransformContext()) else {
+        // Fast path while wedged (QA13): never queue behind the parked
+        // decode. The snapshot never blocks the main actor.
+        if let reason = LlamaEngine.healthSnapshotNonBlocking().wedgedReason {
+            yapdiag("auto: classify skipped; engine wedged (\(reason))")
             return .cleanup
         }
-        return AutoContext.verdict(fromAI: reply)
+        let sample = String(text.prefix(400))
+        let progressCounter = ProgressCounter()
+        // BOUNDED (QA13): this verdict gates the stop path, directly and
+        // through the early-verdict task. An unbounded await here parked
+        // the finishing task behind a generation that never answered, so
+        // stop, toggle, and the Quick Edit sink never resolved. The
+        // budget cancels the work at the deadline; token progress
+        // extends it to the interactive hard cap.
+        switch await Self.budgetedOutcome(seconds: Self.classifyBudgetSeconds,
+                                          hardCapSeconds: Self.interactiveHardCapSeconds,
+                                          progress: { progressCounter.value },
+                                          work: {
+            try await transformer.transform(sample, mode: probe, context: TransformContext(),
+                                            onProgress: { progressCounter.record($0) })
+        }) {
+        case .value(let reply):
+            return AutoContext.verdict(fromAI: reply)
+        case .timedOut, .cancelled:
+            yapdiag("auto: classify did not answer in budget; defaulting to Clean Up")
+            return .cleanup
+        case .failed(let error):
+            if let llamaError = error as? LlamaEngine.LlamaError, case .wedged(let reason) = llamaError {
+                yapdiag("auto: classify skipped; engine wedged (\(reason))")
+            } else {
+                yapdiag("auto: classify failed (\(error.localizedDescription)); defaulting to Clean Up")
+            }
+            return .cleanup
+        }
     }
 
     // MARK: Cleanup engine routing
@@ -3246,6 +3302,26 @@ final class DictationController {
     /// Dictation cleanup keeps this fixed bound. Interactive work the
     /// user starts by hand uses the interactive budget below (QA9 L2).
     static let cleanupBudgetSeconds: Double = 30
+
+    /// Soft window for the Auto one-word classification. The verdict
+    /// gates the stop path, so it must never wait unbounded behind a
+    /// parked generation (QA13). Token progress extends the window to
+    /// the interactive hard cap, as for other interactive runs.
+    static let classifyBudgetSeconds: Double = 30
+
+    /// Bound for the delivery-time wait on the surround pre-read. The
+    /// read budgets itself in seconds; this cap only stops a wedged
+    /// read from holding delivery open (QA13).
+    static let surroundPreReadBudgetSeconds: Double = 8
+
+    /// The wedged-engine status copy, shared by every main-actor entry
+    /// that must answer while a generation is parked (QA13). One
+    /// wording: the reason, plus the restart route. Mirrors the
+    /// `LlamaError.wedged` copy cleanup failures already carry.
+    nonisolated static func wedgedStatusText(reason: String) -> String {
+        LlamaEngine.LlamaError.wedged(reason: reason).errorDescription
+            ?? String(localized: "The cleanup model is not responding. Restart Habla to recover; your text is kept raw.")
+    }
 
     /// Soft window for user-started interactive runs (AI actions, the
     /// Utility Transform preview). A run with no token progress for one
