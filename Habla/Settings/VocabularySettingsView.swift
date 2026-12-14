@@ -399,7 +399,7 @@ private struct PendingGroupDelete {
     var dictID: UUID
 }
 
-private struct AddReplacementRow: View {
+struct AddReplacementRow: View {
     /// True when the store took the entry. The fields clear only then.
     let onAdd: (Replacement) -> Bool
     @State private var from = ""
@@ -407,30 +407,107 @@ private struct AddReplacementRow: View {
     @State private var wholeWord = true
     @State private var caseSensitive = false
 
+    /// True when the committed Heard text holds a non-space word.
+    /// The Add button and the add action read this one predicate.
+    static func canAdd(heard: String) -> Bool {
+        !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            TextField("Heard", text: $from)
-                .textFieldStyle(.plain)
+            CommittingField(text: $from, prompt: String(localized: "Heard"))
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
             Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
-            TextField("Replace with", text: $to)
-                .textFieldStyle(.plain)
+            CommittingField(text: $to, prompt: String(localized: "Replace with"))
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
             Toggle("Whole word", isOn: $wholeWord).toggleStyle(.checkbox).controlSize(.small)
             Toggle("Case", isOn: $caseSensitive).toggleStyle(.checkbox).controlSize(.small)
             Button("Add") {
-                let f = from.trimmingCharacters(in: .whitespaces)
-                guard !f.isEmpty else { return }
+                let f = from.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard Self.canAdd(heard: f) else { return }
                 if onAdd(Replacement(from: f, to: to, caseSensitive: caseSensitive, wholeWord: wholeWord)) {
                     from = ""; to = ""
                 }
             }
             .buttonStyle(FlatSmallButtonStyle())
-            .disabled(from.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(!Self.canAdd(heard: from))
         }
         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+    }
+}
+
+/// A draft field that commits each text value to its binding. Typing
+/// commits through the text-change delegate. An accessibility set
+/// commits through the field value override. Both paths write the
+/// same binding, so enablement sees each committed value at once.
+struct CommittingField: NSViewRepresentable {
+    @Binding var text: String
+    var prompt: String
+    var onSubmit: (() -> Void)?
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> CommittingTextField {
+        let field = CommittingTextField()
+        let coordinator = context.coordinator
+        field.stringValue = text
+        field.placeholderString = prompt
+        field.font = NSFont(name: "Geist-Regular", size: 13) ?? .systemFont(ofSize: 13)
+        field.textColor = NSColor(NothingColor.ink)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.setAccessibilityLabel(prompt)
+        field.delegate = coordinator
+        field.onCommit = { [weak coordinator] value in coordinator?.commit(value) }
+        if onSubmit != nil {
+            field.target = coordinator
+            field.action = #selector(Coordinator.submit(_:))
+        }
+        return field
+    }
+
+    func updateNSView(_ nsView: CommittingTextField, context: Context) {
+        context.coordinator.parent = self
+        if nsView.stringValue != text { nsView.stringValue = text }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: CommittingField
+
+        init(_ parent: CommittingField) { self.parent = parent }
+
+        func commit(_ value: String) {
+            if parent.text != value { parent.text = value }
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            let value = (notification.object as? NSTextField)?.stringValue
+                ?? (notification.object as? NSTextView)?.string
+            if let value { commit(value) }
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            let value = (notification.object as? NSTextField)?.stringValue
+                ?? (notification.object as? NSTextView)?.string
+            if let value { commit(value) }
+        }
+
+        @objc func submit(_ sender: Any?) { parent.onSubmit?() }
+    }
+}
+
+/// The field behind CommittingField. The accessibility bridge writes
+/// a field value through the accessibility value setter. It sends no
+/// text-change notification for an unfocused field. This hook commits
+/// that same text to the binding through onCommit. A non-text value
+/// never commits.
+final class CommittingTextField: NSTextField {
+    var onCommit: ((String) -> Void)?
+
+    @objc(setAccessibilityValue:) func commitAccessibilityValue(_ value: Any?) {
+        if let text = value as? String { onCommit?(text) }
     }
 }
 
@@ -444,11 +521,9 @@ private struct AddSpellingRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("Add another spelling of \u{201C}\(target)\u{201D}", text: $heard)
-                .textFieldStyle(.plain)
+            CommittingField(text: $heard, prompt: String(localized: "Add another spelling of \u{201C}\(target)\u{201D}"), onSubmit: add)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
-                .onSubmit(add)
             Button("Add", action: add)
                 .buttonStyle(FlatSmallButtonStyle())
                 .disabled(heard.trimmingCharacters(in: .whitespaces).isEmpty)

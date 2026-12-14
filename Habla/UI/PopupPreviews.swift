@@ -170,6 +170,7 @@ struct DictationPopupPreview: View {
             preview = c
             applyDemoPhase()
         }
+        preview?.resetPreviewElapsed()
         driver?.cancel()
         driver = Task { @MainActor in
             var t = 0.0

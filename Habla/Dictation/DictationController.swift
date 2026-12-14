@@ -57,6 +57,17 @@ final class DictationController {
         panelIsPresented = true
         self.liveText = liveText
         phase = .recording
+        resetPreviewElapsed()
+    }
+    /// Restart the elapsed clock for a fresh stage show. Preview
+    /// instances reuse one controller across shows, so the clock must
+    /// restart at each show. Real sessions set the clock at recording
+    /// start and never call this.
+    func resetPreviewElapsed() {
+        guard isPreviewInstance else { return }
+        sessionStart = Date()
+        pausedAccumulated = 0
+        pauseStartedAt = Date()
     }
     func setPreviewLiveText(_ text: String) {
         guard isPreviewInstance else { return }
