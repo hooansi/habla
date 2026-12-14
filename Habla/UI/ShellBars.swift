@@ -61,14 +61,21 @@ enum LiveState: Equatable {
     case error(String)
 
     @MainActor init(_ controller: DictationController) {
+        self.init(phase: controller.phase, isPaused: controller.isPaused)
+    }
+
+    /// Pure phase mapping. The shell bar takes this from values its
+    /// parent read (QA10 L1), so the bar re-renders on every phase
+    /// change even when SwiftUI skips a child update.
+    @MainActor init(phase: DictationController.Phase, isPaused: Bool) {
         // Paused wins over error, as the old state word did: a paused mic
         // with a late error still reads Paused. The dot follows the case.
-        if controller.isPaused {
+        if isPaused {
             self = .paused
-        } else if case .error(let message) = controller.phase {
+        } else if case .error(let message) = phase {
             self = .error(message)
         } else {
-            switch controller.phase {
+            switch phase {
             case .idle: self = .idle
             case .recording: self = .listening
             case .transcribing: self = .busy(String(localized: "Transcribing"))
@@ -131,9 +138,15 @@ struct ShellStatusBar: View {
     /// Read once by the shell and shared with the dictate strip.
     /// One read keeps the two mode labels in agreement.
     var modeName: String
+    /// Phase and pause read by the parent body (QA10 L1). Passed as
+    /// values, so a phase change always re-renders the bar; a child
+    /// read alone could stick on an old word while the controller
+    /// had long returned to idle.
+    var phase: DictationController.Phase
+    var isPaused: Bool
 
     private var controller: DictationController { state.controller }
-    private var live: LiveState { LiveState(controller) }
+    private var live: LiveState { LiveState(phase: phase, isPaused: isPaused) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -193,14 +206,14 @@ struct ShellStatusBar: View {
     /// Controls only. Progress lives in the dictate strip below: the wave
     /// and clock there say the same thing, so the bar does not repeat it.
     @ViewBuilder private var trailing: some View {
-        if controller.isRecording {
-            transportButton(controller.isPaused ? String(localized: "Resume") : String(localized: "Pause")) { controller.togglePause() }
+        if phase == .recording {
+            transportButton(isPaused ? String(localized: "Resume") : String(localized: "Pause")) { controller.togglePause() }
             // Listening reads Pause / Stop / Cancel. Paused reads Resume /
             // Finish / Discard: Finish inserts what you have, Discard drops it.
-            transportButton(controller.isPaused ? String(localized: "Finish") : String(localized: "Stop")) { controller.toggle() }
+            transportButton(isPaused ? String(localized: "Finish") : String(localized: "Stop")) { controller.toggle() }
             // "Discard" only when cancel truly discards; with canceled
             // dictations kept, the honest word is "Cancel" (QA4 M1).
-            transportButton(controller.isPaused && !state.settings.recordCancelledDictations
+            transportButton(isPaused && !state.settings.recordCancelledDictations
                             ? String(localized: "Discard") : String(localized: "Cancel")) { controller.cancel() }
         }
         // At rest and while busy the bar stays clean: the strip carries the
@@ -235,11 +248,11 @@ struct ShellStatusBar: View {
     }
 
     private var contextText: String {
-        if case .error(let message) = controller.phase { return message }
+        if case .error(let message) = phase { return message }
         // At rest, name the active mode and the mic. Match the dictate strip.
         // The controller detail can name a past session mode. Do not show it at rest.
         let mode = Self.modeLabel(modeName)
-        if controller.phase == .idle {
+        if phase == .idle {
             // A fresh delivery rewrites the context, as in the mock: landed
             // names the landing, a fallback names why it fell back.
             if let fresh = freshRecord {
@@ -255,7 +268,7 @@ struct ShellStatusBar: View {
         }
         // While work runs, the detail carries warnings. Show it.
         if let detail = controller.statusDetail { return detail }
-        if controller.isPaused { return String(localized: "\(mode) · your words so far are kept") }
+        if isPaused { return String(localized: "\(mode) · your words so far are kept") }
         return mode
     }
 
@@ -267,7 +280,7 @@ struct ShellStatusBar: View {
 
     /// The newest record, while its ending can still show.
     private var freshRecord: DictationRecord? {
-        guard controller.phase == .idle, let last = state.history.records.first,
+        guard phase == .idle, let last = state.history.records.first,
               Date().timeIntervalSince(Self.deliveryInstant(of: last)) < 7 else { return nil }
         return last
     }
@@ -321,9 +334,9 @@ struct ShellStatusBar: View {
     }
 
     private var accessibilityText: String {
-        var parts = [Self.stateWord(controller), contextText]
-        if controller.isRecording { parts.append(Self.clock(controller.recordingElapsed)) }
-        if controller.phase == .idle, let last = state.history.records.first,
+        var parts = [live.word, contextText]
+        if phase == .recording { parts.append(Self.clock(controller.recordingElapsed)) }
+        if phase == .idle, let last = state.history.records.first,
            let ending = Self.endingText(for: last, at: Date()) { parts.append(ending) }
         return parts.joined(separator: ", ")
     }

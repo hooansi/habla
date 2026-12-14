@@ -25,6 +25,9 @@ final class QA6EvictionTests: XCTestCase {
     // MARK: Cleanup model (LlamaEngine)
 
     func testLlamaEvictionSkipsWhileGenerationInFlight() {
+        // Same launch-warm wait as the Whisper tests below (QA10 L3).
+        XCTAssertTrue(waitsForClear { LlamaEngine.isGenerationInFlight },
+                      "no warm generation may still hold the counter")
         XCTAssertFalse(LlamaEngine.isGenerationInFlight)
         LlamaEngine.beginGeneration()
         XCTAssertTrue(LlamaEngine.isGenerationInFlight)
@@ -35,6 +38,8 @@ final class QA6EvictionTests: XCTestCase {
     }
 
     func testLlamaEvictionRunsAfterLastGenerationEnds() {
+        XCTAssertTrue(waitsForClear { LlamaEngine.isGenerationInFlight },
+                      "no warm generation may still hold the counter")
         LlamaEngine.beginGeneration()
         LlamaEngine.beginGeneration()
         LlamaEngine.endGeneration()
@@ -62,6 +67,11 @@ final class QA6EvictionTests: XCTestCase {
     // MARK: Speech model (WhisperEngine)
 
     func testWhisperEvictionSkipsWhileGenerationInFlight() {
+        // The test host app warms the speech model at launch; that warm
+        // legitimately holds the counter for seconds. Wait it out first,
+        // as the warm tests below do (QA10 suite order exposed this).
+        XCTAssertTrue(waitsForClear { WhisperEngine.isGenerationInFlight },
+                      "no warm generation may still hold the counter")
         XCTAssertFalse(WhisperEngine.isGenerationInFlight)
         WhisperEngine.beginGeneration()
         XCTAssertTrue(WhisperEngine.isGenerationInFlight)
@@ -72,6 +82,8 @@ final class QA6EvictionTests: XCTestCase {
     }
 
     func testWhisperEvictionRunsAfterLastGenerationEnds() {
+        XCTAssertTrue(waitsForClear { WhisperEngine.isGenerationInFlight },
+                      "no warm generation may still hold the counter")
         WhisperEngine.beginGeneration()
         WhisperEngine.beginGeneration()
         WhisperEngine.endGeneration()
