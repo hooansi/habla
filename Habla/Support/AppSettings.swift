@@ -1180,6 +1180,9 @@ final class AppSettings {
     /// only, then put the user's own values back. Writes stay suspended while staged, so nothing
     /// staged ever reaches the preferences file, even if the rig dies mid-shoot.
     private var stagedLook: Snapshot?
+    /// True while the marketing look is staged. Quit runs the same
+    /// restore as an explicit off, so completion survives the exit.
+    var isMarketingStaged: Bool { stagedLook != nil }
     func stageMarketingLook(_ on: Bool) {
         if on {
             guard stagedLook == nil else { return }
@@ -1201,9 +1204,18 @@ final class AppSettings {
             apply(s)
             yapdiag("settings: marketing look staged")
         } else {
-            guard let s = stagedLook else { return }
+            guard var s = stagedLook else { return }
             stagedLook = nil
             AppSettings.writesSuspended = false
+            // Completion is one-way, like restoreDefaults. A finish()
+            // during staging sets it in memory only. Writes stay
+            // suspended then, so nothing persists it. Restore must
+            // keep it, and the version stamp finish() writes with it.
+            // QA9: without this, the next bare launch shows Setup again.
+            if hasCompletedOnboarding, !s.hasCompletedOnboarding {
+                s.hasCompletedOnboarding = true
+                s.lastSeenWhatsNewVersion = lastSeenWhatsNewVersion
+            }
             apply(s)
             yapdiag("settings: marketing look removed, user values restored")
         }

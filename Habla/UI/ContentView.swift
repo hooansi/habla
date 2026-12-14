@@ -139,7 +139,7 @@ struct ContentView: View {
         // on by its yellow track (thumb right), in every screen.
         .tint(NothingColor.accent)
         .onAppear {
-            if !state.settings.hasCompletedOnboarding {
+            if Self.shouldPresentWelcomeOnLaunch(hasCompletedOnboarding: state.settings.hasCompletedOnboarding) {
                 // First run: the welcome window replaces this one until setup finishes.
                 // WelcomeWindowRoot reopens the main window at the end of the flow.
                 openWindow(id: HablaWindow.welcome)
@@ -154,7 +154,7 @@ struct ContentView: View {
         // Debug/marketing hook: open the welcome window. The close form is handled by
         // WelcomeWindowRoot itself, which swaps back to this window.
         .onReceive(publisher(.init("yapDebugShowWelcome"))) { note in
-            if (note.object as? String) != "close" { openWindow(id: HablaWindow.welcome) }
+            if Self.welcomeHookOpensWindow(object: note.object as? String) { openWindow(id: HablaWindow.welcome) }
         }
         .onReceive(publisher(.init("yapDebugShowWhatsNew"))) { note in showWhatsNew = (note.object as? String) != "close" }
         // Tapping any grayed-out mode/AI control while post-transcription analysis is off raises
@@ -205,6 +205,19 @@ struct ContentView: View {
 
     private func publisher(_ name: Notification.Name) -> NotificationCenter.Publisher {
         NotificationCenter.default.publisher(for: name)
+    }
+
+    /// Launch gate: Welcome replaces the main window on first run
+    /// only. Persisted completion keeps the main window. The debug
+    /// welcome hook bypasses this gate on purpose.
+    static func shouldPresentWelcomeOnLaunch(hasCompletedOnboarding: Bool) -> Bool {
+        !hasCompletedOnboarding
+    }
+
+    /// Debug hook decision: open Welcome unless the note says close.
+    /// The hook never reads the completion flag.
+    static func welcomeHookOpensWindow(object: String?) -> Bool {
+        object != "close"
     }
 
     // MARK: Rail (six places)
