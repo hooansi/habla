@@ -379,11 +379,12 @@ struct Stats {
         topApps = apps.sorted { $0.value > $1.value }.prefix(4).map { ($0.key, $0.value) }
     }
 
+    /// Duration text with seconds kept: m:ss under one hour, h:mm:ss
+    /// past it. Home Today and Statistics share this one form (QA11 M1).
     static func duration(_ seconds: Double) -> String {
-        let s = Int(seconds)
-        if s < 60 { return String(localized: "\(s)s") }
-        if s < 3600 { return String(localized: "\(s / 60)m") }
-        return String(format: "%.1fh", seconds / 3600)
+        let s = max(0, Int(seconds))
+        if s < 3600 { return String(format: "%d:%02d", s / 60, s % 60) }
+        return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
     }
 
     static func hourLabel(_ h: Int) -> String {
