@@ -1024,6 +1024,10 @@ final class DictationController {
                 // cancelled entry when archiving is on (QA5 B1), without
                 // ever delivering or saving invented words.
                 let silenceGateTripped = !Self.rawVoicePresent(rawStats)
+                // Set when the transcription budget abandons the decode
+                // (QA12). The empty result then takes the no-voice path
+                // in finish(), with the timeout named and no delivery.
+                var transcriptionAbandoned = false
                 if silenceGateTripped {
                     yapdiag(String(format: "silence gate: no raw voice evidence (peak %.4f floor %.4f peak92 %.4f active %.1fs); transcription skipped",
                                      rawStats.peak, rawStats.floor, rawStats.peak92, rawStats.activeSeconds))
@@ -1036,7 +1040,37 @@ final class DictationController {
                     Task { await engine.cancel() }
                     raw = ""
                 } else {
-                    raw = try await engine.endSession()
+                    // BOUNDED TRANSCRIPTION (QA12): endSession had no
+                    // deadline, so one beam decode over noise could pin
+                    // the phase at Transcribing with no progress line
+                    // until the user pressed Escape. The budget scales
+                    // with the clip, so a long dictation on slow
+                    // hardware keeps its room. On expiry the race
+                    // resolves at once and the abort flag stops the
+                    // decode itself; its late result lands nowhere.
+                    // Escape still wins through the session check
+                    // below, exactly as before.
+                    let clipSeconds = max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated)
+                    let budget = Self.dictationTranscriptionBudgetSeconds(clipSeconds: clipSeconds)
+                    yapdiag(String(format: "stage: whisper start clip=%.1fs budget=%.0fs", clipSeconds, budget))
+                    switch await Self.budgetedOutcome(seconds: budget, work: { try await engine.endSession() }) {
+                    case .value(let text):
+                        raw = text
+                    case .timedOut:
+                        yapdiag(String(format: "stage: whisper TIMED OUT after %.0fs on a %.1fs clip; transcription abandoned, decode aborted", budget, clipSeconds))
+                        transcriptionAbandoned = true
+                        earlyVerdict?.cancel()
+                        Task { await engine.cancel() }
+                        raw = ""
+                    case .cancelled:
+                        yapdiag("stage: whisper cancelled by caller; transcription abandoned, decode aborted")
+                        transcriptionAbandoned = true
+                        earlyVerdict?.cancel()
+                        Task { await engine.cancel() }
+                        raw = ""
+                    case .failed(let error):
+                        throw error
+                    }
                 }
                 let tWhisper = Date().timeIntervalSince(stageClock)
                 sessionWhisperSeconds = tWhisper
@@ -1179,7 +1213,8 @@ final class DictationController {
                 }
                 yapdiag("stop: raw=\(raw.prefix(90).debugDescription)")
         yapdiag("stop: final.len=\(text.count) -> finish")
-                await finish(sid: sid, raw: raw, final: text, silenceGateTripped: silenceGateTripped)
+                await finish(sid: sid, raw: raw, final: text, silenceGateTripped: silenceGateTripped,
+                             transcriptionAbandoned: transcriptionAbandoned)
             } catch {
                 earlyVerdict?.cancel()
                 yapdiag("stop: THREW \(error)")
@@ -1562,7 +1597,8 @@ final class DictationController {
         return true
     }
 
-    private func finish(sid: Int, raw: String, final text: String, silenceGateTripped: Bool = false) async {
+    private func finish(sid: Int, raw: String, final text: String, silenceGateTripped: Bool = false,
+                        transcriptionAbandoned: Bool = false) async {
         // The user's own name, spelled the way they gave it, wins over the recognizer's guess
         // in a sign-off - in every mode, including raw transcription.
         let text = settings.userName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -1584,7 +1620,11 @@ final class DictationController {
             // In-app scratchpad (Utility hub): hand the text to the view; never type into another app.
             scratchpadSink = nil
             sink(text)
-            announce(text.isEmpty ? String(localized: "Nothing heard") : String(localized: "Ready"))
+            announce(text.isEmpty
+                     ? (transcriptionAbandoned
+                        ? Self.emptyTranscriptMessage(transcriptionAbandoned: true)
+                        : String(localized: "Nothing heard"))
+                     : String(localized: "Ready"))
         } else {
             let target: OutputTarget = (settings.autoInsert && !sessionStartedFromSelf)
                 ? sessionMode.outputTarget : .clipboardOnly
@@ -1861,7 +1901,9 @@ final class DictationController {
                 }
             }
             if text.isEmpty {
-                announce(String(localized: "Nothing heard"))
+                announce(transcriptionAbandoned
+                         ? Self.emptyTranscriptMessage(transcriptionAbandoned: true)
+                         : String(localized: "Nothing heard"))
             } else if reviewHandled {
                 announce(String(localized: "Ready to review"))
             } else if !quickEditHandled, !copiedForNoTarget,
@@ -1917,11 +1959,13 @@ final class DictationController {
             // records its badged cancelled entry, like an Esc cancel.
             // The gate skipped transcription, so the entry holds no
             // invented words. Archiving off keeps the true discard.
+            // A budget-abandoned stop (QA12) records the same way: an
+            // empty cancelled entry, never a success.
             if Self.shouldRecordSilentCancelled(
                 recordCancelledDictations: settings.recordCancelledDictations,
                 saveHistory: settings.saveHistory,
                 isToolSession: isToolSession,
-                silenceGateTripped: silenceGateTripped) {
+                silenceGateTripped: silenceGateTripped || transcriptionAbandoned) {
                 history.add(DictationRecord(
                     date: sessionStart,
                     rawText: raw,
@@ -1956,7 +2000,7 @@ final class DictationController {
             // Say so, visibly - and HOLD the panel open long enough to actually read it. The
             // old order dismissed the panel first, so the message flashed for a blink and
             // vanished before anyone could see what went wrong.
-            setError(String(localized: "Didn't catch that. Nothing was transcribed."))
+            setError(Self.emptyTranscriptMessage(transcriptionAbandoned: transcriptionAbandoned))
             Task { @MainActor [weak self] in
                 // Hold long enough to read (QA5 low): 3.5 s under the 4 s
                 // error reset. A silent stop must not vanish in a blink.
@@ -2030,7 +2074,27 @@ final class DictationController {
             Task { [weak self] in
                 let raw: String
                 if voicePresent {
-                    raw = (try? await engineToDrain.endSession()) ?? ""
+                    // The drain gets the same scaled budget as a stop
+                    // (QA12): an archive decode must not spin either.
+                    // On expiry the abort flag stops the decode and the
+                    // cancelled entry records empty.
+                    let clipSeconds = max(0, Date().timeIntervalSince(start) - paused)
+                    let budget = Self.dictationTranscriptionBudgetSeconds(clipSeconds: clipSeconds)
+                    yapdiag(String(format: "cancel drain: whisper start clip=%.1fs budget=%.0fs", clipSeconds, budget))
+                    switch await Self.budgetedOutcome(seconds: budget, work: { try await engineToDrain.endSession() }) {
+                    case .value(let text):
+                        raw = text
+                    case .timedOut:
+                        yapdiag("cancel drain: whisper TIMED OUT; archive records empty, decode aborted")
+                        Task { await engineToDrain.cancel() }
+                        raw = ""
+                    case .cancelled:
+                        yapdiag("cancel drain: whisper cancelled by caller; archive records empty, decode aborted")
+                        Task { await engineToDrain.cancel() }
+                        raw = ""
+                    case .failed:
+                        raw = ""
+                    }
                 } else {
                     // No raw voice evidence: never decode silence into
                     // invented words, even for the archive. The cancelled
@@ -3182,6 +3246,34 @@ final class DictationController {
     /// window one window at a time, never past this cap. The bound is
     /// stated in the busy UI and in the timeout reason.
     static let interactiveHardCapSeconds: Double = 300
+
+    /// Floor for the dictation transcription budget. A short press on
+    /// slow hardware still pays model load and fixed decode costs, so
+    /// the bound never drops under two minutes of wall time.
+    static let dictationTranscriptionFloorSeconds: Double = 120
+
+    /// Multiple of clip length in the dictation transcription budget.
+    /// Healthy transcription runs far inside real time even with the
+    /// rescue passes; five times the clip leaves generous room for a
+    /// long dictation on slow hardware (QA12).
+    static let dictationTranscriptionMultiple: Double = 5
+
+    /// The dictation transcription budget for one clip: the floor, or
+    /// five times the clip length when that is larger. It scales with
+    /// the audio, so no fixed cap can trip on a legitimately long
+    /// dictation. Pure, so tests pin the scaling.
+    nonisolated static func dictationTranscriptionBudgetSeconds(clipSeconds: Double) -> Double {
+        max(dictationTranscriptionFloorSeconds, clipSeconds * dictationTranscriptionMultiple)
+    }
+
+    /// The visible message for an empty transcript. An abandoned run
+    /// names its timeout; a silent run keeps the no-voice copy. Pure,
+    /// so tests pin both.
+    nonisolated static func emptyTranscriptMessage(transcriptionAbandoned: Bool) -> String {
+        transcriptionAbandoned
+            ? String(localized: "Transcription timed out. Nothing was transcribed or pasted.")
+            : String(localized: "Didn't catch that. Nothing was transcribed.")
+    }
 
     /// Whether a passed soft deadline extends again. Extension needs a
     /// progress source, progress since the last check, and room under

@@ -496,7 +496,14 @@ final class WhisperEngine: @unchecked Sendable {
                                              beam: beam, initialPrompt: prompt, abortFlag: abort)
             }.value
         }
+        // Pass boundaries in diag (QA12): a long decode must name the
+        // pass it sits in, so the last line before a stall says where
+        // the time goes.
+        let mainClock = Date()
+        yapdiag(String(format: "whisper pass: main start (%.1fs audio)", Double(audio.count) / WhisperEngine.sampleRate))
         var text = try await decode(audio, .adaptive)
+        yapdiag(String(format: "whisper pass: main done in %.2fs (%d chars)",
+                       Date().timeIntervalSince(mainClock), text.count))
         // NOT-FULLY-HEARD detection: the mic recorded clearly active speech for N seconds but
         // the transcript's word count doesn't plausibly cover it (or came back empty). One
         // rescue pass with a stronger lift - whichever result covers more speech wins.
@@ -512,7 +519,11 @@ final class WhisperEngine: @unchecked Sendable {
                 // ADOPTED if it recovers more words. Beam-5 here would double its cost for
                 // a pass that usually loses - the accuracy comes from the main pass; this
                 // one's value is the extra gain lift, not the decoder.
+                let rescueClock = Date()
+                yapdiag("whisper pass: speech rescue start")
                 let second = (try? await decode(rescued, .greedyOnly)) ?? ""
+                yapdiag(String(format: "whisper pass: speech rescue done in %.2fs (%d chars)",
+                               Date().timeIntervalSince(rescueClock), second.count))
                 let secondWords = second.split { $0.isWhitespace || $0.isNewline }.count
                 if secondWords > words, !Self.isSilenceHallucination(second) {
                     yapdiag("speech rescue: adopted second pass (\(secondWords) vs \(words) words)")
@@ -544,7 +555,11 @@ final class WhisperEngine: @unchecked Sendable {
             yapdiag(String(format: "rate: fast envelope (%.1f peaks/s) - trying a 1.22x-stretched pass", envRate))
             // GREEDY: a speculative candidate (adopted only if it recovers more words). The
             // time-stretch is what helps fast speech, not the beam - keep it cheap.
+            let rateClock = Date()
+            yapdiag("whisper pass: rate rescue start")
             let second = (try? await decode(slowed, .greedyOnly)) ?? ""
+            yapdiag(String(format: "whisper pass: rate rescue done in %.2fs (%d chars)",
+                           Date().timeIntervalSince(rateClock), second.count))
             let secondWords = second.split { $0.isWhitespace || $0.isNewline }.count
             if secondWords > wordsNow, !Self.isSilenceHallucination(second), !Self.isNonSpeechAnnotation(second) {
                 yapdiag("rate: adopted stretched pass (\(secondWords) vs \(wordsNow) words)")
@@ -1211,12 +1226,19 @@ final class WhisperEngine: @unchecked Sendable {
         yapdiag(String(format: "whisper: %.1fs cut at pauses into %d windows", Double(audio.count) / sampleRate, pieces.count))
         let minSamples = Int(sampleRate * 1.2)
         var parts: [String] = []
-        for range in pieces {
+        for (index, range) in pieces.enumerated() {
             if abortFlag?.aborted == true { break }
             var piece = Array(audio[range])
             if piece.count < minSamples { piece.append(contentsOf: repeatElement(0, count: minSamples - piece.count)) }
+            // Per-window boundaries (QA12): inside a multi-window
+            // decode the last line names the window in flight.
+            let windowClock = Date()
+            yapdiag(String(format: "whisper window %d/%d start (%.1fs)", index + 1, pieces.count,
+                           Double(piece.count) / sampleRate))
             let text = try decodeWindow(modelPath: modelPath, audio: piece, language: language,
                                         beam: beam, initialPrompt: initialPrompt, abortFlag: abortFlag)
+            yapdiag(String(format: "whisper window %d/%d done in %.2fs (%d chars)", index + 1, pieces.count,
+                           Date().timeIntervalSince(windowClock), text.count))
             if !text.isEmpty { parts.append(text) }
         }
         return parts.joined(separator: " ")
@@ -1282,6 +1304,15 @@ final class WhisperEngine: @unchecked Sendable {
         // paren"), so nothing a user dictates is lost.
         params.suppress_nst = true
         params.no_timestamps = true
+        // TOKEN CAP (QA12): with no timestamps the seek never advances
+        // until a segment ends, and the default max_tokens of 0 lets
+        // the token loop run to the full text context on noise that
+        // never emits an end token - one beam decode could pin the
+        // CPU for minutes inside a single 30 s window. 2000 tokens is
+        // an order of magnitude past the fastest plausible speech in
+        // one window, so real dictation never truncates; the loop now
+        // has a hard ceiling instead.
+        params.max_tokens = 2000
         params.n_threads = Int32(max(2, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
 
         let langCString = strdup(language)
