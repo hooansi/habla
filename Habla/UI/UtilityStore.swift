@@ -34,6 +34,11 @@ final class UtilityStore {
         case idle, transcribing, polishing
     }
     var fileStage: FileStage = .idle
+    /// Identity of the current accepted file load. An accepted load bumps
+    /// it. A card cancel bumps it again. A job tail writes only while its
+    /// captured id stays current. A late completion from an abandoned
+    /// load therefore writes nothing and clears nothing (QA8).
+    private(set) var fileLoadID = 0
     /// Why the last file polish fell back to the raw transcript. Nil for a
     /// cleaned result or a raw-by-mode load. The card shows the reason.
     var fileFallback: String?
@@ -60,11 +65,31 @@ final class UtilityStore {
             return false
         }
         invalidateDownstreamOutputs()
+        fileLoadID += 1
         fileOutput = ""
         fileError = nil
         fileFallback = nil
         fileStage = .idle
         return true
+    }
+
+    /// Whether `id` is still the current accepted load. A job captures the
+    /// id at load start. It checks the id before it writes a result, an
+    /// error, or the busy state. A stale id means a cancel or a newer load
+    /// owns the card now. The stale tail must do nothing (QA8).
+    func fileLoadStillCurrent(_ id: Int) -> Bool {
+        id == fileLoadID
+    }
+
+    /// Resolve the busy load as cancelled. The card frees at once. The
+    /// error names the cancel. Nothing was saved. No transcript shows.
+    /// The id bump kills the in-flight tail even if its stage work later
+    /// returns a value. The controller job abandon runs beside this call.
+    func cancelFileLoad() {
+        fileLoadID += 1
+        fileBusy = false
+        fileStage = .idle
+        fileError = String(localized: "Transcription cancelled — nothing saved.")
     }
 
     /// The drop zone busy label for the current stage. Transcribing covers

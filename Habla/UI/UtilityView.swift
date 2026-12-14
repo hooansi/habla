@@ -291,6 +291,15 @@ struct UtilityView: View {
             HStack(spacing: Space.m) {
                 aiModePicker(selection: $utility.fileModeID, includeRaw: true)
                 Spacer(minLength: Space.s)
+                // Cancel stays enabled while the load runs. Choose File
+                // stays disabled. A wedged decode must not trap the card
+                // with no way out (QA8).
+                if utility.fileBusy {
+                    Button(role: .destructive) { cancelFileLoad() } label: {
+                        Label("Cancel", systemImage: "xmark").frame(minWidth: 96)
+                    }
+                    .buttonStyle(.solidSecondary)
+                }
                 Button { chooseFile() } label: {
                     Label("Choose File\u{2026}", systemImage: "folder").frame(minWidth: 96)
                 }
@@ -546,19 +555,43 @@ struct UtilityView: View {
         utility.fileError = nil
         utility.fileStage = .transcribing
         utility.fileBusy = true
+        let loadID = utility.fileLoadID
         Task {
             do {
                 let outcome = try await controller.transcribe(fileURL: url, mode: selected) { stage in
+                    guard utility.fileLoadStillCurrent(loadID) else { return }
                     utility.noteFileStage(stage)
+                }
+                // A cancel bumps the load id. A late completion from the
+                // abandoned load must write nothing (QA8).
+                guard utility.fileLoadStillCurrent(loadID) else {
+                    yapdiag("utilityFile: late completion dropped after cancel; nothing written")
+                    return
                 }
                 utility.fileOutput = outcome.text
                 utility.fileFallback = outcome.rawFallbackReason
+                utility.fileStage = .idle
+                utility.fileBusy = false
             } catch {
+                guard utility.fileLoadStillCurrent(loadID) else {
+                    yapdiag("utilityFile: late failure dropped after cancel; nothing written")
+                    return
+                }
                 utility.fileError = (error as? LocalizedError)?.errorDescription ?? String(localized: "Couldn't transcribe that file.")
+                utility.fileStage = .idle
+                utility.fileBusy = false
             }
-            utility.fileStage = .idle
-            utility.fileBusy = false
         }
+    }
+
+    /// Cancel the busy file load from the card. The controller gate
+    /// abandon makes the stage race throw cancelled. The store bump
+    /// makes the pending tail inert. The card resolves at once. Nothing
+    /// saves. The clipboard stays untouched (QA8).
+    private func cancelFileLoad() {
+        controller.cancelUtilityFileJob()
+        utility.cancelFileLoad()
+        yapdiag("utilityFile: cancelled from card; nothing saved")
     }
 
     private func runAction() {

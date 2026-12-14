@@ -131,6 +131,15 @@ final class DictationController {
     /// show the mini pill for the whole job (QA7 L-b). Cancel reads it
     /// to name the abandonment (QA7 L-c).
     private(set) var isFileTranscription = false
+    /// Identity of the in-flight Utility file job. The gate is thread
+    /// safe. The stage races poll it from detached tasks. A Utility job
+    /// sets no phase and no panel. It runs on its own engine. The busy
+    /// guard in `cancel()` cannot see it (QA8). The gate gives `cancel()`
+    /// a second entry that reaches the job.
+    private let utilityFileJobGate = UtilityFileJobGate()
+    /// True while a Utility file job runs. Read from the gate, so the
+    /// flag cannot drift from the job identity.
+    var isUtilityFileTranscribing: Bool { utilityFileJobGate.isActive }
     /// History records currently being regenerated (drives the row spinner), and the last one
     /// that just finished (drives the brief green "updated" flash in History).
     private(set) var regeneratingIDs: Set<UUID> = []
@@ -1967,7 +1976,20 @@ final class DictationController {
 
     func cancel() {
         guard !isPreviewInstance else { return }   // preview panels are inert
-        guard isBusy || startInFlight else { return }
+        // A Utility file job runs outside the dictation phase. The busy
+        // guard below cannot see it. It used to return at once, so the
+        // panel cancel, Escape path, and debug cancel all missed the job
+        // (QA8 wedge). Abandon the job first. Its stage race then throws
+        // cancelled and the card resolves. A decode parked inside
+        // AVAssetReader may keep running on its thread. The race drops
+        // its late result. Nothing saves from it.
+        let abandonedUtilityJob = abandonUtilityFileJobIfActive()
+        guard isBusy || startInFlight else {
+            if abandonedUtilityJob {
+                flashStatus(String(localized: "Transcribe cancelled — nothing saved."))
+            }
+            return
+        }
         // A picker file job names its abandonment in the status strip
         // (QA7 L-c). Its session bump below stops the job task.
         let wasFileJob = isFileTranscription
@@ -3190,6 +3212,83 @@ final class DictationController {
         }
     }
 
+    /// Budget for the Utility decode stage. A healthy decode of a short
+    /// speech file takes under a second (QA8 sample). Long files decode
+    /// far faster than real time. 120s only ever fires on a hang, such as
+    /// a thread parked inside AVAssetReader (QA8). Whisper gets no budget:
+    /// a long file transcribes for minutes by design. Cancel still stops
+    /// a Utility job at any stage.
+    static let utilityDecodeBudgetSeconds: Double = 120
+
+    /// How a raced Utility file stage ended.
+    enum FileLoadOutcome<T> {
+        case value(T)
+        case timedOut
+        case cancelled
+        case failed(Error)
+    }
+
+    /// Why a Utility file job stopped without a result. The card shows
+    /// the description as its error. A cancel promises no save. A decode
+    /// timeout names the file and the budget.
+    enum UtilityFileJobError: LocalizedError {
+        case cancelled
+        case decodeTimedOut(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .cancelled:
+                String(localized: "Transcription cancelled — nothing saved.")
+            case .decodeTimedOut(let name):
+                String(localized: "Couldn't read \(name). Decoding timed out after \(Int(DictationController.utilityDecodeBudgetSeconds)) seconds; nothing was saved. The file may be damaged, or in a format Habla cannot read.")
+            }
+        }
+    }
+
+    /// Race one Utility file stage against a deadline and the job gate.
+    /// First finisher wins. The gate watcher polls `isLive`. A dead job
+    /// resolves as cancelled at once. The deadline resolves as timedOut
+    /// when the caller sets one. The loser task is cancelled. That stop
+    /// is cooperative only. A decode parked inside a synchronous
+    /// AVAssetReader call may keep running on its thread. Its late
+    /// result still loses: the gate drops every resume after the first.
+    /// The caller then throws. No transcript, clipboard, or History
+    /// write can come from the abandoned stage (QA8).
+    nonisolated static func fileLoadOutcome<T: Sendable>(deadlineSeconds: Double?,
+                                                         isLive: @escaping @Sendable () -> Bool,
+                                                         work: @escaping @Sendable () async throws -> T) async -> FileLoadOutcome<T> {
+        let gate = ResumeGate<FileLoadOutcome<T>>()
+        return await withCheckedContinuation { continuation in
+            let workTask = Task.detached {
+                do {
+                    gate.resume(continuation, with: .value(try await work()))
+                } catch {
+                    gate.resume(continuation, with: .failed(error))
+                }
+            }
+            if let deadlineSeconds {
+                Task.detached {
+                    try? await Task.sleep(nanoseconds: UInt64(deadlineSeconds * 1_000_000_000))
+                    if gate.resume(continuation, with: .timedOut) {
+                        workTask.cancel()
+                        yapdiag("utilityFile: stage timed out after \(Int(deadlineSeconds))s; work task cancelled, late result quarantined")
+                    }
+                }
+            }
+            Task.detached {
+                while !gate.isResumed {
+                    if !isLive() {
+                        if gate.resume(continuation, with: .cancelled) {
+                            workTask.cancel()
+                        }
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 25_000_000)
+                }
+            }
+        }
+    }
+
     /// The usedAI flag a history record carries: true only when an AI mode's
     /// cleanup actually produced the final text. Either engine counts (Apple
     /// Intelligence or the bundled/downloaded GGUF); a mode that merely could
@@ -3587,22 +3686,138 @@ final class DictationController {
         start()
     }
 
+    /// Abandon the active Utility file job, if any. Return true when a
+    /// job died. The card Cancel button calls this. It touches no
+    /// dictation state. `cancel()` calls the same helper, then runs the
+    /// dictation cancel when a dictation is busy (QA8).
+    @discardableResult
+    func cancelUtilityFileJob() -> Bool {
+        abandonUtilityFileJobIfActive()
+    }
+
+    /// Kill the active Utility job at the gate. The stage races see a
+    /// dead job and throw cancelled. The card then resolves. A stage
+    /// parked in synchronous work may keep running on its thread. Its
+    /// late result still loses its race and writes nothing (QA8).
+    private func abandonUtilityFileJobIfActive() -> Bool {
+        guard utilityFileJobGate.abandonActive() else { return false }
+        yapdiag("utilityFile: job abandoned by cancel; a parked stage may keep running, its late result is quarantined")
+        return true
+    }
+
     /// Transcribe a media file and RETURN the finished text (dictionaries + AI + commands) rather
     /// than inserting it. Used by the Utility hub, which shows the result in-app. Runs on its own
     /// engine so it doesn't disturb the live-dictation state. Whisper runs without a budget.
     /// The polish stage runs inside the 30s cleanup budget. On timeout the caller gets the raw
     /// transcript plus the reason. `onStage` reports transcribing, then polishing.
+    ///
+    /// The job registers with the gate at entry. Each stage races the
+    /// gate. Cancel resolves the race at once. The decode stage also
+    /// races a generous deadline (QA8). A thread parked inside
+    /// AVAssetReader cannot be interrupted from here. Honest limit: the
+    /// work task is cancelled, but a synchronous decode may run on or
+    /// park forever. The race already resolved, so its late result
+    /// cannot reach the card, the clipboard, or History. Diag logs each
+    /// stage start and done, so a wedge names its last stage.
     func transcribe(fileURL url: URL, mode: Mode, onStage: ((FileStage) -> Void)? = nil) async throws -> PreviewOutcome {
+        let job = utilityFileJobGate.begin()
+        defer { utilityFileJobGate.finish(job) }
+        let gate = utilityFileJobGate
+        let isLive: @Sendable () -> Bool = { gate.isLive(job) }
+        func ensureLive() throws {
+            guard gate.isLive(job) else { throw UtilityFileJobError.cancelled }
+        }
+
         onStage?(.transcribing)
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
         let engine = makeEngine(for: mode, livePreview: false)
-        try await engine.beginSession(localeIdentifier: locale) { _ in }
-        try await MediaAudioDecoder.decode(url: url) { engine.append($0) }
-        let raw = try await engine.endSession()
+        let name = url.lastPathComponent
+
+        yapdiag("utilityFile: decode start \(name)")
+        let decodeClock = Date()
+        switch await Self.fileLoadOutcome(deadlineSeconds: Self.utilityDecodeBudgetSeconds, isLive: isLive, work: {
+            try await engine.beginSession(localeIdentifier: locale) { _ in }
+            // The synchronous AVAssetReader decode can park forever inside
+            // copyNextSampleBuffer (QA8). Run it on a GCD thread, never the
+            // cooperative pool: blocked cooperative threads starve the
+            // watchdog and gate watcher themselves (lane proof: two parked
+            // decodes, no timeout fired). If the race already resolved, the
+            // late resume here loses at the gate and writes nothing.
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        try MediaAudioDecoder.decodeBlocking(url: url) { engine.append($0) }
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        }) {
+        case .value:
+            yapdiag(String(format: "utilityFile: decode done in %.2fs", Date().timeIntervalSince(decodeClock)))
+        case .timedOut:
+            yapdiag("utilityFile: decode timed out after \(Int(Self.utilityDecodeBudgetSeconds))s; job abandoned, late decode result quarantined")
+            Task { await engine.cancel() }
+            throw UtilityFileJobError.decodeTimedOut(name)
+        case .cancelled:
+            yapdiag("utilityFile: cancelled during decode; nothing saved")
+            Task { await engine.cancel() }
+            throw UtilityFileJobError.cancelled
+        case .failed(let error):
+            throw error
+        }
+        try ensureLive()
+
+        yapdiag("utilityFile: whisper start \(name)")
+        let whisperClock = Date()
+        let raw: String
+        switch await Self.fileLoadOutcome(deadlineSeconds: nil, isLive: isLive, work: {
+            try await engine.endSession()
+        }) {
+        case .value(let text):
+            raw = text
+            yapdiag(String(format: "utilityFile: whisper done in %.2fs (raw %d chars)", Date().timeIntervalSince(whisperClock), raw.count))
+        case .timedOut:
+            // No deadline is set for this stage. The case stays for the
+            // shared outcome type. Treat it as a dead job.
+            yapdiag("utilityFile: whisper stage ended timedOut with no deadline set; nothing saved")
+            throw UtilityFileJobError.cancelled
+        case .cancelled:
+            yapdiag("utilityFile: cancelled during whisper; nothing saved")
+            Task { await engine.cancel() }
+            throw UtilityFileJobError.cancelled
+        case .failed(let error):
+            throw error
+        }
+        try ensureLive()
         guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw TranscriptionError.unavailable(String(localized: "No speech was found in \(url.lastPathComponent)."))
         }
-        return await polishOutcome(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode)), onStage: onStage)
+
+        yapdiag("utilityFile: polish start \(name)")
+        let polishClock = Date()
+        let outcome: PreviewOutcome
+        switch await Self.fileLoadOutcome(deadlineSeconds: nil, isLive: isLive, work: {
+            await self.polishOutcome(raw, mode: mode, context: TransformContext(userName: self.promptUserName(for: mode)), onStage: onStage)
+        }) {
+        case .value(let result):
+            outcome = result
+            yapdiag(String(format: "utilityFile: polish done in %.2fs", Date().timeIntervalSince(polishClock)))
+        case .timedOut:
+            yapdiag("utilityFile: polish stage ended timedOut with no deadline set; nothing saved")
+            throw UtilityFileJobError.cancelled
+        case .cancelled:
+            // Honest limit: the outer task cancel cannot reach the
+            // cleanup generation. It runs to its own 30s budget. The
+            // race already resolved, so its output is dropped here.
+            yapdiag("utilityFile: cancelled during polish; nothing saved")
+            throw UtilityFileJobError.cancelled
+        case .failed(let error):
+            throw error
+        }
+        try ensureLive()
+        return outcome
     }
 
     /// Speak a short status to VoiceOver / used to surface selection-editing feedback.
@@ -3739,11 +3954,77 @@ private final class ResumeGate<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var resumed = false
 
-    func resume(_ continuation: CheckedContinuation<Value, Never>, with value: Value) {
+    /// True when this call won the race and resumed the continuation.
+    /// Losers must stay silent: a deadline that loses to a just-in-time
+    /// value must not log a timeout that never fired (QA8 lane diag).
+    @discardableResult
+    func resume(_ continuation: CheckedContinuation<Value, Never>, with value: Value) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard !resumed else { return }
+        guard !resumed else { return false }
         resumed = true
         continuation.resume(returning: value)
+        return true
+    }
+
+    /// True after the first resume. Race watchers poll it to stop.
+    var isResumed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return resumed
+    }
+}
+
+/// Thread-safe identity of the in-flight Utility file job. `begin()`
+/// starts a job. `abandonActive()` kills it. `isLive(_:)` says whether
+/// a captured id still owns the job. A stale id never becomes live
+/// again. Stage races poll `isLive` from detached tasks. The card
+/// Cancel button and `cancel()` both call `abandonActive()` (QA8).
+final class UtilityFileJobGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var currentID = 0
+    private var active = false
+
+    /// True while a job runs.
+    var isActive: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active
+    }
+
+    /// Start a job. Return its id. The caller keeps the id for polls.
+    func begin() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        currentID += 1
+        active = true
+        return currentID
+    }
+
+    /// Kill the active job, if any. Return true when a job died. The id
+    /// bump keeps the dead id dead after the next `begin()`.
+    @discardableResult
+    func abandonActive() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard active else { return false }
+        active = false
+        currentID += 1
+        return true
+    }
+
+    /// Whether `id` is the live job right now.
+    func isLive(_ id: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active && id == currentID
+    }
+
+    /// End a finished job. A stale finish changes nothing. A new job
+    /// keeps its live state.
+    func finish(_ id: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        if active, id == currentID { active = false }
     }
 }
