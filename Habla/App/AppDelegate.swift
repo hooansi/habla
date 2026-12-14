@@ -313,15 +313,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // and open the menu bar popover, from the shell (debug builds only).
         dnc.addObserver(forName: .init("yap.debug.goto"), object: nil, queue: .main) { [weak self] note in
             if let raw = note.object as? String {
-                // A closed main window comes back for the screenshot, ordered front without
-                // activating the app (no focus stolen from whatever the user is doing).
-                if let self, let window = mainWindows.first, !window.isVisible {
-                    window.orderFront(nil)
-                } else if let self, mainWindows.isEmpty {
-                    _ = self.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)   // closed window: recreate it
-                }
                 let canonical = AppDestination.allCases.first { $0.rawValue.caseInsensitiveCompare(raw) == .orderedSame }?.rawValue ?? raw
-                NotificationCenter.default.post(name: .yapShowDestination, object: canonical)
+                // Restore and navigate as the popover Open window path does.
+                // A closed main window is destroyed. Only the reopen event
+                // in showMainWindow recreates it. Then it posts the destination.
+                self?.showMainWindow(destination: .yapShowDestination, object: canonical)
             }
         }
         dnc.addObserver(forName: .init("yap.debug.hidewindow"), object: nil, queue: .main) { [weak self] _ in

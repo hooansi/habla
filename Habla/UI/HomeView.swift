@@ -248,7 +248,7 @@ struct HomeView: View {
                         ? String(localized: "Across 1 dictation")
                         : String(localized: "Across \(stats.dictations) dictations"))
                 tile(label: String(localized: "Time speaking"),
-                     value: "\(stats.speakingMinutes)M", unit: String(format: "%02dS", stats.speakingSeconds),
+                     value: Stats.duration(Double(stats.speakingMinutes * 60 + stats.speakingSeconds)), unit: nil,
                      caption: String(localized: "Short bursts, all day"))
                 tile(label: String(localized: "Pace"),
                      value: stats.paceWPM > 0 ? "\(stats.paceWPM)" : "–", unit: "WPM",
@@ -638,7 +638,9 @@ struct HomeView: View {
     }
 }
 
-/// The four Today numbers, from today's records only. Pure. Tests pin it.
+/// The four Today numbers, from today's delivered records only. Pure.
+/// Tests pin it. Cancelled rows archive in History and count nowhere,
+/// as in Statistics (QA11 M1).
 struct TodayStats: Equatable {
     var words = 0
     var dictations = 0
@@ -649,10 +651,10 @@ struct TodayStats: Equatable {
 
     init(records: [DictationRecord], now: Date, calendar: Calendar = .current) {
         let start = calendar.startOfDay(for: now)
-        let todays = records.filter { $0.date >= start && $0.date <= now }
+        let todays = records.filter { $0.date >= start && $0.date <= now && $0.isDelivered }
         dictations = todays.count
         words = todays.reduce(0) { $0 + $1.finalText.split(whereSeparator: \.isWhitespace).count }
-        let seconds = todays.reduce(0.0) { $0 + $1.durationSeconds }
+        let seconds = todays.reduce(0.0) { $0 + max(0, $1.durationSeconds) }
         speakingMinutes = Int(seconds) / 60
         speakingSeconds = Int(seconds) % 60
         if seconds > 0 {
