@@ -169,10 +169,34 @@ final class DictationSafetyTests: XCTestCase {
     }
 
     func testOneLoudMomentIsRawVoice() {
-        // A short utterance in a long hold: percentiles stay at the floor,
-        // the peak alone carries the evidence.
-        let stats = RawLevelStats(peak: 0.05, floor: 0.001, peak92: 0.002, activeSeconds: 0.3)
-        XCTAssertTrue(DictationController.rawVoicePresent(stats))
+        // A loud stretch in a long hold: percentiles stay at the floor, so
+        // the loud clause carries it. QA13 deliberate pin change: the loud
+        // clause now also needs sustained active time. A loud moment with
+        // only a spike of active time is noise evidence, not speech: see
+        // testSpikeOnlyNoiseHasNoRawVoice. Real loud speech sustains.
+        let stats = RawLevelStats(peak: 0.05, floor: 0.001, peak92: 0.002, activeSeconds: 1.2)
+        XCTAssertTrue(DictationController.rawVoicePresent(stats),
+                      "loud peak with sustained active time is voice, percentiles at the floor or not")
+    }
+
+    func testSpikeOnlyNoiseHasNoRawVoice() {
+        // QA13 shape: one noise spike (raw peak 0.0339 in the diag) over a
+        // flat floor. The peak crosses the loud line, but no sustained
+        // evidence stands behind it: the envelope sits at the floor and
+        // active time is one spike. The gate must hold; whisper invents
+        // fluent text from exactly this shape.
+        let stats = RawLevelStats(peak: 0.0339, floor: 0.0040, peak92: 0.0050, activeSeconds: 0.05)
+        XCTAssertFalse(DictationController.rawVoicePresent(stats),
+                       "a single spike with no sustained activity is not voice evidence")
+    }
+
+    func testLoudFlatNoiseHasNoRawVoice() {
+        // Constant loud noise: the peak is high all session, the envelope
+        // never rises above its own floor, and no buffer clears the active
+        // gate (2.5x the floor). Loud alone is not voice.
+        let stats = RawLevelStats(peak: 0.06, floor: 0.045, peak92: 0.05, activeSeconds: 0)
+        XCTAssertFalse(DictationController.rawVoicePresent(stats),
+                       "loud flat noise carries no envelope and no active time")
     }
 
     func testSamePeakDecidesByEnvelopeNotPeakAlone() {
