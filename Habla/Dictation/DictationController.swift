@@ -1227,6 +1227,16 @@ final class DictationController {
         return frontmostPID != selfPID
     }
 
+    /// Whether delivery must send a fresh activation nudge to a known target
+    /// before it posts keys, as a pure pid decision. Frontmost equality alone
+    /// is not enough: after a dictation session the target can read as
+    /// frontmost while its key window does not take posted keys, and the
+    /// palette path proves a nudge (yield + activateIgnoringOtherApps) lands
+    /// the same paste. So every known target gets the nudge.
+    nonisolated static func mustActivateBeforePost(frontmostPID: Int32?, targetPID: Int32?) -> Bool {
+        targetPID != nil
+    }
+
     /// The History outcome for a delivery, mapped from what `deliver` actually
     /// did — never from the target/method guess. A clipboard-only method used
     /// to fall through both mappings and record "pasted" for text that was
@@ -1335,29 +1345,36 @@ final class DictationController {
             : String(localized: "Cancel and discard")
     }
 
-    /// Bring `app` to the front and wait (up to ~1.2s, with a second nudge) until it actually is,
-    /// so a paste/type can't miss. Returns true once it's frontmost (or already was).
+    /// Bring `app` to the front and wait (up to ~1.2s, with re-nudges) until it actually is,
+    /// so a paste/type can't miss. Returns true once it reads frontmost.
+    /// The nudge fires even when `app` already reads frontmost: frontmost
+    /// equality says nothing about key-window readiness after a dictation
+    /// session, and the palette path (yield + activateIgnoringOtherApps)
+    /// lands the same paste where a bare already-frontmost check posted keys
+    /// into the void. Mirrors `AppDelegate.waitUntilFrontmost`.
     private func activate(_ app: NSRunningApplication) async -> Bool {
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return true }
-        // Cooperative activation: when Habla itself is the active app (the user clicked
-        // its window or the panel's button), hand activation over explicitly; a bare
-        // activate() from the active app is refused on macOS 14 and later.
-        if NSApp.isActive { NSApp.yieldActivation(to: app) }
-        app.activate()
+        func nudge() {
+            // Cooperative activation (macOS 14+): hand activation over explicitly;
+            // a bare activate() from the active app is refused, and a yield from
+            // an inactive app is harmless. Always yield, always nudge.
+            if #available(macOS 14.0, *) { NSApp.yieldActivation(to: app) }
+            app.activate(options: [.activateIgnoringOtherApps])
+        }
+        guard Self.mustActivateBeforePost(
+            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            targetPID: app.processIdentifier) else { return true }
+        nudge()
         for attempt in 0..<48 {
-            try? await Task.sleep(nanoseconds: 25_000_000)
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
                 // Frontmost is necessary but not sufficient: give the key window a beat to
                 // actually accept events before any keystroke is posted.
                 try? await Task.sleep(nanoseconds: 60_000_000)
                 return true
             }
-            if attempt == 20 {   // second nudge halfway through
-                if NSApp.isActive { NSApp.yieldActivation(to: app) }
-                app.activate()
-            }
+            if attempt == 16 || attempt == 32 { nudge() }   // re-nudges
+            try? await Task.sleep(nanoseconds: 25_000_000)
         }
-        return false
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
     }
 
     // MARK: Review before insert
@@ -2121,6 +2138,37 @@ final class DictationController {
             fakeMic = nil
             yapdiag("fakemic: off")
         }
+    }
+
+    /// Lane repro assist (debug hook `yap.debug.fakefinish`, object = the
+    /// canned transcript). Guest microphones capture silence, so the raw
+    /// silence gate stops every lane dictation before delivery and no
+    /// delivery gate can be exercised there. This runs the same stop tail
+    /// `stop()` runs after a decode (capture ends, the surround pre-read
+    /// starts, the engine session is cancelled detached like the silence
+    /// path), then calls the real `finish()` with the canned text. Every
+    /// delivery gate inside `finish()` and `TextInserter` runs for real.
+    func debugFinishWithCannedText(_ canned: String) async {
+        guard phase == .recording, !isFinishing else {
+            yapdiag("fakefinish: ignored (phase=\(phase.userFacingLabel) finishing=\(isFinishing))")
+            return
+        }
+        stopAutoStopMonitor()
+        onRecordingDidStop?()
+        isFinishing = true
+        setPhase(.transcribing)
+        announce(String(localized: "Transcribing"))
+        recorder.stop()
+        recordingEndedAt = Date()
+        if sessionSurroundTask == nil, settings.adaptToSurroundings,
+           deliveryTargetIsFrontmost() {
+            sessionSurroundTask = Task { @MainActor in await InsertionContext.readSurroundings(patient: true) }
+        }
+        if let eng = engine {
+            Task { await eng.cancel() }   // detached, like the silence-gate path in stop()
+        }
+        yapdiag("fakefinish: delivering canned text len=\(canned.count) to finish()")
+        await finish(sid: sessionID, raw: canned, final: canned)
     }
     #endif
 

@@ -39,6 +39,18 @@ final class QA3DeliveryTests: XCTestCase {
                       "no target + another app in front: paste there as before")
     }
 
+    // MARK: mustActivateBeforePost (classic paste vanished with no gate refused)
+
+    func testMustActivateBeforePostNudgesKnownTargetEvenWhenFrontmost() {
+        // Proven lane case: target already frontmost, no delivery gate
+        // refused, keys posted, nothing landed. The nudge must still fire.
+        XCTAssertTrue(DictationController.mustActivateBeforePost(frontmostPID: 42, targetPID: 42))
+        XCTAssertTrue(DictationController.mustActivateBeforePost(frontmostPID: 7, targetPID: 42))
+        XCTAssertTrue(DictationController.mustActivateBeforePost(frontmostPID: nil, targetPID: 42))
+        XCTAssertFalse(DictationController.mustActivateBeforePost(frontmostPID: 42, targetPID: nil))
+        XCTAssertFalse(DictationController.mustActivateBeforePost(frontmostPID: nil, targetPID: nil))
+    }
+
     // MARK: Escape tap (M2 hold-mode)
 
     func testEscapeTapLeavesBareEscapeToCarbon() {

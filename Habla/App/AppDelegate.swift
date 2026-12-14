@@ -589,6 +589,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.fakemic"), object: nil, queue: .main) { [weak self] note in
             self?.state.controller.setFakeMic(active: (note.object as? String) != "off")
         }
+        // Feed a canned transcript into the real finish() delivery path.
+        // Object: the transcript text. Lane repro assist: guest mics
+        // capture silence, so stop() would never reach delivery there.
+        dnc.addObserver(forName: .init("yap.debug.fakefinish"), object: nil, queue: .main) { [weak self] note in
+            guard let self, let text = note.object as? String, !text.isEmpty else { return }
+            Task { @MainActor in await self.state.controller.debugFinishWithCannedText(text) }
+        }
         dnc.addObserver(forName: .init("yap.debug.pauseoff"), object: nil, queue: .main) { [weak self] _ in
             self?.state.settings.pauseMediaDuringDictation = false
             muffleNote("debug hook: pause off for muffle test")
