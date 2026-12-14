@@ -274,6 +274,13 @@ struct MenuBarView: View {
         return stem + "\u{2026}"
     }
 
+    /// Whether a Recent row marks its record as cancelled.
+    /// History badges the same outcome (QA4 M1). The rule
+    /// stays in one place with the row badge.
+    static func showsCancelledMarker(outcome: String?) -> Bool {
+        DictationRow.showsCancelledBadge(outcome: outcome)
+    }
+
     // MARK: Recent
 
     private var recentSection: some View {
@@ -312,10 +319,22 @@ struct MenuBarView: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(stamp) · \(record.modeName) · \(ShellStatusBar.wordsText(words))")
-                    .font(NothingFont.mono(11))
-                    .foregroundStyle(NothingColor.soft)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("\(stamp) · \(record.modeName) · \(ShellStatusBar.wordsText(words))")
+                        .font(NothingFont.mono(11))
+                        .foregroundStyle(NothingColor.soft)
+                        .lineLimit(1)
+                    // Match History: a cancelled record must not
+                    // read as delivered (QA14 L2).
+                    if Self.showsCancelledMarker(outcome: record.outcome) {
+                        Text(String(localized: "Cancelled"))
+                            .font(NothingFont.mono(11))
+                            .foregroundStyle(NothingColor.alert)
+                            .padding(.horizontal, 8).padding(.vertical, 1)
+                            .overlay(Capsule().strokeBorder(NothingColor.alert, lineWidth: 1))
+                            .lineLimit(1)
+                    }
+                }
             }
             Button {
                 TextInserter.setClipboard(record.finalText)

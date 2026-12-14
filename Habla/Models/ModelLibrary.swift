@@ -51,6 +51,16 @@ final class ModelLibrary {
     var speechModels: [ModelInfo] { catalog.filter { $0.kind == .speech } }
     var languageModels: [ModelInfo] { catalog.filter { $0.kind == .language } }
 
+    // The AI Models page libraries. These lists hold catalog
+    // models only. A user model stays in the catalog for the
+    // pickers, and lists once under "Your own models" (QA14).
+    var librarySpeechModels: [ModelInfo] {
+        speechModels.filter { !downloads.isBundled($0) && !isUserModel($0) }
+    }
+    var libraryLanguageModels: [ModelInfo] {
+        languageModels.filter { !downloads.isBundled($0) && !isUserModel($0) }
+    }
+
     func model(id: String) -> ModelInfo? { catalog.first { $0.id == id } }
 
     /// The first Whisper speech model that is actually on disk, so dictation still works when
