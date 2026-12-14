@@ -1480,6 +1480,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let c = state.controller
         guard !c.isBusy, !c.isProcessing else {
             yapdiag("quickEdit: beginQuickEdit BLOCKED (isBusy=\(c.isBusy) isProcessing=\(c.isProcessing))")
+            // Name a wedged cleanup engine in the card itself (QA13): the
+            // blocked press must answer, not silently do nothing.
+            if let reason = LlamaEngine.healthSnapshotNonBlocking().wedgedReason {
+                QuickEditWindow.shared.showInfo(DictationController.wedgedStatusText(reason: reason),
+                                                String(localized: "Your selection is safe. Restart Habla, then try again."))
+            }
             return
         }
         let target = NSWorkspace.shared.frontmostApplication
@@ -2152,7 +2158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let item = statusItem else { yapdiag("status: no item"); return }
         let frame = item.button?.window?.frame
         let notch = NSScreen.main?.auxiliaryTopLeftArea.map { "\(Int($0.maxX))-\(Int((NSScreen.main?.auxiliaryTopRightArea?.minX) ?? 0))" } ?? "none"
-        yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0))")
+        // Engine health rides along (QA13): the snapshot never blocks, so
+        // this hook answers even while a generation is parked.
+        let health = LlamaEngine.healthSnapshotNonBlocking()
+        let engineState = health.wedgedReason.map { "wedged(\($0))" }
+            ?? (health.generationInFlight ? "busy" : "idle")
+        yapdiag("status: visible=\(item.isVisible) windowFrame=\(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nil") notchGap=\(notch) screenW=\(Int(NSScreen.main?.frame.width ?? 0)) llama=\(engineState)")
     }
 
     /// Eased dot waveform state. A settle loop keeps refreshes coming

@@ -215,6 +215,17 @@ enum LlamaEngine {
         return inFlightGenerations > 0
     }
 
+    /// Non-blocking health snapshot for main-actor callers (status
+    /// hooks, toggle flashes). The plain readers take `lock`, which
+    /// sharedModel holds across a cold model load; a main-actor caller
+    /// must never wait behind that load (QA13). A failed try() reads as
+    /// busy with no wedge reason: an honest "engine busy", never a hang.
+    static func healthSnapshotNonBlocking() -> (wedgedReason: String?, generationInFlight: Bool) {
+        guard lock.try() else { return (nil, true) }
+        defer { lock.unlock() }
+        return (wedgedReasonStorage, inFlightGenerations > 0)
+    }
+
     static func beginGeneration() {
         lock.lock(); defer { lock.unlock() }
         inFlightGenerations += 1
