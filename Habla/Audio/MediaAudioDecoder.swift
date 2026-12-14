@@ -30,7 +30,47 @@ enum MediaAudioDecoder {
             }
         }
         defer { if let tempLink { try? FileManager.default.removeItem(at: tempLink) } }
+        try decodeResolved(readURL: readURL, asset: asset, track: track, name: url.lastPathComponent, onChunk: onChunk)
+    }
 
+    /// Synchronous twin of `decode(url:onChunk:)`. The caller runs it on a
+    /// GCD thread, never on the Swift cooperative pool: the AVAssetReader
+    /// path can park forever inside `copyNextSampleBuffer`, and blocked
+    /// cooperative threads starve every other task on the pool, watchdog
+    /// included (QA8 lane proof, two parked decodes). Track loading
+    /// bridges to the async API and waits here, off the pool.
+    static func decodeBlocking(url: URL, onChunk: (AVAudioPCMBuffer) -> Void) throws {
+        var readURL = url
+        var asset = AVURLAsset(url: url)
+        var track = loadTracksBlocking(asset)
+        var tempLink: URL?
+        if track == nil, let ext = sniffExtension(url: url) {
+            let link = FileManager.default.temporaryDirectory
+                .appendingPathComponent("yap-\(UUID().uuidString).\(ext)")
+            if (try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)) != nil {
+                tempLink = link
+                readURL = link
+                asset = AVURLAsset(url: link)
+                track = loadTracksBlocking(asset)
+            }
+        }
+        defer { if let tempLink { try? FileManager.default.removeItem(at: tempLink) } }
+        try decodeResolved(readURL: readURL, asset: asset, track: track, name: url.lastPathComponent, onChunk: onChunk)
+    }
+
+    private static func loadTracksBlocking(_ asset: AVURLAsset) -> AVAssetTrack? {
+        let semaphore = DispatchSemaphore(value: 0)
+        var track: AVAssetTrack?
+        Task {
+            track = try? await asset.loadTracks(withMediaType: .audio).first
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return track
+    }
+
+    private static func decodeResolved(readURL: URL, asset: AVURLAsset, track: AVAssetTrack?, name: String,
+                                       onChunk: (AVAudioPCMBuffer) -> Void) throws {
         var emitted = 0
         func emit(_ buffer: AVAudioPCMBuffer) { emitted += 1; onChunk(buffer) }
 
@@ -49,7 +89,7 @@ enum MediaAudioDecoder {
         do {
             try decodeViaAudioFile(url: readURL, onChunk: onChunk)
         } catch {
-            throw TranscriptionError.unavailable(String(localized: "No decodable audio was found in \(url.lastPathComponent)."))
+            throw TranscriptionError.unavailable(String(localized: "No decodable audio was found in \(name)."))
         }
     }
 
