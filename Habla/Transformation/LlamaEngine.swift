@@ -297,19 +297,49 @@ enum LlamaEngine {
         wedgedGenerationStorage = nil
     }
 
+    /// Rising token count for one generation. Reports fold to the
+    /// largest value seen, so a per-call restart never reads as a stall.
+    final class TokenProgress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage = 0
+        func record(_ value: Int) {
+            lock.lock(); storage = max(storage, value); lock.unlock()
+        }
+        var value: Int {
+            lock.lock(); defer { lock.unlock() }
+            return storage
+        }
+    }
+
     /// Poll a generation until it finishes, its token has been cancelled
-    /// for longer than `grace`, or it passes `hardLimit`. Past either bound
-    /// the watchdog marks the engine wedged by this generation. A finished
-    /// generation never marks anything: the normal timeout path stays
-    /// healthy. The poll stops after about 180s either way.
+    /// for longer than `grace`, or it makes no progress for `hardLimit`.
+    /// Progress (the same rising token count the interactive budget
+    /// extends on) resets the hard-limit clock: a generation that keeps
+    /// emitting stays healthy however long it runs, and only a parked
+    /// decode wedges. With no progress source the clock runs from the
+    /// arm time, as before. Past either bound the watchdog marks the
+    /// engine wedged by this generation. A finished generation never
+    /// marks anything: the normal timeout path stays healthy. The poll
+    /// lives past the longest interactive run (300s budget cap plus the
+    /// no-progress limit).
     static func armAbandonWatchdog(token: CancellationToken?, grace: Double, hardLimit: Double?,
+                                   progress: (@Sendable () -> Int)? = nil,
                                    isFinished: @escaping @Sendable () -> Bool, generation: Int) {
         Task.detached(priority: .utility) {
             let start = Date()
             var cancelSeenAt: Date?
-            for _ in 0..<720 {
+            var lastProgressValue = progress?() ?? 0
+            var lastProgressAt = start
+            for _ in 0..<1600 {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 if isFinished() { return }
+                if let progress {
+                    let current = progress()
+                    if current > lastProgressValue {
+                        lastProgressValue = current
+                        lastProgressAt = Date()
+                    }
+                }
                 if token?.isCancelled == true {
                     if cancelSeenAt == nil { cancelSeenAt = Date() }
                     if let cancelSeenAt, Date().timeIntervalSince(cancelSeenAt) > grace {
@@ -318,8 +348,8 @@ enum LlamaEngine {
                         return
                     }
                 }
-                if let hardLimit, Date().timeIntervalSince(start) > hardLimit {
-                    markWedged(reason: "a generation ran past \(Int(hardLimit))s without finishing",
+                if let hardLimit, Date().timeIntervalSince(lastProgressAt) > hardLimit {
+                    markWedged(reason: "a generation made no progress for \(Int(hardLimit))s",
                                generation: generation)
                     return
                 }
@@ -382,7 +412,9 @@ enum LlamaEngine {
 
     /// `onProgress` receives a rising per-call token count: prompt
     /// tokens decoded during prefill, then prompt plus emitted tokens
-    /// during generation. The interactive watchdog reads it (QA9 L2).
+    /// during generation. The abandon watchdog reads the same counter
+    /// (QA9 L2, QA10 L3): token flow holds the wedge off, however long
+    /// the generation runs.
     static func complete(modelPath: String, system: String, user: String,
                          draft: String? = nil, maxTokens: Int32 = 1024,
                          cancellation: CancellationToken? = nil,
@@ -393,8 +425,17 @@ enum LlamaEngine {
         if let reason = wedgedReason { throw LlamaError.wedged(reason: reason) }
         let generation = nextGenerationID()
         let finished = CompletionFlag()
+        // Every token report lands on one counter. The watchdog reads it,
+        // so a generation that keeps emitting never wedges on total time
+        // alone (QA10 L3). The caller's own progress callback still fires.
+        let tokenProgress = TokenProgress()
+        func reportProgress(_ value: Int) {
+            tokenProgress.record(value)
+            onProgress?(value)
+        }
         armAbandonWatchdog(token: cancellation, grace: abandonGraceSeconds,
                            hardLimit: warmBudgetSeconds + abandonGraceSeconds,
+                           progress: { tokenProgress.value },
                            isFinished: { finished.isDone }, generation: generation)
         defer { finished.markDone(); clearWedged(generation: generation) }
         beginGeneration(); defer { endGeneration() }
@@ -502,7 +543,7 @@ enum LlamaEngine {
             }
             if !ok { promptOK = false; break }
             decoded += sliceLen
-            onProgress?(decoded)
+            reportProgress(decoded)
         }
         guard promptOK else {
             llama_kv_cache_clear(ctx)
@@ -590,7 +631,7 @@ enum LlamaEngine {
         var accepted = 0, offered = 0
         var stoppedByCancel = false
         decodeLoop: while emitted < maxTokens {
-            onProgress?(tokens.count + emitted)
+            reportProgress(tokens.count + emitted)
             // Stop between speculative batches. Each batch holds at most
             // specWidth + 1 tokens, so this check bounds the extra work.
             // The abort callback stops a batch in the middle as well.

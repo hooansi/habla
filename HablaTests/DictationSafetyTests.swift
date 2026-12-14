@@ -175,6 +175,23 @@ final class DictationSafetyTests: XCTestCase {
         XCTAssertTrue(DictationController.rawVoicePresent(stats))
     }
 
+    func testSamePeakDecidesByEnvelopeNotPeakAlone() {
+        // QA10 shape: two runs at the same raw peak (~0.0071-0.0072) with
+        // opposite outcomes. Both peaks sit under the loud clause; the
+        // envelope clause decides. Speech-shaped evidence passes.
+        let voiced = RawLevelStats(peak: 0.0072, floor: 0.0012, peak92: 0.0050, activeSeconds: 1.2)
+        XCTAssertTrue(DictationController.rawVoicePresent(voiced),
+                      "peak92 clears 3x the floor for a real stretch: voice")
+        // Flat evidence at the same peak fails the same gate.
+        let flat = RawLevelStats(peak: 0.0071, floor: 0.0030, peak92: 0.0042, activeSeconds: 1.5)
+        XCTAssertFalse(DictationController.rawVoicePresent(flat),
+                       "peak92 under 3x the floor: no voice, whatever the peak")
+        // Envelope without duration also fails: under 0.4s active is a blip.
+        let blip = RawLevelStats(peak: 0.0072, floor: 0.0012, peak92: 0.0050, activeSeconds: 0.2)
+        XCTAssertFalse(DictationController.rawVoicePresent(blip),
+                       "a sub-0.4s rise is not voice evidence")
+    }
+
     func testAutoStopNeverFiresWhilePaused() {
         let reason = DictationController.autoStopReason(
             elapsed: 9999, isPaused: true, rawVoice: false,

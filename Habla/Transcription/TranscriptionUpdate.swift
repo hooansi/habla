@@ -18,12 +18,10 @@ struct TranscriptionUpdate: Sendable, Equatable {
 
 enum TranscriptionError: LocalizedError {
     case unavailable(String)
-    case microphoneDenied
 
     var errorDescription: String? {
         switch self {
         case .unavailable(let message): message
-        case .microphoneDenied: PermissionsManager.microphoneDeniedMessage
         }
     }
 }

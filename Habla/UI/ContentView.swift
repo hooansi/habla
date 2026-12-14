@@ -117,10 +117,16 @@ struct ContentView: View {
         // The system sidebar floats as an inset panel on this OS.
         // Read the mode name once. Both bars share it, so they agree.
         let modeName = state.controller.activeMode.name
+        // Read phase and pause here too (QA10 L1): the status bar takes
+        // them as values, so every phase change re-renders it. A child
+        // read alone once stuck on "Transcribing" while the controller
+        // had long returned to idle.
+        let phase = state.controller.phase
+        let paused = state.controller.isPaused
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state, modeName: modeName)
+                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused)
                 // No scroll-fade mask. The status bar caps the pane now,
                 // so content cuts clean at its hairline.
                 detail

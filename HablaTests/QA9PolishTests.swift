@@ -3,22 +3,15 @@ import XCTest
 
 /// QA9 polish pins.
 ///
-/// L1: one mic-denial sentence serves the dictation path, the file path
-/// error, and the welcome strip. The Settings route in the sentence is
-/// the same pane the dictation path opens.
+/// L1: one mic-denial sentence serves the dictation path and the
+/// welcome strip. The Settings route in the sentence is the same pane
+/// the dictation path opens.
 /// L2: user-started AI work runs on a progress-aware interactive budget.
 /// The soft window extends only while tokens flow, up to a hard cap.
 /// The caller can cancel. Dictation cleanup keeps its fixed 30s budget.
 final class QA9PolishTests: XCTestCase {
 
     // MARK: L1 shared denial sentence
-
-    func testFilePathDenialUsesSharedSentence() throws {
-        let description = try XCTUnwrap(TranscriptionError.microphoneDenied.errorDescription)
-        XCTAssertEqual(description, PermissionsManager.microphoneDeniedMessage,
-                       "the file path error must carry the shared denial sentence")
-        XCTAssertTrue(description.contains("Privacy & Security > Microphone"), description)
-    }
 
     func testSharedSentenceIsTheDictationWording() {
         XCTAssertEqual(PermissionsManager.microphoneDeniedMessage,
@@ -190,6 +183,9 @@ final class QA9PolishTests: XCTestCase {
         XCTAssertEqual(
             Source.count("Microphone access was denied", in: Source.transcriptionUpdate), 0,
             "the divergent file-path wording must be deleted")
+        XCTAssertEqual(
+            Source.count("case microphoneDenied", in: Source.transcriptionUpdate), 0,
+            "the dead error case must stay deleted; no path ever threw it (QA10 L4)")
     }
 
     /// Interactive work must route through the interactive budget, and
