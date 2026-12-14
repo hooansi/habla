@@ -161,7 +161,7 @@ struct ModesView: View {
             Button("Delete Mode", role: .destructive) { delete(mode) }
             Button("Cancel", role: .cancel) {}
         } message: { mode in
-            Text("\u{201C}\(mode.name)\u{201D}, its prompt, and its settings are deleted. Undo brings it back until you make another mode change.")
+            Text("\u{201C}\(mode.name)\u{201D}, its prompt, and its settings will be deleted. Undo brings it back until you make another mode change.")
         }
         .confirmationDialog("Restore built-in modes to defaults?", isPresented: $confirmRestoreBuiltIns, titleVisibility: .visible) {
             Button("Restore Built-in Modes", role: .destructive) { state.modeStore.restoreBuiltIns() }

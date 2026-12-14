@@ -82,7 +82,7 @@ struct ModeDetailView: View {
             Button("Delete Mode", role: .destructive) { deleteConfirmed() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("\u{201C}\(draft.name)\u{201D}, its prompt, and its settings are deleted.")
+            Text("\u{201C}\(draft.name)\u{201D}, its prompt, and its settings will be deleted.")
         }
         .confirmationDialog("Reset this mode to the default?", isPresented: $confirmResetDefault, titleVisibility: .visible) {
             Button("Reset to Default", role: .destructive) {

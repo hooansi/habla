@@ -76,13 +76,13 @@ struct HistorySettingsView: View {
             Button("Delete", role: .destructive) { delete(record) }
             Button("Cancel", role: .cancel) {}
         } message: { record in
-            Text("\u{201C}\(previewText(record))\u{201D} is deleted. You can undo for a few seconds after you confirm.")
+            Text(Self.deleteConfirmationMessage(preview: previewText(record)))
         }
         .confirmationDialog("Clear all history?", isPresented: $confirmClearAll, titleVisibility: .visible) {
             Button("Clear All", role: .destructive) { clearAllConfirmed() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All \(state.history.records.count) dictations and their saved audio are deleted. This cannot be undone.")
+            Text("All \(state.history.records.count) dictations and their saved audio will be deleted. This cannot be undone.")
         }
         .alert("Nothing to export yet",
                isPresented: Binding(get: { emptyExportMessage != nil },
@@ -91,6 +91,13 @@ struct HistorySettingsView: View {
         } message: {
             Text(emptyExportMessage ?? "")
         }
+    }
+
+    /// The delete dialog's outcome line. Future tense: the record
+    /// still exists while the dialog shows, and Undo opens only
+    /// after the destructive button runs (QA8 L4).
+    static func deleteConfirmationMessage(preview: String) -> String {
+        String(localized: "\u{201C}\(preview)\u{201D} will be deleted. You can undo for a few seconds after you confirm.")
     }
 
     /// Short preview of one record for the delete dialog, capped at 80 characters.

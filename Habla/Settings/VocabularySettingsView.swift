@@ -60,7 +60,7 @@ struct VocabularySettingsView: View {
             Button("Delete Dictionary", role: .destructive) { deleteDictionaryConfirmed(dict) }
             Button("Cancel", role: .cancel) {}
         } message: { dict in
-            Text("Every substitution in \u{201C}\(dict.name)\u{201D} is deleted. Turn a dictionary off to pause it and keep it.")
+            Text("Every substitution in \u{201C}\(dict.name)\u{201D} will be deleted. Turn a dictionary off to pause it and keep it.")
         }
         .confirmationDialog("Delete this substitution?", isPresented: Binding(
             get: { replacementToDelete != nil },
@@ -71,7 +71,7 @@ struct VocabularySettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { pending in
-            Text("\u{201C}\(pending.replacement.from)\u{201D} \u{2192} \u{201C}\(pending.replacement.to)\u{201D} is deleted from this dictionary.")
+            Text("\u{201C}\(pending.replacement.from)\u{201D} \u{2192} \u{201C}\(pending.replacement.to)\u{201D} will be deleted from this dictionary.")
         }
         .confirmationDialog("Delete every spelling?", isPresented: Binding(
             get: { groupToDelete != nil },
@@ -82,7 +82,7 @@ struct VocabularySettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { pending in
-            Text("All \(pending.items.count) substitutions that lead to \u{201C}\(pending.target)\u{201D} are deleted from this dictionary.")
+            Text("All \(pending.items.count) substitutions that lead to \u{201C}\(pending.target)\u{201D} will be deleted from this dictionary.")
         }
     }
 

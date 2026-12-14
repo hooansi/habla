@@ -533,6 +533,8 @@ struct RecordingPanelView: View {
                 }
             }
             .onDisappear { miniHovering = false }
+            .accessibilityLabel(Self.miniPillAccessibilityLabel(
+                isFileTranscription: controller.isFileTranscription, isBusy: controller.isBusy))
             .overlay {
                 // Gated on a LIVE session: after a cancel the buttons used to hang at full
                 // opacity over the dissolving wave (the only part of the close that never
@@ -597,6 +599,16 @@ struct RecordingPanelView: View {
     /// was held, so a paused pill read as a stopped one.
     static func compactStatusLabel(isPaused: Bool, elapsed: TimeInterval) -> String {
         isPaused ? String(localized: "Paused") : ShellStatusBar.clock(elapsed)
+    }
+
+    /// The mini pill's spoken name. The cancel X only mounts on
+    /// hover, so without this label a file job's pill says nothing
+    /// about the Escape exit that its panel already honors (QA8 L3).
+    static func miniPillAccessibilityLabel(isFileTranscription: Bool, isBusy: Bool) -> String {
+        if isFileTranscription { return String(localized: "Transcribing a file. Press Escape to cancel.") }
+        return isBusy
+            ? String(localized: "Processing. Press Escape to cancel.")
+            : String(localized: "Recording.")
     }
 
     /// Compact: a single row - dots filling the width, elapsed clock, stop -

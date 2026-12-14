@@ -170,7 +170,7 @@ struct AdvancedSettingsView: View {
                 Button("Erase All Data and Downloaded Models", role: .destructive) { AppReset.eraseEverything(includingModels: true) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This cannot be undone. Settings, modes, dictionaries, commands, AI actions, history, and saved audio are deleted, and the app relaunches at its welcome screen. Downloaded models are kept unless you choose to erase them too. Permissions granted in System Settings stay.")
+                Text("This cannot be undone. Settings, modes, dictionaries, commands, AI actions, history, and saved audio will be deleted, and the app will relaunch at its welcome screen. Downloaded models are kept unless you choose to erase them too. Permissions granted in System Settings stay.")
             }
 
             QuickEditSections()
