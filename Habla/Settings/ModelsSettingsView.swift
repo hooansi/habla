@@ -5,7 +5,7 @@ struct ModelsSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var ratingsShown: Set<String> = []
     @State private var addModelError: String?
-    /// The user model awaiting remove confirmation, with its name in the dialog.
+    /// The model awaiting remove confirmation, with its name in the dialog.
     @State private var pendingRemove: ModelInfo?
 
     /// Pick a .gguf / .bin from disk; format is validated by magic bytes and the kind inferred.
@@ -125,20 +125,51 @@ struct ModelsSettingsView: View {
             get: { pendingRemove != nil },
             set: { if !$0 { pendingRemove = nil } }),
             titleVisibility: .visible, presenting: pendingRemove) { model in
-            Button("Remove \(model.displayName)", role: .destructive) { removeUserModel(model) }
+            Button("Remove \(model.displayName)", role: .destructive) { removeModel(model) }
             Button("Cancel", role: .cancel) {}
         } message: { model in
-            Text("\u{201C}\(model.displayName)\u{201D} and its file will be deleted from this Mac. If it is the selected model, the default takes its place. You can add the same file again any time.")
+            Text(removeMessage(for: model))
         }
     }
 
-    /// Delete an imported model after confirmation. A model that is currently
-    /// selected hands its role back to the default first, so dictation never
-    /// points at a file that no longer exists.
-    private func removeUserModel(_ model: ModelInfo) {
-        if state.settings.selectedSpeechModelID == model.id { state.settings.selectedSpeechModelID = "whisper-large-v3-turbo-q5" }
-        if state.settings.selectedLanguageModelID == model.id { state.settings.selectedLanguageModelID = "apple-foundation" }
-        state.models.removeUserModel(model)
+    /// The confirmation copy for a pending removal. A catalog model that is
+    /// selected names the model that takes its place, or says that no model
+    /// remains. A catalog model that is not selected says that the download
+    /// can be fetched again.
+    private func removeMessage(for model: ModelInfo) -> String {
+        if state.models.isUserModel(model) {
+            return "\u{201C}\(model.displayName)\u{201D} and its file will be deleted from this Mac. If it is the selected model, the default takes its place. You can add the same file again any time."
+        }
+        guard isSelected(model) else {
+            return "\u{201C}\(model.displayName)\u{201D} and its download will be deleted from this Mac. You can download it again any time."
+        }
+        let replacementID = state.models.replacementID(afterRemoving: model)
+        if let replacement = state.models.model(id: replacementID) {
+            return "\u{201C}\(model.displayName)\u{201D} and its download will be deleted from this Mac. It is the selected model, so \u{201C}\(replacement.displayName)\u{201D} will take its place. You can download it again any time."
+        }
+        return "\u{201C}\(model.displayName)\u{201D} and its download will be deleted from this Mac. It is the selected model, and no other model is installed, so no model will be selected. You can download it again any time."
+    }
+
+    /// Delete a model after confirmation. A selected model hands its role
+    /// to the replacement first, so dictation and cleanup never point at a
+    /// file that no longer exists. An imported model loses its entry and
+    /// its file. A catalog model loses only its download.
+    private func removeModel(_ model: ModelInfo) {
+        let after = state.models.selectionAfterRemoving(
+            model,
+            speechID: state.settings.selectedSpeechModelID,
+            languageID: state.settings.selectedLanguageModelID)
+        if after.speechID != state.settings.selectedSpeechModelID {
+            state.settings.selectedSpeechModelID = after.speechID
+        }
+        if after.languageID != state.settings.selectedLanguageModelID {
+            state.settings.selectedLanguageModelID = after.languageID
+        }
+        if state.models.isUserModel(model) {
+            state.models.removeUserModel(model)
+        } else {
+            state.models.removeCatalogDownload(model)
+        }
     }
 
     private func modelRow(_ model: ModelInfo) -> some View {
@@ -246,7 +277,10 @@ struct ModelsSettingsView: View {
                         // row until relaunch.
                         Button("Remove Model…", role: .destructive) { pendingRemove = model }
                     } else {
-                        Button("Remove download", role: .destructive) { state.models.downloads.delete(model) }
+                        // A catalog model loses only its download, after the
+                        // same confirmation. A selected model hands its role
+                        // to the replacement in that same step (QA14 M2).
+                        Button("Remove download…", role: .destructive) { pendingRemove = model }
                     }
                 } label: {
                     HStack(spacing: 4) {

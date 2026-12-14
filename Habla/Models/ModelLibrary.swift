@@ -48,6 +48,44 @@ final class ModelLibrary {
         catalog.removeAll { $0.id == model.id }
     }
 
+    /// Delete a catalog model's downloaded file. The catalog row stays, so
+    /// the model can be downloaded again. User models and built-ins are not
+    /// touched here. User models go through `removeUserModel`. Bundled
+    /// models stay protected inside `ModelDownloadManager.delete`.
+    func removeCatalogDownload(_ model: ModelInfo) {
+        guard !isUserModel(model), !model.isBuiltIn else { return }
+        downloads.delete(model)
+    }
+
+    /// The ID that takes over the role of a model that loses its file. The
+    /// default for the kind wins when it is selectable. Next is the first
+    /// selectable model of the kind in catalog order. The removed model
+    /// never wins. An empty string means that no model remains: no row
+    /// shows as selected, and dictation reports the missing model.
+    func replacementID(afterRemoving removed: ModelInfo) -> String {
+        let pool = removed.kind == .speech ? speechModels : languageModels
+        let candidates = pool.filter { $0.id != removed.id && isSelectable($0) }
+        let preferredID = removed.kind == .speech
+            ? "whisper-large-v3-turbo-q5"
+            : "apple-foundation"
+        if candidates.contains(where: { $0.id == preferredID }) { return preferredID }
+        return candidates.first?.id ?? ""
+    }
+
+    /// The selection pair after `removed` loses its file. A model that is
+    /// not selected changes nothing. A selected model hands its role to
+    /// `replacementID(afterRemoving:)`.
+    func selectionAfterRemoving(_ removed: ModelInfo, speechID: String, languageID: String)
+        -> (speechID: String, languageID: String) {
+        var result = (speechID: speechID, languageID: languageID)
+        if removed.kind == .speech, speechID == removed.id {
+            result.speechID = replacementID(afterRemoving: removed)
+        } else if removed.kind == .language, languageID == removed.id {
+            result.languageID = replacementID(afterRemoving: removed)
+        }
+        return result
+    }
+
     var speechModels: [ModelInfo] { catalog.filter { $0.kind == .speech } }
     var languageModels: [ModelInfo] { catalog.filter { $0.kind == .language } }
 
