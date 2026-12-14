@@ -298,6 +298,10 @@ final class AudioRecorder: @unchecked Sendable {
     private var sessionLevelCB: ((Float) -> Void)?
     private var sessionBufferCB: ((AVAudioPCMBuffer) -> Void)?
     private var probeCB: ((Float) -> Void)?
+    /// Arm generation that plugged the current session callbacks. Failed-arm cleanup
+    /// clears the callbacks only when its own generation still owns them. A stale arm
+    /// must never clear a newer session's callbacks.
+    private var sessionArmGeneration = -1
     private var residentFormat: AVAudioFormat?      // what the tap actually delivers; nil until the first buffer
     private var residentAsked: AVAudioFormat?       // what the node claimed at install time, for the diag line
     private var residentInstalled = false
@@ -774,10 +778,195 @@ final class AudioRecorder: @unchecked Sendable {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
     }
 
+    // MARK: Arm budgets and failed-arm cleanup (QA8)
+
+    /// Per-attempt budgets. QA8 measured a cold prepare at 4598 ms in the VM.
+    /// The prepare budget must cover that cold wake. A step past its budget
+    /// fails only its own attempt. A fresh retry then runs fast and is
+    /// accepted on its own numbers. The old single 5 s budget spanned every
+    /// attempt and threw a successful retry away for total elapsed time.
+    static let armPrepareBudgetSeconds: TimeInterval = 5
+    static let armStartBudgetSeconds: TimeInterval = 5
+    /// Bounded total across all attempts. No new attempt starts past this
+    /// mark. The controller uses the same value as its outer timeout. That
+    /// timeout only releases the UI on a truly wedged arm. It must never
+    /// discard a retry that succeeds inside its own budgets.
+    static let armTotalBudgetSeconds: TimeInterval = 12
+
+    static func armPrepareAccepted(_ seconds: TimeInterval) -> Bool {
+        seconds <= armPrepareBudgetSeconds
+    }
+
+    static func armStartAccepted(_ seconds: TimeInterval) -> Bool {
+        seconds <= armStartBudgetSeconds
+    }
+
+    static func armAttemptAccepted(prepareSeconds: TimeInterval, startSeconds: TimeInterval) -> Bool {
+        armPrepareAccepted(prepareSeconds) && armStartAccepted(startSeconds)
+    }
+
+    /// Direct capture has one synchronous start call. It carries the sum of
+    /// the prepare budget and the start budget.
+    static func armDirectAccepted(totalSeconds: TimeInterval) -> Bool {
+        totalSeconds <= armPrepareBudgetSeconds + armStartBudgetSeconds
+    }
+
+    static func armTotalAllowsAnotherAttempt(totalElapsed: TimeInterval) -> Bool {
+        totalElapsed < armTotalBudgetSeconds
+    }
+
+    /// Full acceptance rule for a finished attempt. The generation must
+    /// still be current. A superseded arm cleans up instead of going live.
+    static func armSuccessAccepted(prepareSeconds: TimeInterval, startSeconds: TimeInterval,
+                                   generationCurrent: Bool) -> Bool {
+        generationCurrent && armAttemptAccepted(prepareSeconds: prepareSeconds, startSeconds: startSeconds)
+    }
+
+    private static var armBudgetError: TranscriptionError {
+        TranscriptionError.unavailable(String(localized: "The microphone or speech engine didn't start. Check the Microphone permission in System Settings > Privacy, then try again."))
+    }
+
+    /// Step durations of one engine attempt, for the acceptance gate.
+    private struct ArmDurations {
+        var prepareSeconds: TimeInterval
+        var startSeconds: TimeInterval
+    }
+
+    // GENERATIONS. The controller races recorder.start against its outer
+    // timeout on a detached task. A synchronous CoreAudio call cannot be
+    // cancelled. On timeout the detached arm may still be inside prepare
+    // or start. Each start() takes a fresh generation. Cleanup bumps the
+    // generation. The stale arm then refuses its own late success, stops
+    // and releases its captured engine, and throws. It never sets the
+    // session live and never touches a newer session's engine or callbacks.
+    private let armGenerationLock = NSLock()
+    private var _armGeneration = 0
+    private var armGeneration: Int {
+        get { armGenerationLock.lock(); defer { armGenerationLock.unlock() }; return _armGeneration }
+    }
+    private func nextArmGeneration() -> Int {
+        armGenerationLock.lock(); defer { armGenerationLock.unlock() }
+        _armGeneration += 1
+        return _armGeneration
+    }
+
+    /// Wait (off the main thread only) for a prior arm to leave the engine.
+    /// A wedged prior arm unblocks by itself in every observed case. The
+    /// generation bump at entry already superseded it. The wait only keeps
+    /// two threads from mutating one engine at the same moment.
+    private func waitForArmToDrain(timeout: TimeInterval) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while armInFlight, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if armInFlight {
+            yapdiag("recorder: previous arm still in flight after \(Int(timeout))s - proceeding as a fresh generation")
+        }
+    }
+
+    /// Release a failed or timed-out arm. Called by the controller when
+    /// recorder.start throws, and safe when no session ever went live.
+    /// stop() alone returned at once in that state (QA8): it left session
+    /// callbacks plugged, the tap installed, and a half-started engine
+    /// running. This cleanup clears the session state, stops the direct
+    /// unit, and retires the engine. It forces a fresh engine next time.
+    /// An arm still in flight on its detached task keeps its hands off the
+    /// engine here. Its generation is stale, so it cleans up its captured
+    /// engine itself when its call returns. A deferred pass covers the
+    /// race where that thread already passed its acceptance gate.
+    func cleanupFailedArm() {
+        let generation = nextArmGeneration()
+        let inFlight = armInFlight
+        yapdiag("recorder: failed-arm cleanup - releasing the route so the next start begins clean")
+        sessionLock.lock()
+        sessionLevelCB = nil
+        sessionBufferCB = nil
+        probeCB = nil
+        pendingFileURL = nil
+        pendingRoll = []
+        audioFile = nil
+        // Keep the generation marker while an arm is in flight. The stale
+        // arm matches it on return and stops its own direct unit.
+        if !inFlight { sessionArmGeneration = -1 }
+        sessionLock.unlock()
+        isRunning = false
+        usingDirectInput = false
+        startFreshNextSession = true
+        // Engine and unit release runs on the control queue, never on the
+        // caller's thread. AudioOutputUnitStop can wait on a Bluetooth
+        // device for a long time. The main thread must not wait with it.
+        scheduleDeferredFailedArmCleanup(retries: 60, generation: generation)
+    }
+
+    private func scheduleDeferredFailedArmCleanup(retries: Int, generation: Int) {
+        controlQueue.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            // A newer arm owns the route now. Its start() forces a fresh
+            // engine and retires the failed one itself.
+            guard self.armGeneration == generation else { return }
+            if self.armInFlight {
+                if retries > 0 { self.scheduleDeferredFailedArmCleanup(retries: retries - 1, generation: generation) }
+                return
+            }
+            self.direct?.stop()
+            if self.residentInstalled || self.engine.isRunning { self.retireEngine() }
+            self.startFreshNextSession = true
+        }
+    }
+
+    /// Same-thread cleanup at a throw point inside start(). Runs on the
+    /// arm's own task. Clears session state only when this generation is
+    /// current or still owns the plugged callbacks. Retires the captured
+    /// engine only when that engine holds this session's tap or is running.
+    private func cleanupFailedArmNow(generation: Int, capturedEngine: AVAudioEngine?) {
+        let current = generation == armGeneration
+        sessionLock.lock()
+        let ownsCallbacks = sessionArmGeneration == generation
+        if current || ownsCallbacks {
+            sessionLevelCB = nil
+            sessionBufferCB = nil
+            probeCB = nil
+            pendingFileURL = nil
+            pendingRoll = []
+            audioFile = nil
+            sessionArmGeneration = -1
+        }
+        sessionLock.unlock()
+        if current || ownsCallbacks {
+            if direct?.isRunning == true { direct?.stop() }
+            usingDirectInput = false
+            isRunning = false
+            startFreshNextSession = true
+        }
+        guard let capturedEngine else { return }
+        if capturedEngine === engine {
+            if residentInstalled || capturedEngine.isRunning { retireCapturedEngine(capturedEngine) }
+        } else if capturedEngine.isRunning {
+            retireCapturedEngine(capturedEngine)
+        }
+    }
+
+    /// Retire one captured engine. Replaces the current engine only when
+    /// the captured one still is the current one. A newer session's engine
+    /// and tap tracking stay untouched.
+    private func retireCapturedEngine(_ old: AVAudioEngine) {
+        old.inputNode.removeTap(onBus: 0)
+        old.stop()
+        old.reset()
+        if engine === old {
+            engine = AVAudioEngine()
+            invalidateResidentTap()
+            routedDeviceUID = nil
+        }
+        EngineGraveyard.shared.bury(old)
+    }
+
     func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void,
                onLevel: @escaping (Float) -> Void,
                writeTo url: URL? = nil,
                forceFreshEngine: Bool = false) throws {
+        let generation = nextArmGeneration()
+        if !Thread.isMainThread { waitForArmToDrain(timeout: Self.armTotalBudgetSeconds) }
         armInFlight = true
         defer { armInFlight = false }
         idlePowerDown?.cancel()
@@ -837,7 +1026,25 @@ final class AudioRecorder: @unchecked Sendable {
         // CoreAudio unit (DirectInput), which has no such cache. Attempt 4, the last resort,
         // is the engine on the system default: a dictation on the wrong microphone beats one
         // that collapses the moment it starts.
+        let armClockStart = Date()
+        var executedAttempts = 0
+        var lastCapturedEngine: AVAudioEngine?
         for attempt in firstAttempt...4 {
+            // A superseded arm (caller timeout or cleanup bumped the generation)
+            // stops here. It cleans up its own captured engine and throws.
+            if generation != armGeneration {
+                yapdiag("arm timing: attempt \(attempt) superseded before start - cleaning up the aborted arm")
+                cleanupFailedArmNow(generation: generation, capturedEngine: lastCapturedEngine)
+                throw Self.armBudgetError
+            }
+            // Total budget: no NEW attempt starts past the mark. An attempt
+            // already running keeps its own per-step budgets (QA8).
+            if executedAttempts > 0,
+               !Self.armTotalAllowsAnotherAttempt(totalElapsed: Date().timeIntervalSince(armClockStart)) {
+                yapdiag("arm timing: total budget exceeded before attempt \(attempt) - no more retries")
+                break
+            }
+            yapdiag(String(format: "arm timing: attempt %d begin (total +%.0f ms)", attempt, Date().timeIntervalSince(armClockStart) * 1000))
             if attempt == 2 || (attempt == 1 && fresh) {
                 retireEngine()
                 if attempt == 1 { yapdiag("recorder: fresh engine requested (dead route rebuild)") }
@@ -845,8 +1052,15 @@ final class AudioRecorder: @unchecked Sendable {
             }
             if attempt == 3 {
                 guard let uid = preferredDeviceUID, let device = AudioInputDevices.device(forUID: uid) else { continue }
+                lastCapturedEngine = engine
+                executedAttempts += 1
                 do {
-                    try armDirect(uid: uid, deviceID: device.id, url: url, onBuffer: onBuffer, onLevel: onLevel)
+                    try armDirect(uid: uid, deviceID: device.id, url: url, onBuffer: onBuffer, onLevel: onLevel, generation: generation)
+                    guard generation == armGeneration else {
+                        yapdiag("arm timing: attempt 3 direct success superseded - stopping the direct unit")
+                        cleanupFailedArmNow(generation: generation, capturedEngine: lastCapturedEngine)
+                        throw Self.armBudgetError
+                    }
                     lastRouteBuild = Date()
                     isRunning = true
                     fallbackDefaultUID = defaultNow
@@ -866,8 +1080,19 @@ final class AudioRecorder: @unchecked Sendable {
                 routeToPreferred = false
                 yapdiag("recorder: chosen input device cannot be used at all - taking the system default input")
             }
+            lastCapturedEngine = engine
+            executedAttempts += 1
             do {
-                try arm(url: url, onBuffer: onBuffer, onLevel: onLevel)
+                let durations = try arm(url: url, onBuffer: onBuffer, onLevel: onLevel, attempt: attempt, generation: generation)
+                // Acceptance is per attempt (QA8). Total elapsed time never
+                // discards this success. A superseded arm is refused here.
+                guard Self.armSuccessAccepted(prepareSeconds: durations.prepareSeconds,
+                                              startSeconds: durations.startSeconds,
+                                              generationCurrent: generation == armGeneration) else {
+                    yapdiag("arm timing: attempt \(attempt) success refused (superseded or over budget) - cleaning up this attempt")
+                    cleanupFailedArmNow(generation: generation, capturedEngine: lastCapturedEngine)
+                    throw Self.armBudgetError
+                }
                 lastRouteBuild = Date()
                 isRunning = true
                 if !routeToPreferred {
@@ -883,6 +1108,10 @@ final class AudioRecorder: @unchecked Sendable {
                 yapdiag("recorder: engine.start attempt \(attempt) failed (\(error))")
             }
         }
+        // Every failed arm cleans up on this thread before the throw (QA8).
+        // The session callbacks, the tap, the direct unit, and a running or
+        // half-started engine never survive into the next attempt.
+        cleanupFailedArmNow(generation: generation, capturedEngine: lastCapturedEngine)
         throw lastError ?? TranscriptionError.unavailable(String(localized: "The microphone couldn't start."))
     }
 
@@ -908,7 +1137,8 @@ final class AudioRecorder: @unchecked Sendable {
     /// first buffer exactly as they do for the engine.
     private func armDirect(uid: String, deviceID: AudioDeviceID, url: URL?,
                            onBuffer: @escaping (AVAudioPCMBuffer) -> Void,
-                           onLevel: @escaping (Float) -> Void) throws {
+                           onLevel: @escaping (Float) -> Void,
+                           generation: Int) throws {
         // The engine must not feed the tap path while the unit does. An engine that was ever
         // armed is retired (which also drops its hold on whatever device it opened); an
         // untouched engine is left untouched, because `engine.inputNode` itself opens the
@@ -925,6 +1155,7 @@ final class AudioRecorder: @unchecked Sendable {
         sessionLevelCB = onLevel
         sessionBufferCB = onBuffer
         probeCB = nil
+        sessionArmGeneration = generation
         sessionLock.unlock()
         bufferCount = 0
         startedAt = Date()
@@ -932,11 +1163,20 @@ final class AudioRecorder: @unchecked Sendable {
         routedDeviceUID = uid
         usingDirectInput = true
         residentAsked = nil
+        let directStart = Date()
         do {
             try unit.start(deviceUID: uid, deviceID: deviceID) { [weak self] buffer in self?.residentTap(buffer) }
         } catch {
+            unit.stop()
             usingDirectInput = false
             throw error
+        }
+        let directSeconds = Date().timeIntervalSince(directStart)
+        guard Self.armDirectAccepted(totalSeconds: directSeconds) else {
+            unit.stop()
+            usingDirectInput = false
+            yapdiag(String(format: "arm timing: attempt 3 direct start EXCEEDED budget %.0f ms - stopping the unit", directSeconds * 1000))
+            throw Self.armBudgetError
         }
     }
 
@@ -944,10 +1184,12 @@ final class AudioRecorder: @unchecked Sendable {
     /// audio failure so start() can retry on a fresh engine.
     private func arm(url: URL?,
                      onBuffer: @escaping (AVAudioPCMBuffer) -> Void,
-                     onLevel: @escaping (Float) -> Void) throws {
+                     onLevel: @escaping (Float) -> Void,
+                     attempt: Int,
+                     generation: Int) throws -> ArmDurations {
         let armStart = Date()
         func armMark(_ what: String) {
-            yapdiag(String(format: "arm timing: %@ +%.0f ms", what, Date().timeIntervalSince(armStart) * 1000))
+            yapdiag(String(format: "arm timing: attempt %d %@ +%.0f ms", attempt, what, Date().timeIntervalSince(armStart) * 1000))
         }
         let input = engine.inputNode
         // Noise reduction: toggle Apple's voice-processing IO BEFORE device routing and format
@@ -1007,16 +1249,34 @@ final class AudioRecorder: @unchecked Sendable {
         sessionLevelCB = onLevel
         sessionBufferCB = onBuffer
         probeCB = nil
+        sessionArmGeneration = generation
         sessionLock.unlock()
         ensureResidentTap(format, on: input)
         armMark("installTap")
         bufferCount = 0
         startedAt = Date()
         lastBufferAt = .distantPast
+        // Per-step budgets (QA8). A step past its budget fails only this
+        // attempt. The loop retries on a fresh engine. Total elapsed time
+        // never decides acceptance here.
+        let prepareStart = Date()
         engine.prepare()
         armMark("engine.prepare")
+        let prepareSeconds = Date().timeIntervalSince(prepareStart)
+        guard Self.armPrepareAccepted(prepareSeconds) else {
+            yapdiag(String(format: "arm timing: attempt %d engine.prepare EXCEEDED budget %.0f ms (budget %.0f ms) - failing this attempt", attempt, prepareSeconds * 1000, Self.armPrepareBudgetSeconds * 1000))
+            throw Self.armBudgetError
+        }
+        let startStart = Date()
         try engine.start()
         armMark("engine.start DONE")
+        let startSeconds = Date().timeIntervalSince(startStart)
+        guard Self.armStartAccepted(startSeconds) else {
+            engine.stop()
+            yapdiag(String(format: "arm timing: attempt %d engine.start EXCEEDED budget %.0f ms (budget %.0f ms) - stopping this attempt", attempt, startSeconds * 1000, Self.armStartBudgetSeconds * 1000))
+            throw Self.armBudgetError
+        }
+        return ArmDurations(prepareSeconds: prepareSeconds, startSeconds: startSeconds)
     }
 
     /// Hot-mic standby: after a session ends, keep the engine (and the hardware input route)
