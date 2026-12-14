@@ -344,8 +344,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     yapdiag("aiaction-test: \(parts[0].debugDescription) -> NOT AN EDIT")
                 } catch DictationController.AIActionError.declined {
                     yapdiag("aiaction-test: \(parts[0].debugDescription) -> DECLINED (model commentary)")
-                } catch DictationController.AIActionError.timedOut {
-                    yapdiag("aiaction-test: \(parts[0].debugDescription) -> TIMED OUT (budget)")
+                } catch DictationController.AIActionError.timedOut(let seconds) {
+                    yapdiag("aiaction-test: \(parts[0].debugDescription) -> TIMED OUT after \(Int(seconds))s (budget)")
+                } catch DictationController.AIActionError.cancelled {
+                    yapdiag("aiaction-test: \(parts[0].debugDescription) -> CANCELLED")
                 } catch {
                     yapdiag("aiaction-test: \(parts[0].debugDescription) -> error \(error)")
                 }
@@ -1841,9 +1843,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch DictationController.AIActionError.declined {
                 if isCancelled?() != true { self.state.controller.announceStatus(String(localized: "Couldn't apply that edit")) }
                 onFinish?(.failed)
-            } catch DictationController.AIActionError.timedOut {
-                yapdiag("runAIAction: timed out; generation stopped, original text kept")
-                if isCancelled?() != true { self.state.controller.flashStatus(String(localized: "AI action timed out after \(Int(DictationController.cleanupBudgetSeconds))s; generation stopped")) }
+            } catch DictationController.AIActionError.timedOut(let seconds) {
+                yapdiag("runAIAction: timed out after \(Int(seconds))s; generation stopped, original text kept")
+                if isCancelled?() != true { self.state.controller.flashStatus(String(localized: "AI action \(DictationController.aiActionTimeoutReason(seconds: seconds))")) }
+                onFinish?(.failed)
+            } catch DictationController.AIActionError.cancelled {
+                yapdiag("runAIAction: cancelled; generation stopped, original text kept")
                 onFinish?(.failed)
             } catch {
                 yapdiag("runAIAction FAILED: \(error)")

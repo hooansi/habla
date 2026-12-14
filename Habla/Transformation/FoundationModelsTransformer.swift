@@ -34,7 +34,10 @@ struct FoundationModelsTransformer: TextTransformer {
         session.prewarm()
     }
 
-    func transform(_ text: String, mode: Mode, context: TransformContext) async throws -> String {
+    func transform(_ text: String, mode: Mode, context: TransformContext,
+                   onProgress: (@Sendable (Int) -> Void)?) async throws -> String {
+        // No token surface: the interactive watchdog sees a static probe
+        // and holds this path to one soft window (QA9 L2).
         guard #available(macOS 26.0, *) else { return text }
         guard Self.isAvailable else { return text }
         try Task.checkCancellation()

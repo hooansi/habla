@@ -380,9 +380,13 @@ enum LlamaEngine {
         return ctx
     }
 
+    /// `onProgress` receives a rising per-call token count: prompt
+    /// tokens decoded during prefill, then prompt plus emitted tokens
+    /// during generation. The interactive watchdog reads it (QA9 L2).
     static func complete(modelPath: String, system: String, user: String,
                          draft: String? = nil, maxTokens: Int32 = 1024,
-                         cancellation: CancellationToken? = nil) throws -> String {
+                         cancellation: CancellationToken? = nil,
+                         onProgress: (@Sendable (Int) -> Void)? = nil) throws -> String {
         // Fail fast while a parked generation holds the engine wedged.
         // Queuing behind it would park this caller for as long as the
         // decode stays parked, with no diagnostic. See armAbandonWatchdog.
@@ -498,6 +502,7 @@ enum LlamaEngine {
             }
             if !ok { promptOK = false; break }
             decoded += sliceLen
+            onProgress?(decoded)
         }
         guard promptOK else {
             llama_kv_cache_clear(ctx)
@@ -585,6 +590,7 @@ enum LlamaEngine {
         var accepted = 0, offered = 0
         var stoppedByCancel = false
         decodeLoop: while emitted < maxTokens {
+            onProgress?(tokens.count + emitted)
             // Stop between speculative batches. Each batch holds at most
             // specWidth + 1 tokens, so this check bounds the extra work.
             // The abort callback stops a batch in the middle as well.
@@ -645,7 +651,8 @@ enum LlamaEngine {
 struct LlamaTransformer: TextTransformer {
     let modelURL: URL
 
-    func transform(_ text: String, mode: Mode, context: TransformContext) async throws -> String {
+    func transform(_ text: String, mode: Mode, context: TransformContext,
+                   onProgress: (@Sendable (Int) -> Void)?) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
         // LONG dictations must be chunked: generation is capped at ~1024 tokens (~4100 chars),
@@ -656,14 +663,15 @@ struct LlamaTransformer: TextTransformer {
             var results: [String] = []
             for chunk in FoundationModelsTransformer.chunk(trimmed, maxChars: 2200) {
                 try Task.checkCancellation()
-                results.append(try await transformChunk(chunk, mode: mode, context: TransformContext(), appName: context.appName))
+                results.append(try await transformChunk(chunk, mode: mode, context: TransformContext(), appName: context.appName, onProgress: onProgress))
             }
             return results.joined(separator: "\n\n")
         }
-        return try await transformChunk(trimmed, mode: mode, context: context, appName: context.appName)
+        return try await transformChunk(trimmed, mode: mode, context: context, appName: context.appName, onProgress: onProgress)
     }
 
-    private func transformChunk(_ text: String, mode: Mode, context: TransformContext, appName: String?) async throws -> String {
+    private func transformChunk(_ text: String, mode: Mode, context: TransformContext, appName: String?,
+                                onProgress: (@Sendable (Int) -> Void)?) async throws -> String {
         let system = FoundationModelsTransformer.systemPrompt(for: mode)
         let user = FoundationModelsTransformer.cleanupUserPrompt(for: text, mode: mode, context: context)
         let path = modelURL.path
@@ -678,7 +686,7 @@ struct LlamaTransformer: TextTransformer {
         let token = LlamaEngine.CancellationToken()
         let raw = try await withTaskCancellationHandler {
             try await Task.detached(priority: .userInitiated) {
-                try LlamaEngine.complete(modelPath: path, system: system, user: user, draft: text, maxTokens: cap, cancellation: token)
+                try LlamaEngine.complete(modelPath: path, system: system, user: user, draft: text, maxTokens: cap, cancellation: token, onProgress: onProgress)
             }.value
         } onCancel: {
             token.cancel()

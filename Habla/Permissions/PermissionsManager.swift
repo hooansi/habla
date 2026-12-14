@@ -16,6 +16,12 @@ final class PermissionsManager {
     /// offer the System Settings pane instead of a dead button.
     var microphoneDenied = false
 
+    /// The one mic-denial sentence. Every surface that reports a denied
+    /// microphone reads this string (QA9 L1), so the dictation path, the
+    /// file path error, and the welcome strip never diverge. The route it
+    /// names is the pane `openMicrophoneSettings()` opens.
+    static let microphoneDeniedMessage = String(localized: "Microphone access is needed. Enable it in System Settings > Privacy & Security > Microphone.")
+
     /// True when the prompt path is closed. Denied and restricted never
     /// prompt again. Not determined can still prompt.
     static func microphoneBlocked(_ status: AVAuthorizationStatus) -> Bool {

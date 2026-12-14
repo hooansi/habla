@@ -4,8 +4,8 @@ import XCTest
 /// QA8 generation bounds. A warm generation that passes its deadline must
 /// stop its caller waiting and mark the engine wedged with a reason, so
 /// later calls fail fast with that reason instead of queueing silently.
-/// Model-backed AI actions must run inside the same 30s budget as dictation
-/// cleanup (#104), with the timeout reason shown to the user.
+/// Model-backed AI actions run inside the interactive budget (QA9 L2
+/// supersedes the shared 30s bound), with the timeout reason shown.
 final class QA8GenBoundsTests: XCTestCase {
 
     override func setUp() {
@@ -135,22 +135,24 @@ final class QA8GenBoundsTests: XCTestCase {
         }
     }
 
-    /// applyAIAction must run the model inside the cleanup budget and turn a
-    /// timeout into the typed error its callers surface.
+    /// applyAIAction must run the model inside the interactive budget and
+    /// turn a timeout into the typed error its callers surface. The error
+    /// carries the elapsed seconds, so the shown reason states the bound
+    /// that actually stopped the run (QA9 L2).
     func testAIActionRunsInsideCleanupBudget() {
-        XCTAssertEqual(Source.count("enum AIActionError: Error { case notAnEdit, declined, timedOut }",
+        XCTAssertEqual(Source.count("case notAnEdit, declined, timedOut(seconds: Double), cancelled",
                                     in: Source.controller), 1,
-                       "AIActionError needs a timedOut case")
+                       "AIActionError needs timedOut and cancelled cases")
         XCTAssertEqual(Source.count("throw AIActionError.timedOut", in: Source.controller), 1,
                        "a budget timeout in applyAIAction must throw the typed error")
-        XCTAssertEqual(Source.count("static func aiActionTimeoutReason()", in: Source.controller), 1,
+        XCTAssertEqual(Source.count("static func aiActionTimeoutReason(seconds:", in: Source.controller), 1,
                        "the timeout reason helper is defined once on the controller")
     }
 
     /// The Utility Run card must show the input plus the reason on timeout,
     /// never a silent empty result.
     func testUtilityRunShowsTimeoutReason() {
-        XCTAssertEqual(Source.count("utility.actionFallback = DictationController.aiActionTimeoutReason()",
+        XCTAssertEqual(Source.count("utility.actionFallback = DictationController.aiActionTimeoutReason(seconds: seconds)",
                                     in: Source.utilityView), 1,
                        "runAction must store the timeout reason for the caption")
         XCTAssertEqual(Source.count("var actionFallbackCaption", in: Source.utilityStore), 1,
