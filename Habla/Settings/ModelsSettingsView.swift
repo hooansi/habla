@@ -66,12 +66,12 @@ struct ModelsSettingsView: View {
 
             CardSection("Dictation Model Library",
                         subtitle: "Bigger models hear better; smaller ones are lighter on battery and memory.") {
-                ForEach(state.models.speechModels.filter { !state.models.downloads.isBundled($0) }) { modelRow($0) }
+                ForEach(state.models.librarySpeechModels) { modelRow($0) }
             }
 
             CardSection("Cleanup Model Library",
                         subtitle: "Alternatives to the bundled processing model above.") {
-                ForEach(state.models.languageModels.filter { !state.models.downloads.isBundled($0) }) { modelRow($0) }
+                ForEach(state.models.libraryLanguageModels) { modelRow($0) }
             }
 
             CardSection("Your own models",
