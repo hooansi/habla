@@ -378,6 +378,9 @@ struct UtilityView: View {
                     .buttonStyle(.solid)
                     .disabled(utility.actionBusy || utility.actionInput.trimmingCharacters(in: .whitespaces).isEmpty || utility.actionID == nil)
                 }
+                if let actionFallbackCaption = utility.actionFallbackCaption {
+                    Caption(verbatim: actionFallbackCaption)
+                }
                 if !utility.actionOutput.isEmpty { outputBox(utility.actionOutput) }
                 resultActions(text: utility.actionOutput, tag: "action", onClear: { utility.actionOutput = "" })
             }
@@ -547,8 +550,24 @@ struct UtilityView: View {
         let text = utility.actionInput
         utility.actionBusy = true
         utility.actionOutput = ""
+        utility.actionFallback = nil
         Task {
-            utility.actionOutput = (try? await controller.applyAIAction(instructions: action.instructions, to: text)) ?? ""
+            do {
+                utility.actionOutput = try await controller.applyAIAction(instructions: action.instructions, to: text)
+            } catch DictationController.AIActionError.timedOut {
+                utility.actionOutput = text
+                utility.actionFallback = DictationController.aiActionTimeoutReason()
+            } catch DictationController.AIActionError.notAnEdit {
+                utility.actionOutput = text
+                utility.actionFallback = String(localized: "the model did not return an edit")
+            } catch DictationController.AIActionError.declined {
+                utility.actionOutput = text
+                utility.actionFallback = String(localized: "the model declined the edit")
+            } catch {
+                utility.actionOutput = text
+                utility.actionFallback = (error as? LocalizedError)?.errorDescription
+                    ?? String(localized: "the AI action failed")
+            }
             utility.actionBusy = false
         }
     }

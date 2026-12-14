@@ -12,15 +12,27 @@ enum LlamaEngine {
 
     enum LlamaError: LocalizedError {
         case loadFailed, contextFailed, decodeFailed, cancelled
+        /// A parked generation was abandoned past its deadline. The reason
+        /// names what overran. Recovery is the parked decode exiting (the
+        /// engine clears the wedge then) or an app restart.
+        case wedged(reason: String)
         var errorDescription: String? {
             switch self {
             case .loadFailed: return String(localized: "The cleanup model couldn't be loaded. Try re-downloading it on the AI Models page.")
             case .contextFailed: return String(localized: "The cleanup model couldn't start (out of memory?).")
             case .decodeFailed: return String(localized: "The cleanup model failed while generating.")
             case .cancelled: return String(localized: "The cleanup model was stopped before it finished.")
+            case .wedged(let reason): return String(localized: "The cleanup model is not responding (\(reason)). Restart Habla to recover; your text is kept raw.")
             }
         }
     }
+
+    /// Stated deadline for warm generations. The warm caller cancels its
+    /// token at this point and stops waiting. See fullWarm.
+    static let warmBudgetSeconds: Double = 30
+    /// Time an abandoned generation gets to unwind after its token is
+    /// cancelled before the watchdog marks the engine wedged.
+    static let abandonGraceSeconds: Double = 10
 
     /// One generation's stop flag. The caller cancels the token. The decode
     /// loop reads the flag between tokens. The ggml abort callback reads the
@@ -67,17 +79,39 @@ enum LlamaEngine {
 
     /// Load the model into memory ahead of first use (fire-and-forget, off the main thread), so
     /// the first AI cleanup after launch doesn't stall for the multi-second GGUF load.
-    static func prewarm(modelPath: String) {
+    /// The queue wait is bounded by `deadlineSeconds`. Past the deadline the
+    /// caller abandons the wait and logs it. Nothing is parked yet, so no
+    /// wedge is marked. A load that holds the lock past the hard limit trips
+    /// the watchdog instead. See armAbandonWatchdog.
+    static func prewarm(modelPath: String, deadlineSeconds: Double = warmBudgetSeconds) {
         beginGeneration()
         Task.detached(priority: .utility) {
             defer { endGeneration() }
+            let generation = nextGenerationID()
+            let finished = CompletionFlag()
+            armAbandonWatchdog(token: nil, grace: abandonGraceSeconds,
+                               hardLimit: deadlineSeconds + abandonGraceSeconds,
+                               isFinished: { finished.isDone }, generation: generation)
+            defer { finished.markDone(); clearWedged(generation: generation) }
             // Hold inferenceLock across the load: sharedModel frees the previously cached model on a
             // path change, and complete() keeps using that raw pointer for its whole body under
             // inferenceLock. Without this, a prewarm for a different path could free the model a
             // concurrent complete() is still decoding (use-after-free). evictCachedModel serializes
-            // the same way. Lock order stays inferenceLock -> lock, so no deadlock; prewarm is
-            // fire-and-forget, so blocking here is harmless.
-            inferenceLock.lock(); defer { inferenceLock.unlock() }
+            // the same way. Lock order stays inferenceLock -> lock, so no deadlock.
+            let waitDeadline = Date().addingTimeInterval(deadlineSeconds)
+            while !inferenceLock.try() {
+                if let reason = wedgedReason {
+                    yapdiag("llama prewarm: engine wedged (\(reason)); abandoning queued load")
+                    return
+                }
+                if Date() > waitDeadline {
+                    yapdiag("llama prewarm: deadline reached while queued; abandoning wait (load never started)")
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            defer { inferenceLock.unlock() }
+            defer { clearWedged(generation: generation) }
             _ = try? sharedModel(path: modelPath)
         }
     }
@@ -88,13 +122,36 @@ enum LlamaEngine {
     /// build + shader compile + guardrail prefill); after this it runs at warm speed (~0.2s)
     /// from the very first use. Runs one throwaway completion (1 token) with the real guardrail
     /// so the prefix cache is seeded exactly the way the first real cleanup will want it.
-    static func fullWarm(modelPath: String) {
+    ///
+    /// Bounded abandon (QA8 M-A): at `deadlineSeconds` the token is cancelled
+    /// and the warm caller stops waiting. The token stops the decode loop
+    /// between tokens and through the ggml abort callback. One limit stays:
+    /// a single llama_decode parked in a Metal wait cannot be interrupted
+    /// mid-call. That decode keeps inferenceLock and its generation count
+    /// until it exits, eviction still skips, and the watchdog marks the
+    /// engine wedged so later calls fail fast with the reason. Recovery is
+    /// the parked decode exiting (the wedge clears then) or a restart.
+    static func fullWarm(modelPath: String, deadlineSeconds: Double = warmBudgetSeconds) {
         beginGeneration()
         Task.detached(priority: .utility) {
             defer { endGeneration() }
-            _ = try? complete(modelPath: modelPath,
-                              system: FoundationModelsTransformer.systemPrompt(),
-                              user: "Warm up.", maxTokens: 1)
+            let token = CancellationToken()
+            let canceller = Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(deadlineSeconds * 1_000_000_000))
+                token.cancel()
+                yapdiag("llama warm: deadline reached at \(Int(deadlineSeconds))s; token cancelled, caller stops waiting (a parked decode may keep running)")
+            }
+            defer { canceller.cancel() }
+            do {
+                _ = try complete(modelPath: modelPath,
+                                 system: FoundationModelsTransformer.systemPrompt(),
+                                 user: "Warm up.", maxTokens: 1, cancellation: token)
+                yapdiag("llama warm: finished")
+            } catch LlamaError.cancelled {
+                yapdiag("llama warm: abandoned at deadline; generation stopped or unwinding")
+            } catch {
+                yapdiag("llama warm: failed (\(error.localizedDescription))")
+            }
         }
     }
 
@@ -168,6 +225,108 @@ enum LlamaEngine {
         if inFlightGenerations > 0 { inFlightGenerations -= 1 }
     }
 
+    // MARK: Generation health (wedged state)
+
+    /// One-shot completion flag for the abandon watchdog. The generation
+    /// marks it done on every exit path, including a queued abandon.
+    final class CompletionFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        var isDone: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return done
+        }
+        func markDone() {
+            lock.lock(); done = true; lock.unlock()
+        }
+    }
+
+    /// Wedge state, guarded by lock. Set by the watchdog when an abandoned
+    /// generation does not stop. Read at complete() entry and while queued,
+    /// so later calls fail fast with the reason. Cleared only by the owner
+    /// generation when it finally exits, or by an app restart.
+    nonisolated(unsafe) private static var wedgedReasonStorage: String?
+    nonisolated(unsafe) private static var wedgedGenerationStorage: Int?
+    nonisolated(unsafe) private static var generationCounterStorage = 0
+
+    static var wedgedReason: String? {
+        lock.lock(); defer { lock.unlock() }
+        return wedgedReasonStorage
+    }
+
+    static var wedgedGeneration: Int? {
+        lock.lock(); defer { lock.unlock() }
+        return wedgedGenerationStorage
+    }
+
+    static var isWedged: Bool { wedgedReason != nil }
+
+    static func nextGenerationID() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        generationCounterStorage += 1
+        return generationCounterStorage
+    }
+
+    /// Mark the engine wedged. The first wedge wins: a later overrun does
+    /// not replace the reason or the owner.
+    static func markWedged(reason: String, generation: Int) {
+        lock.lock()
+        guard wedgedReasonStorage == nil else { lock.unlock(); return }
+        wedgedReasonStorage = reason
+        wedgedGenerationStorage = generation
+        lock.unlock()
+        yapdiag("llama: engine wedged (\(reason)); new generations fail fast until the parked generation exits or Habla restarts")
+    }
+
+    /// Clear the wedge when its owner generation exits. Any other
+    /// generation leaves the state alone.
+    static func clearWedged(generation: Int) {
+        lock.lock()
+        guard wedgedGenerationStorage == generation else { lock.unlock(); return }
+        wedgedReasonStorage = nil
+        wedgedGenerationStorage = nil
+        lock.unlock()
+        yapdiag("llama: wedged generation exited; engine healthy again")
+    }
+
+    /// Test seam: reset health state between tests. Production recovery is
+    /// the owner exit above, or an app restart.
+    static func clearWedgedStateForTesting() {
+        lock.lock(); defer { lock.unlock() }
+        wedgedReasonStorage = nil
+        wedgedGenerationStorage = nil
+    }
+
+    /// Poll a generation until it finishes, its token has been cancelled
+    /// for longer than `grace`, or it passes `hardLimit`. Past either bound
+    /// the watchdog marks the engine wedged by this generation. A finished
+    /// generation never marks anything: the normal timeout path stays
+    /// healthy. The poll stops after about 180s either way.
+    static func armAbandonWatchdog(token: CancellationToken?, grace: Double, hardLimit: Double?,
+                                   isFinished: @escaping @Sendable () -> Bool, generation: Int) {
+        Task.detached(priority: .utility) {
+            let start = Date()
+            var cancelSeenAt: Date?
+            for _ in 0..<720 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if isFinished() { return }
+                if token?.isCancelled == true {
+                    if cancelSeenAt == nil { cancelSeenAt = Date() }
+                    if let cancelSeenAt, Date().timeIntervalSince(cancelSeenAt) > grace {
+                        markWedged(reason: "a generation did not stop within \(Int(grace))s of cancellation",
+                                   generation: generation)
+                        return
+                    }
+                }
+                if let hardLimit, Date().timeIntervalSince(start) > hardLimit {
+                    markWedged(reason: "a generation ran past \(Int(hardLimit))s without finishing",
+                               generation: generation)
+                    return
+                }
+            }
+        }
+    }
+
     /// The CONTEXT is cached alongside the model. Rebuilding it per cleanup re-allocated
     /// a 1.5GB Metal KV buffer and re-created the whole GPU pipeline on EVERY dictation -
     /// measured as multiple seconds of "processing" before the first generated token.
@@ -183,6 +342,8 @@ enum LlamaEngine {
     /// blocks: it skips while any generation is in flight and otherwise
     /// takes inferenceLock with try() only. Callers on the main actor stay
     /// responsive, and a skipped eviction retries at the next cooldown.
+    /// An abandoned-but-parked generation still counts as in flight here,
+    /// so eviction never frees the model under a live decode.
     /// Returns true when the cache is clear (evicted, or already empty).
     @discardableResult
     static func evictCachedModel() -> Bool {
@@ -222,8 +383,35 @@ enum LlamaEngine {
     static func complete(modelPath: String, system: String, user: String,
                          draft: String? = nil, maxTokens: Int32 = 1024,
                          cancellation: CancellationToken? = nil) throws -> String {
+        // Fail fast while a parked generation holds the engine wedged.
+        // Queuing behind it would park this caller for as long as the
+        // decode stays parked, with no diagnostic. See armAbandonWatchdog.
+        if let reason = wedgedReason { throw LlamaError.wedged(reason: reason) }
+        let generation = nextGenerationID()
+        let finished = CompletionFlag()
+        armAbandonWatchdog(token: cancellation, grace: abandonGraceSeconds,
+                           hardLimit: warmBudgetSeconds + abandonGraceSeconds,
+                           isFinished: { finished.isDone }, generation: generation)
+        defer { finished.markDone(); clearWedged(generation: generation) }
         beginGeneration(); defer { endGeneration() }
-        inferenceLock.lock(); defer { inferenceLock.unlock() }
+        // Bounded queue wait. Polling try() lets a cancelled token or a
+        // wedged holder fail this call fast. A plain lock() would ignore
+        // both and park behind a wedged decode forever.
+        while !inferenceLock.try() {
+            if let reason = wedgedReason, wedgedGeneration != generation {
+                throw LlamaError.wedged(reason: reason)
+            }
+            if wedgedGeneration == generation {
+                // The watchdog abandoned this generation while it queued.
+                throw LlamaError.cancelled
+            }
+            if cancellation?.isCancelled == true { throw LlamaError.cancelled }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        defer { inferenceLock.unlock() }
+        // Clear this generation's wedge before the lock passes on, so the
+        // next caller never reads a stale wedged state.
+        defer { clearWedged(generation: generation) }
         let model = try sharedModel(path: modelPath)
 
         // Format with the model's OWN chat template (read from the GGUF metadata), so any

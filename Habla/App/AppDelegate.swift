@@ -340,6 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     yapdiag("aiaction-test: \(parts[0].debugDescription) -> NOT AN EDIT")
                 } catch DictationController.AIActionError.declined {
                     yapdiag("aiaction-test: \(parts[0].debugDescription) -> DECLINED (model commentary)")
+                } catch DictationController.AIActionError.timedOut {
+                    yapdiag("aiaction-test: \(parts[0].debugDescription) -> TIMED OUT (budget)")
                 } catch {
                     yapdiag("aiaction-test: \(parts[0].debugDescription) -> error \(error)")
                 }
@@ -1835,9 +1837,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch DictationController.AIActionError.declined {
                 if isCancelled?() != true { self.state.controller.announceStatus(String(localized: "Couldn't apply that edit")) }
                 onFinish?(.failed)
+            } catch DictationController.AIActionError.timedOut {
+                yapdiag("runAIAction: timed out; generation stopped, original text kept")
+                if isCancelled?() != true { self.state.controller.flashStatus(String(localized: "AI action timed out after \(Int(DictationController.cleanupBudgetSeconds))s; generation stopped")) }
+                onFinish?(.failed)
             } catch {
                 yapdiag("runAIAction FAILED: \(error)")
-                if isCancelled?() != true { self.state.controller.flashStatus(String(localized: "AI action failed")) }
+                if isCancelled?() != true {
+                    // A wedged engine names its reason and the restart route.
+                    // Show it instead of a bare failure line.
+                    if let llamaError = error as? LlamaEngine.LlamaError,
+                       case .wedged(_) = llamaError, let reason = llamaError.errorDescription {
+                        self.state.controller.flashStatus(reason)
+                    } else {
+                        self.state.controller.flashStatus(String(localized: "AI action failed"))
+                    }
+                }
                 onFinish?(.failed)
             }
         }
