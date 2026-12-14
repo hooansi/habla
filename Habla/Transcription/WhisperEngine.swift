@@ -47,6 +47,28 @@ final class WhisperEngine: @unchecked Sendable {
     /// Stop trips it, awaits the decoders, then swaps in a fresh flag for the
     /// tail decode. Recreated per session: a tripped flag never leaks forward.
     private var decodeAbort = WhisperAbortFlag()
+    /// Outside stop signal for one file job. The controller hands gate
+    /// liveness here. Pass loops consult it between passes (QA13). Nil
+    /// on dictation engines. Engines serve one job each. The controller
+    /// sets it once before the whisper stage. Guarded by `lock`.
+    private var decodeLiveCheck: (@Sendable () -> Bool)?
+
+    func setDecodeLiveCheck(_ check: @escaping @Sendable () -> Bool) {
+        lock.lock(); decodeLiveCheck = check; lock.unlock()
+    }
+
+    /// One stop decision for every pass boundary: the abort flag stands
+    /// or the outside job died. The flag covers dictation stops. The
+    /// live check covers file cancels, which never trip this flag.
+    static func decodeStopped(abort: WhisperAbortFlag?, isLive: (@Sendable () -> Bool)?) -> Bool {
+        if abort?.aborted == true { return true }
+        return isLive.map { !$0() } ?? false
+    }
+
+    private func decodeStopped(_ abort: WhisperAbortFlag) -> Bool {
+        lock.lock(); let check = decodeLiveCheck; lock.unlock()
+        return Self.decodeStopped(abort: abort, isLive: check)
+    }
 
     /// The text committed so far this session, joined exactly as endSession will
     /// join it - a verbatim prefix of the final raw transcript. The controller
@@ -493,8 +515,15 @@ final class WhisperEngine: @unchecked Sendable {
         func decode(_ samples: [Float], _ beam: BeamPolicy) async throws -> String {
             try await Task.detached(priority: .userInitiated) {
                 try WhisperEngine.transcribe(modelPath: path, audio: samples, language: lang,
-                                             beam: beam, initialPrompt: prompt, abortFlag: abort)
+                                             beam: beam, initialPrompt: prompt, abortFlag: abort,
+                                             shouldStop: { self.decodeStopped(abort) })
             }.value
+        }
+        // No new main pass after a stop. The stage race quarantines the
+        // result either way (QA8). The check saves the wasted decode.
+        if decodeStopped(abort) {
+            yapdiag("whisper pass: main skipped, decode cancelled")
+            return ""
         }
         // Pass boundaries in diag (QA12): a long decode must name the
         // pass it sits in, so the last line before a stall says where
@@ -508,8 +537,12 @@ final class WhisperEngine: @unchecked Sendable {
         // the transcript's word count doesn't plausibly cover it (or came back empty). One
         // rescue pass with a stronger lift - whichever result covers more speech wins.
         let words = text.split { $0.isWhitespace || $0.isNewline }.count
-        if !abort.aborted, SpeechEnhancer.coverageLooksShort(words: words, activeSeconds: analysis.activeSeconds)
-            || (text.isEmpty && analysis.activeSeconds >= 0.6) {
+        let speechRescueWanted = SpeechEnhancer.coverageLooksShort(words: words, activeSeconds: analysis.activeSeconds)
+            || (text.isEmpty && analysis.activeSeconds >= 0.6)
+        if speechRescueWanted, decodeStopped(abort) {
+            yapdiag("whisper pass: speech rescue skipped, decode cancelled")
+        }
+        if speechRescueWanted, !decodeStopped(abort) {
             let (rescued, rescueGain) = SpeechEnhancer.enhance(conditioned, analysis:
                 SpeechEnhancer.analyze(conditioned, sampleRate: WhisperEngine.sampleRate), boost: 1.6)
             if rescueGain > 1.05 {
@@ -550,7 +583,10 @@ final class WhisperEngine: @unchecked Sendable {
         // adoption gate still means a wrong nomination only costs time, never a worse result.
         let fastAndShort = envRate > 6.3 && analysis.activeSeconds >= 1.5
             && SpeechEnhancer.coverageLooksShort(words: wordsNow, activeSeconds: analysis.activeSeconds)
-        if !abort.aborted, fastAndShort {
+        if fastAndShort, decodeStopped(abort) {
+            yapdiag("whisper pass: rate rescue skipped, decode cancelled")
+        }
+        if fastAndShort, !decodeStopped(abort) {
             let slowed = SpeechEnhancer.stretch(conditioned, factor: 1.22)
             yapdiag(String(format: "rate: fast envelope (%.1f peaks/s) - trying a 1.22x-stretched pass", envRate))
             // GREEDY: a speculative candidate (adopted only if it recovers more words). The
@@ -657,8 +693,12 @@ final class WhisperEngine: @unchecked Sendable {
                        Double(audio.count) / WhisperEngine.sampleRate, bounds.count))
         var pieces: [String] = []
         for (index, range) in bounds.enumerated() {
-            lock.lock(); let stop = cancelled; lock.unlock()
-            if stop { break }
+            lock.lock(); let stop = cancelled; let abortNow = decodeAbort; lock.unlock()
+            if stop || decodeStopped(abortNow) {
+                yapdiag(String(format: "segmented: piece %d/%d skipped, decode cancelled",
+                               index + 1, bounds.count))
+                break
+            }
             // One segment alive at a time: the slice is copied here and released at the end
             // of the iteration, so peak memory never scales with the recording's length.
             let soFar = ([priorText] + pieces).filter { !$0.isEmpty }.joined(separator: " ")
@@ -1217,7 +1257,8 @@ final class WhisperEngine: @unchecked Sendable {
 
     private static func transcribe(modelPath: String, audio: [Float], language: String,
                                    beam: BeamPolicy = .adaptive, initialPrompt: String? = nil,
-                                   abortFlag: WhisperAbortFlag? = nil) throws -> String {
+                                   abortFlag: WhisperAbortFlag? = nil,
+                                   shouldStop: (@Sendable () -> Bool)? = nil) throws -> String {
         let pieces = windowPieces(audio)
         guard pieces.count > 1 else {
             return try decodeWindow(modelPath: modelPath, audio: audio, language: language,
@@ -1227,7 +1268,11 @@ final class WhisperEngine: @unchecked Sendable {
         let minSamples = Int(sampleRate * 1.2)
         var parts: [String] = []
         for (index, range) in pieces.enumerated() {
-            if abortFlag?.aborted == true { break }
+            if abortFlag?.aborted == true || shouldStop?() == true {
+                yapdiag(String(format: "whisper window %d/%d skipped, decode cancelled",
+                               index + 1, pieces.count))
+                break
+            }
             var piece = Array(audio[range])
             if piece.count < minSamples { piece.append(contentsOf: repeatElement(0, count: minSamples - piece.count)) }
             // Per-window boundaries (QA12): inside a multi-window

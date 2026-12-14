@@ -148,6 +148,10 @@ final class DictationController {
     /// guard in `cancel()` cannot see it (QA8). The gate gives `cancel()`
     /// a second entry that reaches the job.
     private let utilityFileJobGate = UtilityFileJobGate()
+    /// Liveness for the picker file job (transcribeFile). Same gate
+    /// shape as the Utility job. `cancel()` abandons it, so pass loops
+    /// stop between passes (QA13). One picker job runs at a time.
+    private let pickerFileJobGate = UtilityFileJobGate()
     /// True while a Utility file job runs. Read from the gate, so the
     /// flag cannot drift from the job identity.
     var isUtilityFileTranscribing: Bool { utilityFileJobGate.isActive }
@@ -2076,6 +2080,10 @@ final class DictationController {
             yapdiag("cancel: engine wedged (\(reason)); session cancel proceeds regardless")
         }
         let abandonedUtilityJob = abandonUtilityFileJobIfActive()
+        // The picker file job checks liveness between whisper passes.
+        // Abandon its gate so no new pass starts (QA13). An empty gate
+        // changes nothing for a plain dictation cancel.
+        pickerFileJobGate.abandonActive()
         guard isBusy || startInFlight else {
             if abandonedUtilityJob {
                 flashStatus(String(localized: "Transcribe cancelled — nothing saved."))
@@ -2512,10 +2520,14 @@ final class DictationController {
     /// ended. The audio captured so far is still transcribed and saved.
     static let noVoiceAutoStopSeconds: TimeInterval = 20
 
-    /// One loud raw moment counts as a voice on its own (a short
-    /// utterance in a long hold). Below it, voice must show as envelope:
-    /// levels that rise clearly above the session's own floor for a real
-    /// stretch. Post-gain levels cannot serve either half: the AGC
+    /// Voice shows two ways. The envelope way: levels rise clearly
+    /// above the session floor for a real stretch. The loud way: a loud
+    /// peak plus sustained active time. The loud way covers a loud
+    /// stretch in a long hold. Percentiles then stay at the floor.
+    /// Active time separates speech from a spike. QA13: one noise spike
+    /// held raw peak 0.0339 with no sustained activity. The peak alone
+    /// passed it, and whisper invented a fluent sentence from noise.
+    /// Post-gain levels cannot serve either half: the AGC
     /// carries a converged gain across sessions and amplifies
     /// virtual-device noise to speech level AND envelope (measured in
     /// the VM lane: raw device noise peaked at 0.0060 raw RMS while
@@ -2524,10 +2536,12 @@ final class DictationController {
     static let loudRawPeakRMS: Float = 0.02
 
     static func rawVoicePresent(_ stats: RawLevelStats) -> Bool {
+        // One 0.4s bar on both halves. A shorter rise is a blip.
+        guard stats.activeSeconds >= 0.4 else { return false }
         if stats.peak >= loudRawPeakRMS { return true }
         // 3x, the same rise quietButReal asks post-gain: measured device
         // noise sat at 2.44x, too close to a 2.5x bar for comfort.
-        return stats.peak92 >= max(0.003, stats.floor * 3) && stats.activeSeconds >= 0.4
+        return stats.peak92 >= max(0.003, stats.floor * 3)
     }
 
     enum AutoStopReason {
@@ -3763,6 +3777,10 @@ final class DictationController {
     func debugTranscribeQuiet(_ url: URL) async throws -> String {
         let mode = activeMode
         let engine = makeEngine(for: mode, livePreview: false)
+        // The batch harness respects cancel() like a file job (QA13 lane
+        // proof): pass loops stop between passes on the picker gate.
+        let pickerJob = pickerFileJobGate.begin()
+        engine.setDecodeLiveCheck { [pickerFileJobGate] in pickerFileJobGate.isLive(pickerJob) }
         try await engine.beginSession(localeIdentifier: mode.localeIdentifier ?? settings.localeIdentifier) { _ in }
         try await MediaAudioDecoder.decode(url: url) { buffer in engine.append(buffer) }
         return try await engine.endSession()
@@ -3803,6 +3821,8 @@ final class DictationController {
         Task {
             do {
                 let engine = makeEngine(for: mode, livePreview: false)   // no UI wants partials here
+                let pickerJob = pickerFileJobGate.begin()
+                engine.setDecodeLiveCheck { [pickerFileJobGate] in pickerFileJobGate.isLive(pickerJob) }
                 try await engine.beginSession(localeIdentifier: locale) { _ in }
                 guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
                     yapdiag("transcribeFile: cancelled before decode; nothing saved")
@@ -4051,6 +4071,9 @@ final class DictationController {
         onStage?(.transcribing)
         let locale = mode.localeIdentifier ?? settings.localeIdentifier
         let engine = makeEngine(for: mode, livePreview: false)
+        // Pass loops consult gate liveness between passes (QA13). The
+        // stage race alone left new passes running after a cancel.
+        engine.setDecodeLiveCheck { gate.isLive(job) }
         let name = url.lastPathComponent
 
         yapdiag("utilityFile: decode start \(name)")
