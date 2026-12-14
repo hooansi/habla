@@ -157,14 +157,16 @@ final class DictationSafetyTests: XCTestCase {
 
     func testConstantDeviceNoiseHasNoRawVoice() {
         // VM lane shape: raw peak 0.0060, flat envelope at its own floor.
-        let stats = RawLevelStats(peak: 0.0060, floor: 0.0040, peak92: 0.0052, activeSeconds: 0)
+        let stats = RawLevelStats(peak: 0.0060, floor: 0.0040, peak92: 0.0052, activeSeconds: 0,
+                                  durationSeconds: 24, densestWindowActiveSeconds: 0)
         XCTAssertFalse(DictationController.rawVoicePresent(stats))
     }
 
     func testQuietSpeechHasRawVoiceByEnvelope() {
         // Whisper-quiet speech: peaks under the loud clause, but levels
         // rise clearly above the room floor for seconds at a time.
-        let stats = RawLevelStats(peak: 0.012, floor: 0.0015, peak92: 0.006, activeSeconds: 2.0)
+        let stats = RawLevelStats(peak: 0.012, floor: 0.0015, peak92: 0.006, activeSeconds: 2.0,
+                                  durationSeconds: 6, densestWindowActiveSeconds: 2.0)
         XCTAssertTrue(DictationController.rawVoicePresent(stats))
     }
 
@@ -174,9 +176,15 @@ final class DictationSafetyTests: XCTestCase {
         // clause now also needs sustained active time. A loud moment with
         // only a spike of active time is noise evidence, not speech: see
         // testSpikeOnlyNoiseHasNoRawVoice. Real loud speech sustains.
-        let stats = RawLevelStats(peak: 0.05, floor: 0.001, peak92: 0.002, activeSeconds: 1.2)
+        // QA14 deliberate pin change: the loud stretch must also be
+        // sustained in time. Density alone fails here (1.2 s in 30 s).
+        // The burst term carries it: 1.2 s of active time sits inside
+        // one 5 s window. Scattered active time at the same total
+        // fails. See testLongNoiseDitherHasNoRawVoice.
+        let stats = RawLevelStats(peak: 0.05, floor: 0.001, peak92: 0.002, activeSeconds: 1.2,
+                                  durationSeconds: 30, densestWindowActiveSeconds: 1.2)
         XCTAssertTrue(DictationController.rawVoicePresent(stats),
-                      "loud peak with sustained active time is voice, percentiles at the floor or not")
+                      "a concentrated loud burst is voice, percentiles at the floor or not")
     }
 
     func testSpikeOnlyNoiseHasNoRawVoice() {
@@ -185,7 +193,8 @@ final class DictationSafetyTests: XCTestCase {
         // evidence stands behind it: the envelope sits at the floor and
         // active time is one spike. The gate must hold; whisper invents
         // fluent text from exactly this shape.
-        let stats = RawLevelStats(peak: 0.0339, floor: 0.0040, peak92: 0.0050, activeSeconds: 0.05)
+        let stats = RawLevelStats(peak: 0.0339, floor: 0.0040, peak92: 0.0050, activeSeconds: 0.05,
+                                  durationSeconds: 20, densestWindowActiveSeconds: 0.05)
         XCTAssertFalse(DictationController.rawVoicePresent(stats),
                        "a single spike with no sustained activity is not voice evidence")
     }
@@ -194,24 +203,83 @@ final class DictationSafetyTests: XCTestCase {
         // Constant loud noise: the peak is high all session, the envelope
         // never rises above its own floor, and no buffer clears the active
         // gate (2.5x the floor). Loud alone is not voice.
-        let stats = RawLevelStats(peak: 0.06, floor: 0.045, peak92: 0.05, activeSeconds: 0)
+        let stats = RawLevelStats(peak: 0.06, floor: 0.045, peak92: 0.05, activeSeconds: 0,
+                                  durationSeconds: 10, densestWindowActiveSeconds: 0)
         XCTAssertFalse(DictationController.rawVoicePresent(stats),
                        "loud flat noise carries no envelope and no active time")
+    }
+
+    func testLongNoiseDitherHasNoRawVoice() {
+        // QA14 shape: a 107 s noise-only dictation. Raw peak 0.1027
+        // crosses the loud line. Active time totals 2.7 s over the
+        // whole session (2.5 percent). The active seconds scatter
+        // through the hold. No 5 s window holds 1 s of them. The
+        // envelope sits at the floor. Whole-session accumulation
+        // passed this shape. Whisper invented 648 characters from it.
+        // The loud path now needs sustained density or a burst.
+        let stats = RawLevelStats(peak: 0.1027, floor: 0.0030, peak92: 0.0040, activeSeconds: 2.7,
+                                  durationSeconds: 107, densestWindowActiveSeconds: 0.15)
+        XCTAssertFalse(DictationController.rawVoicePresent(stats),
+                       "scattered dither over a long hold is not voice evidence")
+    }
+
+    func testLongLoudSustainedSpeechHasRawVoice() {
+        // Long loud dictation with real density: 25 s active in 60 s.
+        // The envelope stays low because pauses fill the session.
+        // The loud path passes on density alone.
+        let stats = RawLevelStats(peak: 0.08, floor: 0.002, peak92: 0.004, activeSeconds: 25,
+                                  durationSeconds: 60, densestWindowActiveSeconds: 4.0)
+        XCTAssertTrue(DictationController.rawVoicePresent(stats),
+                      "sustained loud speech over a long session is voice")
+    }
+
+    func testShortQuietYesHasRawVoice() {
+        // One short quiet word in a short session. The envelope
+        // clause carries it, as before. Density is high because
+        // the session itself is short.
+        let stats = RawLevelStats(peak: 0.012, floor: 0.0015, peak92: 0.006, activeSeconds: 0.8,
+                                  durationSeconds: 1.5, densestWindowActiveSeconds: 0.8)
+        XCTAssertTrue(DictationController.rawVoicePresent(stats),
+                      "a short quiet utterance must still pass the gate")
+    }
+
+    func testDensestWindowFindsBurstNotScatter() {
+        // The recorder measure behind the QA14 burst term. One active
+        // 0.5 s buffer every 10 s scatters: no 5 s window holds 1 s.
+        let gate: Float = 0.01
+        var scattered: [(rms: Float, seconds: Double)] = []
+        for i in 0..<200 {
+            scattered.append((rms: i % 20 == 0 ? 0.05 : 0.001, seconds: 0.5))
+        }
+        XCTAssertLessThan(AudioRecorder.densestWindowActive(scattered, gate: gate), 1.0,
+                          "scattered active seconds stay under the burst bar")
+        // Twelve active 0.1 s buffers in a row concentrate: 1.2 s of
+        // active time inside one window.
+        var burst: [(rms: Float, seconds: Double)] = []
+        burst.append(contentsOf: (0..<50).map { _ in (rms: Float(0.001), seconds: 0.1) })
+        burst.append(contentsOf: (0..<12).map { _ in (rms: Float(0.05), seconds: 0.1) })
+        burst.append(contentsOf: (0..<50).map { _ in (rms: Float(0.001), seconds: 0.1) })
+        XCTAssertGreaterThanOrEqual(AudioRecorder.densestWindowActive(burst, gate: gate), 1.0,
+                                    "a concentrated burst clears the burst bar")
+        XCTAssertEqual(AudioRecorder.densestWindowActive([], gate: gate), 0)
     }
 
     func testSamePeakDecidesByEnvelopeNotPeakAlone() {
         // QA10 shape: two runs at the same raw peak (~0.0071-0.0072) with
         // opposite outcomes. Both peaks sit under the loud clause; the
         // envelope clause decides. Speech-shaped evidence passes.
-        let voiced = RawLevelStats(peak: 0.0072, floor: 0.0012, peak92: 0.0050, activeSeconds: 1.2)
+        let voiced = RawLevelStats(peak: 0.0072, floor: 0.0012, peak92: 0.0050, activeSeconds: 1.2,
+                                   durationSeconds: 4, densestWindowActiveSeconds: 1.2)
         XCTAssertTrue(DictationController.rawVoicePresent(voiced),
                       "peak92 clears 3x the floor for a real stretch: voice")
         // Flat evidence at the same peak fails the same gate.
-        let flat = RawLevelStats(peak: 0.0071, floor: 0.0030, peak92: 0.0042, activeSeconds: 1.5)
+        let flat = RawLevelStats(peak: 0.0071, floor: 0.0030, peak92: 0.0042, activeSeconds: 1.5,
+                                 durationSeconds: 4, densestWindowActiveSeconds: 1.5)
         XCTAssertFalse(DictationController.rawVoicePresent(flat),
                        "peak92 under 3x the floor: no voice, whatever the peak")
         // Envelope without duration also fails: under 0.4s active is a blip.
-        let blip = RawLevelStats(peak: 0.0072, floor: 0.0012, peak92: 0.0050, activeSeconds: 0.2)
+        let blip = RawLevelStats(peak: 0.0072, floor: 0.0012, peak92: 0.0050, activeSeconds: 0.2,
+                                 durationSeconds: 4, densestWindowActiveSeconds: 0.2)
         XCTAssertFalse(DictationController.rawVoicePresent(blip),
                        "a sub-0.4s rise is not voice evidence")
     }

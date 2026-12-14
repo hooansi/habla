@@ -1061,8 +1061,9 @@ final class DictationController {
                 // in finish(), with the timeout named and no delivery.
                 var transcriptionAbandoned = false
                 if silenceGateTripped {
-                    yapdiag(String(format: "silence gate: no raw voice evidence (peak %.4f floor %.4f peak92 %.4f active %.1fs); transcription skipped",
-                                     rawStats.peak, rawStats.floor, rawStats.peak92, rawStats.activeSeconds))
+                    yapdiag(String(format: "silence gate: no raw voice evidence (peak %.4f floor %.4f peak92 %.4f active %.1fs duration %.1fs densest %.2fs); transcription skipped",
+                                     rawStats.peak, rawStats.floor, rawStats.peak92, rawStats.activeSeconds,
+                                     rawStats.durationSeconds, rawStats.densestWindowActiveSeconds))
                     earlyVerdict?.cancel()
                     // Detached, never awaited (QA5 B1): preview teardown can
                     // stall for minutes behind a slow decode in a VM, and
@@ -2527,6 +2528,18 @@ final class DictationController {
     /// Active time separates speech from a spike. QA13: one noise spike
     /// held raw peak 0.0339 with no sustained activity. The peak alone
     /// passed it, and whisper invented a fluent sentence from noise.
+    /// QA14: a 107 s noise-only hold held raw peak 0.1027 and 2.7 s of
+    /// active time. Whole-session accumulation passed that shape too.
+    /// Whisper invented 648 characters from it. The loud way now needs
+    /// sustained density or a concentrated burst. Density: active
+    /// time reaches 10 percent of the session. Burst: one 5 s window
+    /// holds 1 s of active time. Long dither meets neither bar.
+    /// Pause-heavy dictation (5 s of speech in 30 s) meets density.
+    /// One loud stretch in a long hold meets the burst bar.
+    /// Short sessions meet density on the 0.4 s bar alone.
+    /// The envelope way needs no density term. Its percentile
+    /// already proves the top 8 percent of buffers rose. Speech
+    /// below that share relies on the loud way, as before.
     /// Post-gain levels cannot serve either half: the AGC
     /// carries a converged gain across sessions and amplifies
     /// virtual-device noise to speech level AND envelope (measured in
@@ -2534,11 +2547,19 @@ final class DictationController {
     /// reading level 0.30...0.54 amplified, with 24.4 active seconds
     /// post-gain). The same evidence gates transcription at stop.
     static let loudRawPeakRMS: Float = 0.02
+    /// Fraction of the session that must be active on the loud way.
+    static let loudDensityFraction = 0.10
+    /// Active seconds inside one 5 s window that pass the loud way.
+    static let loudBurstActiveSeconds = 1.0
 
     static func rawVoicePresent(_ stats: RawLevelStats) -> Bool {
         // One 0.4s bar on both halves. A shorter rise is a blip.
         guard stats.activeSeconds >= 0.4 else { return false }
-        if stats.peak >= loudRawPeakRMS { return true }
+        if stats.peak >= loudRawPeakRMS {
+            let sustained = stats.activeSeconds >= stats.durationSeconds * loudDensityFraction
+            let burst = stats.densestWindowActiveSeconds >= loudBurstActiveSeconds
+            if sustained || burst { return true }
+        }
         // 3x, the same rise quietButReal asks post-gain: measured device
         // noise sat at 2.44x, too close to a 2.5x bar for comfort.
         return stats.peak92 >= max(0.003, stats.floor * 3)

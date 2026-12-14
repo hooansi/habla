@@ -9,6 +9,13 @@ struct RawLevelStats {
     var floor: Float
     var peak92: Float
     var activeSeconds: Double
+    /// Total captured session time (sum of buffer durations). Zero only
+    /// for empty stats. The gate judges active time against it: seconds
+    /// scattered over a long hold are not sustained speech.
+    var durationSeconds: Double = 0
+    /// Most active seconds inside any one 5 s window of the session.
+    /// Speech bursts concentrate. Dither scatters.
+    var densestWindowActiveSeconds: Double = 0
 }
 
 /// Captures microphone audio with AVAudioEngine. Audio buffers are deep-copied and
@@ -264,6 +271,8 @@ final class AudioRecorder: @unchecked Sendable {
     private var rawStatsLock = NSLock()
     private var rawHistory: [(rms: Float, seconds: Double)] = []
     private static let rawHistoryCap = 20_000
+    /// Window for the densest-active measure in `rawLevelStats()`.
+    static let densestWindowSeconds = 5.0
 
     /// Snapshot statistics over the session's raw buffer levels.
     func rawLevelStats() -> RawLevelStats {
@@ -283,8 +292,35 @@ final class AudioRecorder: @unchecked Sendable {
         // Same active gate shape as SpeechEnhancer.analyze, on raw levels.
         let gate = max(floor * 2.5, 0.0025)
         var active = 0.0
-        for entry in history where entry.rms > gate { active += entry.seconds }
-        return RawLevelStats(peak: peak, floor: floor, peak92: peak92, activeSeconds: active)
+        var duration = 0.0
+        for entry in history {
+            duration += entry.seconds
+            if entry.rms > gate { active += entry.seconds }
+        }
+        let densest = Self.densestWindowActive(history, gate: gate)
+        return RawLevelStats(peak: peak, floor: floor, peak92: peak92, activeSeconds: active,
+                             durationSeconds: duration, densestWindowActiveSeconds: densest)
+    }
+
+    /// The most active seconds inside any one densest-window span of
+    /// session time. Two pointers over the arrival order. Speech
+    /// concentrates its active seconds. Dither spreads them.
+    static func densestWindowActive(_ history: [(rms: Float, seconds: Double)], gate: Float) -> Double {
+        var densest = 0.0
+        var windowActive = 0.0
+        var windowSpan = 0.0
+        var left = history.startIndex
+        for right in history.indices {
+            windowSpan += history[right].seconds
+            if history[right].rms > gate { windowActive += history[right].seconds }
+            while windowSpan > densestWindowSeconds {
+                windowSpan -= history[left].seconds
+                if history[left].rms > gate { windowActive -= history[left].seconds }
+                left += 1
+            }
+            densest = max(densest, windowActive)
+        }
+        return densest
     }
 
     /// THE RESIDENT TAP. An idle AVAudioEngine with no tap does NOT pull from the mic -
