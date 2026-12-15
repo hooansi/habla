@@ -252,7 +252,8 @@ struct HomeView: View {
                      caption: String(localized: "Short bursts, all day"))
                 tile(label: String(localized: "Pace"),
                      value: stats.paceWPM > 0 ? "\(stats.paceWPM)" : "–", unit: "WPM",
-                     caption: String(localized: "Typing pace ≈ 40 wpm"))
+                     caption: stats.paceHint ?? String(localized: "Typing pace ≈ 40 wpm"),
+                     captionLineLimit: stats.paceHint == nil ? 1 : 2)
                 tile(label: String(localized: "Time saved"),
                      value: "\(stats.savedMinutes)", unit: "MIN",
                      caption: String(localized: "Vs. typing it yourself"))
@@ -261,7 +262,8 @@ struct HomeView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func tile(label: String, value: String, unit: String?, caption: String) -> some View {
+    private func tile(label: String, value: String, unit: String?, caption: String,
+                      captionLineLimit: Int = 1) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label.uppercased())
                 .font(NothingFont.mono(9.5, weight: .medium)).tracking(1.2)
@@ -283,7 +285,7 @@ struct HomeView: View {
             Text(caption)
                 .font(NothingFont.ui(11))
                 .foregroundStyle(NothingColor.soft)
-                .lineLimit(1)
+                .lineLimit(captionLineLimit)
                 .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -646,8 +648,17 @@ struct TodayStats: Equatable {
     var dictations = 0
     var speakingMinutes = 0
     var speakingSeconds = 0
+    /// Total delivered speech today, in seconds. The pace gate reads
+    /// it, as Statistics reads its own total (QA22 L1).
+    var totalSeconds: Double = 0
     var paceWPM = 0
     var savedMinutes = 0
+
+    /// Why the Pace tile shows a dash, when the dash is only the pace
+    /// gate. The same hint Statistics shows (QA22 L1).
+    var paceHint: String? {
+        StatsView.paceHint(wpm: paceWPM, totalSeconds: totalSeconds)
+    }
 
     init(records: [DictationRecord], now: Date, calendar: Calendar = .current) {
         let start = calendar.startOfDay(for: now)
@@ -655,9 +666,12 @@ struct TodayStats: Equatable {
         dictations = todays.count
         words = todays.reduce(0) { $0 + $1.finalText.split(whereSeparator: \.isWhitespace).count }
         let seconds = todays.reduce(0.0) { $0 + max(0, $1.durationSeconds) }
+        totalSeconds = seconds
         speakingMinutes = Int(seconds) / 60
         speakingSeconds = Int(seconds) % 60
-        if seconds > 0 {
+        // One pace gate for Home and Statistics (QA22 L1): under it
+        // the tile shows a dash and names the gate, as Statistics does.
+        if Stats.meetsPaceGate(seconds) {
             paceWPM = Int((Double(words) / (seconds / 60)).rounded())
         }
         // Typing the same words at 40 wpm, minus the time spent speaking.

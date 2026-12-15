@@ -112,6 +112,23 @@ final class UtilityStore {
         }
     }
 
+    /// The honest shell-header stage word while a long Utility run is
+    /// live, or nil at rest. Utility runs never set the dictation
+    /// phase, so without this the header kept naming the last
+    /// dictation stage (or Ready) for the whole run (QA22 L2).
+    /// Transform and AI action clean text up; a file load transcribes
+    /// first, then polishes. Completion or cancel clears the busy
+    /// flag, and the header returns to the dictation state.
+    var headerBusyWord: String? {
+        if transformBusy || actionBusy { return String(localized: "Cleaning up") }
+        if fileBusy {
+            return fileStage == .polishing
+                ? String(localized: "Cleaning up")
+                : String(localized: "Transcribing")
+        }
+        return nil
+    }
+
     /// The raw-fallback caption for the Transcribe card. Nil when the
     /// result was cleaned, or raw by mode choice.
     var fileFallbackCaption: String? {
