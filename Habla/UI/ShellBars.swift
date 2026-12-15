@@ -263,6 +263,8 @@ struct ShellStatusBar: View {
         // The controller detail can name a past session mode. Do not show it at rest.
         let mode = Self.modeLabel(modeName)
         if phase == .idle {
+            // A benign info flash shows here for a beat (QA18 L2).
+            if let detail = controller.statusDetail { return detail }
             // A fresh delivery rewrites the context, as in the mock: landed
             // names the landing, a fallback names why it fell back.
             if let fresh = freshRecord {

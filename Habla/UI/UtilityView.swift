@@ -676,7 +676,7 @@ struct UtilityView: View {
         // The buttons disable on empty text, not on whitespace; guard
         // the action itself so whitespace copies nothing (QA17 M1).
         guard DictationController.hasCopyableText(text) else {
-            controller.flashStatus(String(localized: "Nothing to copy"))
+            controller.flashInfoStatus(String(localized: "Nothing to copy"))
             return
         }
         NSPasteboard.general.clearContents()

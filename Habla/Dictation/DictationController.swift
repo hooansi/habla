@@ -1392,6 +1392,36 @@ final class DictationController {
         hasInsertableText(text)
     }
 
+    /// Whether `text` can regenerate. Same content rule as copy:
+    /// whitespace-only text carries no words, so Regenerate on it
+    /// must not run cleanup or touch the clipboard (QA18 M1).
+    nonisolated static func hasRegeneratableText(_ text: String) -> Bool {
+        hasCopyableText(text)
+    }
+
+    /// The record after Regenerate. Only `finalText` and `usedAI`
+    /// change. Regenerate stamps no delivery outcome. A cancelled
+    /// record stays cancelled. A delivered record keeps its stamp
+    /// (QA18 M1, QA16 policy).
+    nonisolated static func regeneratedRecord(_ record: DictationRecord, finalText: String,
+                                              usedAI: Bool) -> DictationRecord {
+        var updated = record
+        updated.finalText = finalText
+        updated.usedAI = usedAI
+        return updated
+    }
+
+    /// Write regenerated text to the clipboard, or write nothing.
+    /// An empty source or an empty result writes nothing. The
+    /// clipboard keeps what it holds (QA18 M1). Returns whether
+    /// the clipboard was written.
+    nonisolated static func writeRegeneratedToClipboard(sourceRawText: String, cleanedText: String,
+                                                        setClipboard: (String) -> Void) -> Bool {
+        guard hasRegeneratableText(sourceRawText), hasCopyableText(cleanedText) else { return false }
+        setClipboard(cleanedText)
+        return true
+    }
+
     /// The record after a re-insert delivery stamps its outcome, or nil
     /// when this delivery must stamp nothing (QA16 M1). Empty text
     /// delivered nothing, so it stamps nothing. A cancelled record
@@ -2844,6 +2874,13 @@ final class DictationController {
     }
 
     private func performRegenerate(_ record: DictationRecord, mode: Mode) {
+        // Empty source text regenerates nothing (QA18 M1). Run no
+        // cleanup. Store no empty result. Write no clipboard. The
+        // buttons stay enabled so the tap can say so.
+        guard Self.hasRegeneratableText(record.rawText) else {
+            flashInfoStatus(String(localized: "Nothing to regenerate"))
+            return
+        }
         guard !regeneratingIDs.contains(record.id) else { return }
         regeneratingIDs.insert(record.id)
         Task {
@@ -2855,9 +2892,14 @@ final class DictationController {
                 text = vocabulary.apply(to: text, dictionaryIDs: mode.dictionaryIDs)
                 text = commands.apply(to: text)
                 if mode.trimTrailingNewlines ?? settings.trimTrailingNewlines { text = text.trimmingCharacters(in: .whitespacesAndNewlines) }
-                var updated = record
-                updated.finalText = text
-                updated.usedAI = Self.recordedUsedAI(modeUsesAI: mode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied)
+                // A cleanup result with no words stores nothing and
+                // writes nothing (QA18 M1).
+                guard Self.hasCopyableText(text) else {
+                    flashInfoStatus(String(localized: "Nothing to regenerate"))
+                    return
+                }
+                let updated = Self.regeneratedRecord(record, finalText: text,
+                    usedAI: Self.recordedUsedAI(modeUsesAI: mode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied))
                 history.update(updated)
                 // If the ORIGINAL of this record is still sitting on screen from the last
                 // insert, swap it in place - regenerate should visibly produce output, not
@@ -2865,7 +2907,7 @@ final class DictationController {
                 if record.id == history.records.first?.id, await replaceLastInsert(with: text) {
                     announce(String(localized: "Regenerated and replaced"))
                 } else {
-                    TextInserter.setClipboard(text)
+                    _ = Self.writeRegeneratedToClipboard(sourceRawText: record.rawText, cleanedText: text, setClipboard: TextInserter.setClipboard)
                     announce(String(localized: "Regenerated. Copied to clipboard."))
                 }
                 // Brief green "updated" flash on the row / the menu-bar "Copied" state.
@@ -4274,6 +4316,23 @@ final class DictationController {
             return
         }
         setError(message)
+    }
+
+    /// A benign guard flash: `Nothing to copy`, `Nothing to insert`,
+    /// `Nothing to regenerate`. The message shows as the status
+    /// detail and clears after a beat. The phase stays as it is, so
+    /// Ready stays Ready (QA18 L2). Real failures keep the error
+    /// flash path.
+    func flashInfoStatus(_ message: String) {
+        yapdiag("status-info: \(message)")
+        statusDetail = message
+        announce(message)
+        statusFlashTask?.cancel()
+        statusFlashTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, self.statusDetail == message else { return }
+            self.statusDetail = nil
+        }
     }
     private var statusFlashTask: Task<Void, Never>?
 
