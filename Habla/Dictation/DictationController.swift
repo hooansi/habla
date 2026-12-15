@@ -1316,6 +1316,21 @@ final class DictationController {
         return frontmostPID != selfPID
     }
 
+    /// The app identity one History record carries. The resolved session
+    /// target wins: it names the app the dictation was for, even when the
+    /// session starts with Habla frontmost. The frontmost snapshot then
+    /// says "Habla" for a delivery into TextEdit (QA15 L3). With no
+    /// target, the fallback is the frontmost app captured at record
+    /// start. The outcome field still says pasted or copied. This pair
+    /// only names the destination.
+    nonisolated static func recordAppIdentity(targetName: String?, targetBundleID: String?,
+                                              fallbackName: String?, fallbackBundleID: String?) -> (appName: String?, bundleID: String?) {
+        if targetName != nil || targetBundleID != nil {
+            return (appName: targetName, bundleID: targetBundleID)
+        }
+        return (appName: fallbackName, bundleID: fallbackBundleID)
+    }
+
     /// Whether delivery must send a fresh activation nudge to a known target
     /// before it posts keys, as a pure pid decision. Only a target that is NOT
     /// already frontmost gets the nudge (yield + activateIgnoringOtherApps):
@@ -1685,6 +1700,11 @@ final class DictationController {
                 // Deferred History record: built now from this session's
                 // forensics, saved by the review commit closure with the
                 // edited text. Nil when history is off (timing .never).
+                let reviewIdentity = Self.recordAppIdentity(
+                    targetName: sessionTargetApp?.localizedName,
+                    targetBundleID: sessionTargetApp?.bundleIdentifier,
+                    fallbackName: context.appName,
+                    fallbackBundleID: sessionBundleID)
                 let reviewRecord: DictationRecord? = Self.historySaveTiming(
                     saveHistory: settings.saveHistory, isToolSession: isToolSession,
                     textIsEmpty: text.isEmpty, reviewHandled: true) == .onReviewCommit
@@ -1695,8 +1715,8 @@ final class DictationController {
                         modeName: sessionMode.name,
                         modeID: sessionMode.id,
                         durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated),
-                        appName: context.appName,
-                        appBundleID: sessionBundleID,
+                        appName: reviewIdentity.appName,
+                        appBundleID: reviewIdentity.bundleID,
                         localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
                         usedAI: sessionMode.usesAI && FoundationModelsTransformer.isAvailable,
                         audioFileName: keepSessionAudio ? sessionAudioFileName : nil,
@@ -1968,6 +1988,11 @@ final class DictationController {
         clearRecoveryMarker()   // clean end: this session no longer needs crash recovery
         // Reviewed dictations save on commit (see presentReview); discarded
         // ones save nothing and their audio is deleted by the discard path.
+        let recordIdentity = Self.recordAppIdentity(
+            targetName: sessionTargetApp?.localizedName,
+            targetBundleID: sessionTargetApp?.bundleIdentifier,
+            fallbackName: context.appName,
+            fallbackBundleID: sessionBundleID)
         switch Self.historySaveTiming(saveHistory: settings.saveHistory, isToolSession: isToolSession,
                                       textIsEmpty: text.isEmpty, reviewHandled: reviewHandled) {
         case .immediate:
@@ -1978,8 +2003,8 @@ final class DictationController {
                 modeName: sessionMode.name,
                 modeID: sessionMode.id,
                 durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated),
-                appName: context.appName,
-                appBundleID: sessionBundleID,
+                appName: recordIdentity.appName,
+                appBundleID: recordIdentity.bundleID,
                 localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
                 usedAI: Self.recordedUsedAI(modeUsesAI: sessionMode.usesAI, cleanupModel: sessionCleanupModel, cleanupApplied: sessionCleanupApplied),
                 audioFileName: keepSessionAudio ? sessionAudioFileName : nil,
@@ -2015,8 +2040,8 @@ final class DictationController {
                     modeName: sessionMode.name,
                     modeID: sessionMode.id,
                     durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - pausedAccumulated),
-                    appName: context.appName,
-                    appBundleID: sessionBundleID,
+                    appName: recordIdentity.appName,
+                    appBundleID: recordIdentity.bundleID,
                     localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
                     usedAI: false,
                     audioFileName: keepSessionAudio ? sessionAudioFileName : nil,
@@ -2112,7 +2137,7 @@ final class DictationController {
         if archiveDrain, let engineToDrain = engine {
             let start = sessionStart
             let mode = sessionMode
-            let bundleID = sessionBundleID
+            let bundleID = sessionTargetApp?.bundleIdentifier ?? sessionBundleID
             let appName = sessionTargetApp?.localizedName
             let paused = pausedAccumulated + (isPaused ? Date().timeIntervalSince(pauseStartedAt) : 0)
             let keepAudio = settings.saveAudio && settings.saveHistory
@@ -2182,7 +2207,8 @@ final class DictationController {
                     date: sessionStart, rawText: raw, finalText: raw,
                     modeName: sessionMode.name, modeID: sessionMode.id,
                     durationSeconds: max(0, (recordingEndedAt ?? Date()).timeIntervalSince(sessionStart) - paused),
-                    appName: sessionTargetApp?.localizedName, appBundleID: sessionBundleID,
+                    appName: sessionTargetApp?.localizedName,
+                    appBundleID: sessionTargetApp?.bundleIdentifier ?? sessionBundleID,
                     localeIdentifier: sessionMode.localeIdentifier ?? settings.localeIdentifier,
                     usedAI: false,
                     audioFileName: keepAudio ? sessionAudioFileName : nil,
