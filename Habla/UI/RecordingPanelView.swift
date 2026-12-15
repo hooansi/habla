@@ -242,8 +242,8 @@ struct RecordingPanelView: View {
     /// Dictation over, results pending: transcription/cleanup/insert in flight.
     private var isProcessing: Bool { controller.isBusy && !controller.isRecording }
 
-    /// Processing: the wide pill of travelling white dots - the compact row's size,
-    /// reached from every layout when recording stops.
+    /// Processing: the wide pill that holds the heartbeat line - the compact
+    /// row's size, reached from every layout when recording stops.
     private var processingPillSize: CGSize {
         // A file job shows the mini pill only (QA7 L-b).
         controller.isFileTranscription ? CGSize(width: width * 0.42, height: 44) : CGSize(width: width, height: 54)
@@ -253,7 +253,7 @@ struct RecordingPanelView: View {
     private var dotWaveHeight: CGFloat { SpectrumDotWave.height }
 
     /// The menu-bar dot waveform in every layout: spectrum shape, eased,
-    /// with the travelling loading ribbon while work runs. See
+    /// with the heartbeat loading pulse while work runs. See
     /// SpectrumDotWave (ShellBars) for the shared math.
     private var panelDotWave: some View {
         SpectrumDotWave(controller: controller)
@@ -263,9 +263,9 @@ struct RecordingPanelView: View {
     /// compact bottom bar with everything else (no separate header row = no wasted space).
     private var expandedLayout: some View {
         VStack(alignment: .leading, spacing: 6 * scale) {
-            // While processing, the dots run the menu-bar loading ribbon; the
-            // current pipeline stage rides quietly in the corner. The dots ARE
-            // the status - no side captions competing with them.
+            // While processing, the dots run the heartbeat loading pulse;
+            // the current pipeline stage rides quietly in the corner. The
+            // dots ARE the status - no side captions competing with them.
             panelDotWave
                 .frame(maxWidth: .infinity)
                 .frame(height: dotWaveHeight)
@@ -396,6 +396,10 @@ struct RecordingPanelView: View {
     /// Width of the compact layout's trailing control block - the distance the pill
     /// slides left when it condenses onto the wave.
     @State private var compactTrailingWidth: CGFloat = 120
+    /// The compact clock's last live value, held frozen while processing
+    /// runs. The live clock counts from the session start, so it keeps
+    /// moving after stop; this copy stops at the stop moment.
+    @State private var frozenCompactElapsed: TimeInterval = 0
     /// The wave has been fully consumed by the vortex - drives its OWN fade, on its own
     /// Stage 3 of the break-apart: after lifting apart, the halves ARC DOWN and CONVERGE at
 
@@ -436,8 +440,8 @@ struct RecordingPanelView: View {
             //  condense: the lines pull back INTO the middle first (fast x-collapse)...
             //  ...then:  the whirlwind spins up from that point, a beat later (see the
             //            delayed animation on the overlay below).
-            // Processing: the loading sine runs in place while the glass pill
-            // condenses around the dots. Cancel is the thin story instead:
+            // Processing: the heartbeat pulse runs in place while the glass
+            // pill condenses around the dots. Cancel is the thin story instead:
             // flatten, then pull in and fade (waveFlat only ever fires on cancel).
             // Only the open shoot-out (waveShot) and cancel flatten (waveFlat)
             // remain as view transforms.
@@ -611,16 +615,32 @@ struct RecordingPanelView: View {
             : String(localized: "Recording.")
     }
 
+    /// Whether the compact trailing block is locked: processing has taken
+    /// over, so the clock holds its last value and the stop button dims
+    /// and ignores taps. The block stays on screen at its normal size -
+    /// the wave keeps its own slot and runs the heartbeat pulse in it.
+    /// Pure, so tests can pin the rule without a live controller.
+    static func compactControlsLocked(isBusy: Bool, isRecording: Bool) -> Bool {
+        isBusy && !isRecording
+    }
+
     /// Compact: a single row - dots filling the width, elapsed clock, stop -
     /// and NO transcript. The live text belongs to the expanded layout.
     private var compactLayout: some View {
-        HStack(spacing: 8) {
+        let processing = Self.compactControlsLocked(isBusy: controller.isBusy,
+                                                    isRecording: controller.isRecording)
+        // The latched condensed state holds the lock through the panel's
+        // deferred close, after busy itself has ended.
+        let locked = processing || miniCondensed
+        return HStack(spacing: 8) {
             panelDotWave
                 .frame(maxWidth: .infinity)
                 .frame(height: dotWaveHeight)
                 .scaleEffect(x: !waveShot ? 0.03 : 1)
-            // Clock + stop pack left after the dots; fade out on stop (processing
-            // shows dots only) and on close, keeping their space while fading.
+            // Clock + stop pack left after the dots. They stay on screen
+            // through processing, locked in place: the clock freezes at
+            // its last live value and the stop button dims and goes
+            // inert. Only the panel close fades the block out.
             HStack(spacing: 8) {
                 if controller.isRecording || controller.isPaused {
                     TimelineView(.periodic(from: .now, by: 0.25), content: { _ in
@@ -629,16 +649,30 @@ struct RecordingPanelView: View {
                             .font(NothingFont.dot(15 * scale))
                             .foregroundStyle(NothingColor.ink)
                     })
+                } else if locked {
+                    Text(ShellStatusBar.clock(frozenCompactElapsed))
+                        .font(NothingFont.dot(15 * scale))
+                        .foregroundStyle(NothingColor.soft)
                 }
                 controlButton("stop.fill", String(localized: "Stop and insert"), NothingColor.ink, ring: true) { controller.stop() }
+                    .opacity(locked ? 0.4 : 1)
+                    .allowsHitTesting(!locked)
+                    .accessibilityLabel(locked ? String(localized: "Stop and insert, unavailable while processing")
+                                                 : String(localized: "Stop and insert"))
             }
-            .opacity(controller.panelIsClosing || miniCondensed ? 0 : 1)
+            .opacity(controller.panelIsClosing ? 0 : 1)
             .animation(.easeOut(duration: 0.12), value: controller.panelIsClosing)
-            .animation(.easeOut(duration: 0.16), value: miniCondensed)
-            .allowsHitTesting(!controller.panelIsClosing && !miniCondensed)
+            .animation(.easeOut(duration: 0.16), value: locked)
+            .allowsHitTesting(!controller.panelIsClosing)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { compactTrailingWidth = $0; controller.compactTrailingWidth = $0 }
         }
         .frame(height: 34)
+        // Hold the clock at the stop moment. The live value keeps counting
+        // from the session start through transcription, so capture it as
+        // processing begins and show the copy while the block is locked.
+        .onChange(of: processing) { _, isProcessing in
+            if isProcessing { frozenCompactElapsed = controller.recordingElapsed }
+        }
         // Style switched INTO compact while already condensed - the exact mirror of the
         // mini's onAppear. Without it the card-level onChange never fires (the value was
         // already true) and the full-width pill strands around the tiny ring for the rest
@@ -646,6 +680,9 @@ struct RecordingPanelView: View {
         // mounted wave on ONE timeline.
         .onAppear {
             guard miniCondensed else { return }
+            // A cold show in the condensed state never sees the lock turn
+            // on, so hold the clock here too.
+            if frozenCompactElapsed == 0 { frozenCompactElapsed = controller.recordingElapsed }
             var tx = Transaction(); tx.disablesAnimations = true
             withTransaction(tx) { waveShot = true }   // never a sliver around the ring
             CondenseClock.start = Date()

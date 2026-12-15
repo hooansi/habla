@@ -113,11 +113,11 @@ final class MenuBarIconStyleTests: XCTestCase {
         }
     }
 
-    /// Render: the shape comes from the levels in every phase (the caller
-    /// eases levels toward zero after recording stops, so the decay to
-    /// flat stays visible), loud carries more ink than flat, processing
-    /// shows the low three-dot ribbon moving with the spin clock, and
-    /// the icon stays a template (never a baked-in tint).
+    /// Render: the shape comes from the levels in every live phase (the
+    /// caller eases levels toward zero after recording stops, so the
+    /// decay to flat stays visible), loud carries more ink than flat,
+    /// processing shows the heartbeat line moving with the spin clock,
+    /// and the icon stays a template (never a baked-in tint).
     func testDotWaveRenderStates() {
         func frame(_ phase: DictationController.Phase, _ level: Float, spin: Double = 0) -> NSImage {
             MenuBarIcon.image(phase: phase, pulse: 0, spin: spin, style: .waveform, colored: true,
@@ -128,14 +128,21 @@ final class MenuBarIconStyleTests: XCTestCase {
         XCTAssertGreaterThan(Self.opaquePixels(frame(.recording, 1)), Self.opaquePixels(frame(.recording, 0)))
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 0)), Self.opaquePixels(frame(.recording, 0)))
         XCTAssertEqual(Self.opaquePixels(frame(.idle, 1)), Self.opaquePixels(frame(.recording, 1)))
-        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0.5)), Self.opaquePixels(frame(.transcribing, 0)))
-        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)),
-                             "processing must show the three-dot loading ribbon at zero voice levels")
-        XCTAssertLessThan(Self.opaquePixels(frame(.transcribing, 0)), Self.opaquePixels(frame(.idle, 0)) * 4,
-                          "loading ribbon must stay low (three dots per column at most)")
+        // Spin 0.11 lands on the tall beat (0.14 s at the spin rate):
+        // five dots per column at full pulse strength.
+        let beatSpin = 0.14 * SpectrumDotWave.spinPerSecond
+        XCTAssertGreaterThan(Self.opaquePixels(frame(.transcribing, 0, spin: beatSpin)), Self.opaquePixels(frame(.idle, 0)),
+                             "processing must show the heartbeat line at zero voice levels")
+        XCTAssertLessThan(Self.opaquePixels(frame(.transcribing, 0, spin: beatSpin)), Self.opaquePixels(frame(.idle, 0)) * 6,
+                          "heartbeat line must stay low (five dots per column at most)")
+        // The voice shape stays out of the loading line: levels do not
+        // change the processing frame at the same spin.
+        XCTAssertEqual(frame(.transcribing, 0.5, spin: beatSpin).tiffRepresentation,
+                       frame(.transcribing, 0, spin: beatSpin).tiffRepresentation,
+                       "loading line must not carry the voice shape")
         XCTAssertNotEqual(frame(.transcribing, 0, spin: 0).tiffRepresentation,
-                          frame(.transcribing, 0, spin: 1).tiffRepresentation,
-                          "loading wave must travel with the spin clock")
+                          frame(.transcribing, 0, spin: beatSpin).tiffRepresentation,
+                          "heartbeat must move with the spin clock")
         for phase in [DictationController.Phase.idle, .recording, .inserting, .transcribing, .transforming] {
             XCTAssertTrue(frame(phase, 1).isTemplate, "phase \(phase) must stay a template image")
         }

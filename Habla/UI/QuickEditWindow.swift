@@ -365,7 +365,7 @@ struct QuickEditPopupView: View {
         VStack(spacing: 6) {
             // THE WAVE IS THE STATUS - always mounted, one structure across every stage:
             //  listening: the shared spectrum wave dancing to the voice
-            //  working:   the loading ribbon runs while the edit applies
+            //  working:   the heartbeat pulse runs while the edit applies
             //  result:    the rows settle flat as the outcome seals
             //  info:      a calm idle line
             ZStack {
