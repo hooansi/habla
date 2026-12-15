@@ -544,6 +544,16 @@ struct SpectrumDotWave: View {
     final class EaseState {
         var amps: [Float] = []
         var lastFrame: Date?
+        /// The loading clock, advanced by each frame's own step while the
+        /// pulse runs. The spin clock ticks in coarse steps (about 14 per
+        /// second), so reading it directly made the beat jump; this clock
+        /// starts at the spin value and then moves with the 30 fps frames.
+        var loadTime: Double?
+        var wasLoading = false
+        /// The eased loading height. It chases the heartbeat height with
+        /// the same kind of exponential ease the voice rows use, so a
+        /// beat grows and settles instead of snapping between rows.
+        var loadHeight: Double = 0
     }
     @State private var ease = EaseState()
 
@@ -581,14 +591,31 @@ struct SpectrumDotWave: View {
             let offset = (phase - centre) / width
             return height * exp(-offset * offset)
         }
-        return min(1, beat(0.14, 0.085, 1) + beat(0.46, 0.085, 0.62))
+        return min(1, beat(0.14, 0.12, 1) + beat(0.46, 0.12, 0.62))
+    }
+
+    /// Continuous lit height (0...2 rows each way) for the loading line
+    /// at `time`. Unlike the rounded half-height, this value moves in
+    /// small steps, so rows can fade in and out instead of popping.
+    static func heartbeatHeight(time: Double) -> Double {
+        heartbeatPulse(time: time) * 2
     }
 
     /// Lit half-height (0...2 rows each way) for the loading line at
     /// `time`. The tall beat reaches two rows, the shorter beat one
     /// row, and the rest sits on the centre row alone.
     static func heartbeatHalfHeight(time: Double) -> Int {
-        Int((heartbeatPulse(time: time) * 2).rounded())
+        Int(heartbeatHeight(time: time).rounded())
+    }
+
+    /// Strength (0...1) of one row of the loading line at a continuous
+    /// `height`. The centre row reads full at every height. A side row
+    /// fades in as the height grows past it and fades out as the height
+    /// falls back, so a beat swells and settles with no hard edge.
+    static func loadingRowStrength(row: Int, height: Double) -> Double {
+        guard height.isFinite else { return row == 0 ? 1 : 0 }
+        let past = height - Double(abs(row)) + 1
+        return min(1, max(0, past))
     }
 
     /// Shine strength (0...1) for one column at `time`. A bright band
@@ -674,24 +701,58 @@ struct SpectrumDotWave: View {
                 let useClockSpin = spinFromClock || controller?.isPreviewInstance == true
                 let spin = useClockSpin ? now.timeIntervalSinceReferenceDate * Self.spinPerSecond
                     : (controller?.menuSpin ?? 0)
-                let loadTime = reduceMotion ? Self.heartbeatCycle * 0.72
-                    : spin / Self.spinPerSecond
+                // The pulse clock: start at the spin value when loading
+                // begins, then advance by each frame's own step. Reading
+                // the spin value on every frame made the beat move in
+                // coarse ticks, because that clock updates about 14
+                // times per second while this canvas draws at 30.
+                let frameStep = min(max(elapsed, 0), 0.05)
+                let loadTime: Double
+                if reduceMotion {
+                    loadTime = Self.heartbeatCycle * 0.72
+                    ease.loadTime = nil; ease.wasLoading = false; ease.loadHeight = 0
+                } else if loading {
+                    if ease.wasLoading, let held = ease.loadTime {
+                        loadTime = held + frameStep
+                    } else {
+                        loadTime = spin / Self.spinPerSecond
+                        ease.loadHeight = Self.heartbeatHeight(time: loadTime)
+                    }
+                    ease.loadTime = loadTime; ease.wasLoading = true
+                    // Ease the height toward the beat, as the voice rows
+                    // ease: fast in, slower out, never a snap.
+                    let targetHeight = Self.heartbeatHeight(time: loadTime)
+                    let tau = targetHeight > ease.loadHeight ? 0.070 : 0.14
+                    ease.loadHeight += (targetHeight - ease.loadHeight) * (1 - exp(-frameStep / tau))
+                } else {
+                    loadTime = spin / Self.spinPerSecond
+                    ease.loadTime = nil; ease.wasLoading = false; ease.loadHeight = 0
+                }
                 let centreY = size.height / 2
-                func dot(column: Int, row: Double, alpha: Double = 1) {
+                func dot(column: Int, row: Double, alpha: Double = 1, swell: Double = 1) {
                     // Snap origins to the half-point grid, as the icon does.
-                    let originX = ((CGFloat(column) * Self.pitch + (Self.pitch - Self.dotSide) / 2) * 2).rounded() / 2
-                    let originY = ((centreY + CGFloat(row) * Self.pitch - Self.dotSide / 2) * 2).rounded() / 2
-                    let rect = CGRect(x: originX, y: originY, width: Self.dotSide, height: Self.dotSide)
+                    // A swelling dot grows from its own centre, so the
+                    // snapped origin follows the drawn side.
+                    let side = Self.dotSide * CGFloat(swell)
+                    let originX = ((CGFloat(column) * Self.pitch + (Self.pitch - side) / 2) * 2).rounded() / 2
+                    let originY = ((centreY + CGFloat(row) * Self.pitch - side / 2) * 2).rounded() / 2
+                    let rect = CGRect(x: originX, y: originY, width: side, height: side)
                     context.fill(Path(ellipseIn: rect), with: .color(tint.opacity(alpha)))
                 }
                 if loading {
                     // The heartbeat line takes the whole row: one flat
-                    // line, one height for every column, one shine that
-                    // sweeps across it. The voice shape stays out of it.
-                    let half = Self.heartbeatHalfHeight(time: loadTime)
+                    // line, one eased height for every column, one shine
+                    // that sweeps across it. Each side row fades and
+                    // swells in as the height grows past it, and fades
+                    // out as it falls. The voice shape stays out of it.
                     for column in 0..<columns {
                         let alpha = Self.loadingDotAlpha(column: column, columns: columns, time: loadTime)
-                        for row in -half...half { dot(column: column, row: Double(row), alpha: alpha) }
+                        for row in -2...2 {
+                            let strength = Self.loadingRowStrength(row: row, height: ease.loadHeight)
+                            guard strength > 0.02 else { continue }
+                            dot(column: column, row: Double(row),
+                                alpha: alpha * strength, swell: 0.55 + 0.45 * strength)
+                        }
                     }
                 } else {
                     for column in 0..<columns {
