@@ -92,7 +92,10 @@ struct MenuBarView: View {
         switch live {
         case .error(let message): return message
         case .starting: return "\(mode) · starting\u{2026}"
-        case .idle: return "\(mode) · this Mac only"
+        case .idle:
+            // A benign info flash shows here for a beat (QA18 L2).
+            if let detail = controller.statusDetail { return detail }
+            return "\(mode) · this Mac only"
         case .listening: return "\(mode) · speak now"
         case .paused: return "\(mode) · paused"
         case .busy:
@@ -254,7 +257,13 @@ struct MenuBarView: View {
     /// Details in the main window; this button stays a one-tap redo.
     private var regenerateButton: some View {
         let busy = !controller.regeneratingIDs.isEmpty
-        let hasLast = !state.history.records.isEmpty
+        let last = state.history.records.first
+        let hasLast = last != nil
+        // An empty last record stays tappable: the tap flashes
+        // "Nothing to regenerate" instead of doing nothing silently
+        // (QA18 M1, as with Insert last in QA17). Only a missing
+        // record disables the button.
+        let hasRegeneratable = last.map { DictationController.hasRegeneratableText($0.rawText) } ?? false
         return squareButton(String(localized: "Regenerate"), "arrow.clockwise") {
             guard hasLast, !busy else { return }
             AppDelegate.shared?.closeMenuPopover()
@@ -264,7 +273,8 @@ struct MenuBarView: View {
         }
         .disabled(!hasLast || busy)
         .opacity(!hasLast ? 0.35 : 1)
-        .help(hasLast ? "Regenerate your last dictation with AI"
+        .help(hasLast ? (hasRegeneratable ? "Regenerate your last dictation with AI"
+                                          : "Nothing to regenerate")
                       : "Dictate something first")
     }
 
@@ -372,7 +382,7 @@ struct MenuBarView: View {
                 // Empty text copies nothing (QA17 M1). The popover has
                 // no row notice; the header status flash says so.
                 guard DictationController.hasCopyableText(record.finalText) else {
-                    controller.flashStatus(String(localized: "Nothing to copy"))
+                    controller.flashInfoStatus(String(localized: "Nothing to copy"))
                     return
                 }
                 TextInserter.setClipboard(record.finalText)

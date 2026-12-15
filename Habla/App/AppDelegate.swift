@@ -1111,7 +1111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // also covers the debug insertlast hook and the Utility
         // Insert buttons on whitespace-only text.
         guard DictationController.hasInsertableText(text) else {
-            state.controller.flashStatus(String(localized: "Nothing to insert"))
+            state.controller.flashInfoStatus(String(localized: "Nothing to insert"))
             return
         }
         // "Put it WHERE I AM": the app the user was working in right before opening the

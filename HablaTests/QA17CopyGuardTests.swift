@@ -129,7 +129,7 @@ final class QA17CopyGuardTests: XCTestCase {
 
     func testInsertIntoLastAppFlashesOnEmpty() throws {
         let delegate = try source("Habla/App/AppDelegate.swift")
-        XCTAssertTrue(delegate.contains("flashStatus(String(localized: \"Nothing to insert\"))"),
-                      "insertIntoLastApp must flash, not fail silently (QA17 L1)")
+        XCTAssertTrue(delegate.contains("flashInfoStatus(String(localized: \"Nothing to insert\"))"),
+                      "insertIntoLastApp must flash as info, not fail silently (QA17 L1, QA18 L2)")
     }
 }
