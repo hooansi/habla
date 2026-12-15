@@ -222,7 +222,9 @@ final class WhisperEngine: @unchecked Sendable {
                                                                   language: lang, beam: .greedyOnly, initialPrompt: prompt,
                                                                   abortFlag: abort),
                       !partial.isEmpty, !Task.isCancelled, !WhisperEngine.isSilenceHallucination(partial),
-                      !WhisperEngine.isNonSpeechAnnotation(partial) else { continue }
+                      !WhisperEngine.isNonSpeechAnnotation(partial),
+                      !WhisperEngine.silenceGuardDrops(text: partial, peak: WhisperEngine.peakWindowRMS(window),
+                                                       analysis: previewAnalysis) else { continue }
                 let prefix = windowStart > committedBase ? "\u{2026}" : ""
                 onUpdate(TranscriptionUpdate(volatile: prefix + partial, finalized: committedText))
             }
@@ -395,8 +397,13 @@ final class WhisperEngine: @unchecked Sendable {
         // Whole-session evidence, measured before the buffers clear: the joined
         // result below is judged as one text, so committed pieces that each
         // passed alone cannot add up to a delivered hallucination loop.
+        // Segment evidence rescues sparse speech that whole-session
+        // percentiles dilute (see anySegmentEvidence); the loop half of
+        // the gate stays unconditional either way.
         let wholePeak = Self.peakWindowRMS(samples)
         let wholeAnalysis = SpeechEnhancer.analyze(samples, sampleRate: WhisperEngine.sampleRate)
+        let wholeEvidence = Self.confidentSpeechEvidence(peak: wholePeak, analysis: wholeAnalysis)
+        let segmentEvidence = wholeEvidence || Self.anySegmentEvidence(samples)
         clearBuffersLocked()
         lock.unlock()
 
@@ -406,7 +413,19 @@ final class WhisperEngine: @unchecked Sendable {
         yapdiag(String(format: "whisper endSession: samples=%d (%.2fs) peak=%.4f gates: min=%.4f",
                        audio.count, Double(audio.count) / Double(WhisperEngine.sampleRate), peakDiag, Self.silenceRMS))
         guard audio.count > Int(WhisperEngine.sampleRate / 2) else {
-            return committed.joined(separator: " ")   // < 0.5s tail: whatever was committed IS the dictation
+            // < 0.5s tail: whatever was committed IS the dictation. The
+            // joined gate still applies, so committed copies cannot add
+            // up to a loop past the tail decode.
+            let joined = committed.joined(separator: " ")
+            if Self.joinedResultDrops(joined, wholeEvidence: wholeEvidence,
+                                      segmentEvidence: segmentEvidence) {
+                yapdiag(String(format: "silence guard: joined result discarded with no confident speech evidence (peak %.4f speech %.4f floor %.4f active %.1fs segmentEvidence=%@): %@",
+                               wholePeak, wholeAnalysis.speechLevel, wholeAnalysis.noiseFloor,
+                               wholeAnalysis.activeSeconds, segmentEvidence ? "true" : "false",
+                               String(joined.prefix(40))))
+                return ""
+            }
+            return joined
         }
 
         // LONG SESSIONS ARE SEGMENTED. Every conditioning stage below allocates a full
@@ -427,8 +446,12 @@ final class WhisperEngine: @unchecked Sendable {
                                                contextPrompt: committedJoined.isEmpty ? nil : Self.commitContextTail(committedJoined))
         }
         let joined = (committed + (tail.isEmpty ? [] : [tail])).joined(separator: " ")
-        if Self.silenceGuardDrops(text: joined, peak: wholePeak, analysis: wholeAnalysis) {
-            yapdiag("silence guard: joined stock/loop result discarded (\(joined.prefix(40)))")
+        if Self.joinedResultDrops(joined, wholeEvidence: wholeEvidence,
+                                  segmentEvidence: segmentEvidence) {
+            yapdiag(String(format: "silence guard: joined result discarded with no confident speech evidence (peak %.4f speech %.4f floor %.4f active %.1fs segmentEvidence=%@): %@",
+                           wholePeak, wholeAnalysis.speechLevel, wholeAnalysis.noiseFloor,
+                           wholeAnalysis.activeSeconds, segmentEvidence ? "true" : "false",
+                           String(joined.prefix(40))))
             return ""
         }
         return joined
@@ -621,11 +644,14 @@ final class WhisperEngine: @unchecked Sendable {
         // quotes without saying "open quote", so a pair that encloses the full transcript
         // is an artifact and is removed. Quotes inside a longer sentence are kept.
         text = Self.stripWrappingQuotes(text)
-        // SILENCE GUARD, judged on the raw decode: a stock pleasantry looped or
-        // spoken by nobody (no confident speech evidence) never reaches the
-        // collapse below, which would leave one innocent copy standing.
+        // SILENCE GUARD, judged on the raw decode: any text with no
+        // confident speech evidence behind it (a stock pleasantry, a loop,
+        // a fluent invention, a chant) never reaches the collapse below,
+        // which would leave one innocent copy standing.
         if Self.silenceGuardDrops(text: text, peak: peak, analysis: analysis) {
-            yapdiag("silence guard: implausible stock/loop result discarded (\(text.prefix(40)))")
+            yapdiag(String(format: "silence guard: result discarded with no confident speech evidence (peak %.4f speech %.4f floor %.4f active %.1fs): %@",
+                           peak, analysis.speechLevel, analysis.noiseFloor,
+                           analysis.activeSeconds, String(text.prefix(40))))
             return ""
         }
         // REPETITION LOOP: on a long clip that ends in silence the decoder can lock onto
@@ -825,15 +851,14 @@ final class WhisperEngine: @unchecked Sendable {
             && analysis.speechLevel >= max(0.003, analysis.noiseFloor * 3)
     }
 
-    /// True when decoded text is implausible as speech: a stock silence
-    /// pleasantry ("Thank you.") with no confident speech evidence behind it,
-    /// or the same short sentence looped three or more times. The loop half
-    /// is unconditional (existing policy) and must run BEFORE
-    /// collapseRepetitions, which would collapse the loop to one innocent
-    /// sentence and hide the evidence. Judged per piece in the one-shot
-    /// pipeline and again on the joined result in endSession, where
-    /// committed pieces can each contribute one copy.
-    static func silenceGuardDrops(text: String, peak: Float, analysis: SpeechEnhancer.Analysis) -> Bool {
+    /// True when the text loops on itself: the same short sentence three or
+    /// more times, or one word repeated at least four times and nothing
+    /// else. This half is unconditional (existing policy) and must run
+    /// BEFORE collapseRepetitions, which hides the loop. The repeated-word
+    /// half covers the QA15 chant ("So, So. So. So. So"): its first segment
+    /// holds two words, so the identical-segment check cannot see it, and
+    /// the text stays under the collapse length floor.
+    static func isIdenticalRepetitionLoop(_ text: String) -> Bool {
         let segments = text
             .split(whereSeparator: { ".!?\n".contains($0) })
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -843,8 +868,48 @@ final class WhisperEngine: @unchecked Sendable {
            segments[0].split(separator: " ").count <= 5 {
             return true
         }
-        if segments.allSatisfy({ isSilenceHallucination($0) }) {
-            return !confidentSpeechEvidence(peak: peak, analysis: analysis)
+        let words = wordList(text)
+        return words.count >= 4 && Set(words).count == 1
+    }
+
+    /// The general evidence gate (QA15): any decoded text with no confident
+    /// speech evidence drops, whatever shape the decoder gave it. Stock
+    /// phrases are one shape; a fluent invention and a repeated-word chant
+    /// are others, and all three now drop on the same empty evidence.
+    /// Judged per piece in the one-shot pipeline and again on the joined
+    /// result in endSession, where committed pieces can each contribute
+    /// one copy. Quiet real speech passes through the quietButReal clause
+    /// inside confidentSpeechEvidence, unchanged.
+    static func silenceGuardDrops(text: String, peak: Float, analysis: SpeechEnhancer.Analysis) -> Bool {
+        if isIdenticalRepetitionLoop(text) { return true }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return !confidentSpeechEvidence(peak: peak, analysis: analysis)
+    }
+
+    /// The joined-result judge in endSession. A loop drops always. Any
+    /// other text drops only when neither the whole clip nor any one
+    /// segment carries confident speech evidence.
+    static func joinedResultDrops(_ text: String, wholeEvidence: Bool, segmentEvidence: Bool) -> Bool {
+        if isIdenticalRepetitionLoop(text) { return true }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return !wholeEvidence && !segmentEvidence
+    }
+
+    /// True when one segment of the clip carries confident speech evidence
+    /// on its own measure. Whole-session percentiles dilute sparse speech
+    /// in a long clip (speech under 8 percent of windows never reaches the
+    /// 92nd percentile), so the joined-result judge in endSession accepts
+    /// segment evidence as a rescue. The decode pieces already passed the
+    /// per-piece gate; this only stops the whole-session judge from
+    /// undoing a piece that passed.
+    static func anySegmentEvidence(_ samples: [Float]) -> Bool {
+        for range in segmentBounds(samples, sampleRate: sampleRate, target: segmentTarget)
+        where !range.isEmpty {
+            let piece = range.count == samples.count ? samples : Array(samples[range])
+            if confidentSpeechEvidence(peak: peakWindowRMS(piece),
+                                       analysis: SpeechEnhancer.analyze(piece, sampleRate: sampleRate)) {
+                return true
+            }
         }
         return false
     }

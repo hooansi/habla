@@ -99,10 +99,107 @@ final class DictationSafetyTests: XCTestCase {
                        "a real spoken thank-you is dictation, not a hallucination")
     }
 
-    func testRealSentenceFromNoisyClipIsNotDroppedByThisGuard() {
+    func testRealSentenceFromConstantNoiseIsDropped() {
+        // QA15 deliberate pin change: the guard used to judge only stock
+        // phrases, so a fluent invented sentence from noise was delivered.
+        // Any decoded text with no confident speech evidence now drops.
         let audio = constantNoise()
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "The meeting moved to Tuesday afternoon.",
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
+    }
+
+    // MARK: QA15 gate evidence (measured lane shapes)
+
+    /// An evidence shape with no audio behind it. Only the measured
+    /// percentiles matter to the gate.
+    private func qa15Analysis(floor: Float, speech: Float, active: Double) -> SpeechEnhancer.Analysis {
+        SpeechEnhancer.Analysis(windowRMS: [], noiseFloor: floor, speechLevel: speech,
+                                activeSeconds: active)
+    }
+
+    func testNoise90ShapeDropsAnyText() {
+        // QA15 noise90.wav: 90 s constant noise. Peak 0.0637, floor 0.0588,
+        // speech 0.0615, active 0.0 s. The engine returned a repeated-word
+        // chant. Any text shape must drop on this evidence.
+        let a = qa15Analysis(floor: 0.0588, speech: 0.0615, active: 0)
+        XCTAssertFalse(WhisperEngine.confidentSpeechEvidence(peak: 0.0637, analysis: a))
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "So, So, So. So,", peak: 0.0637, analysis: a))
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "The meeting moved to Tuesday afternoon.", peak: 0.0637, analysis: a),
+            "a fluent invention drops too, not only stock phrases")
+    }
+
+    func testQA14ShapeChantIsDropped() {
+        // QA15 qa14shape107.wav: peak 0.1067, floor 0.0393, active 2.7 s in
+        // 107 s. The speech percentile sits under 3x the floor, so the loud
+        // clause fails on its third term. The engine returned a chant.
+        let a = qa15Analysis(floor: 0.0393, speech: 0.07, active: 2.7)
+        XCTAssertFalse(WhisperEngine.confidentSpeechEvidence(peak: 0.1067, analysis: a))
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "So, So. So. So. So", peak: 0.1067, analysis: a))
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "The meeting moved to Tuesday afternoon.", peak: 0.1067, analysis: a))
+    }
+
+    func testLoudSpeechKeepsAnyText() {
+        // QA15 loud speech leg: peak 0.109, active 6.0 s above a low floor.
+        let a = qa15Analysis(floor: 0.004, speech: 0.05, active: 6.0)
+        XCTAssertTrue(WhisperEngine.confidentSpeechEvidence(peak: 0.109, analysis: a))
+        XCTAssertFalse(WhisperEngine.silenceGuardDrops(
+            text: "The meeting moved to Tuesday afternoon.", peak: 0.109, analysis: a),
+            "loud real speech is kept verbatim")
+    }
+
+    func testQuietButRealKeepsAnyText() {
+        // QA15 quiet leg: peak under the absolute gate, kept by the
+        // quietButReal clause. Preserve that clause exactly.
+        let audio = speechBursts(amplitude: 0.01)
+        let a = analysis(of: audio)
+        XCTAssertTrue(WhisperEngine.quietButReal(a), "precondition: quiet speech reads as real")
         XCTAssertFalse(WhisperEngine.silenceGuardDrops(
             text: "The meeting moved to Tuesday afternoon.",
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: a),
+            "quiet real speech must pass the general gate")
+    }
+
+    func testSparseSpeechKeepsSegmentEvidence() {
+        // 270 s at a quiet floor with one 20 s loud burst (130-150 s).
+        // Whole-session percentiles dilute the burst (under 8 percent of
+        // windows), but one segment carries it on its own measure. The
+        // joined-result judge must not undo that piece.
+        var audio = noiseSamples(count: 270 * 16_000, amplitude: 0.002, seed: 11)
+        for i in (130 * 16_000)..<(150 * 16_000) {
+            audio[i] += 0.15 * sin(2 * .pi * 220 * Float(i) / 16_000)
+        }
+        XCTAssertFalse(WhisperEngine.confidentSpeechEvidence(
+            peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)),
+            "precondition: whole-session evidence dilutes away")
+        XCTAssertTrue(WhisperEngine.anySegmentEvidence(audio),
+                      "one segment carries the burst on its own measure")
+    }
+
+    func testJoinedResultGateSegmentRescueAndLoop() {
+        let sentence = "The meeting moved to Tuesday afternoon."
+        XCTAssertFalse(WhisperEngine.joinedResultDrops(
+            sentence, wholeEvidence: false, segmentEvidence: true),
+            "segment evidence rescues sparse real speech at the joined judge")
+        XCTAssertTrue(WhisperEngine.joinedResultDrops(
+            sentence, wholeEvidence: false, segmentEvidence: false))
+        XCTAssertTrue(WhisperEngine.joinedResultDrops(
+            "Thank you. Thank you. Thank you. Thank you. Thank you.",
+            wholeEvidence: true, segmentEvidence: true),
+            "the loop half stays unconditional at the joined judge")
+    }
+
+    func testIdenticalWordChantDropsEvenWithEvidence() {
+        // Defense in depth: the QA15 chant word repeated alone is a loop,
+        // even on a clip that carries speech evidence. The first segment
+        // ("So, So") used to defeat the identical-segment loop check.
+        let audio = speechBursts()
+        XCTAssertTrue(WhisperEngine.silenceGuardDrops(
+            text: "So, so, so, so, so.",
             peak: WhisperEngine.peakWindowRMS(audio), analysis: analysis(of: audio)))
     }
 
