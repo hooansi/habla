@@ -93,6 +93,33 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertEqual(SpectrumDotWave.heartbeatHalfHeight(time: 1.08), 0)
     }
 
+    /// Row strength grows and shrinks in steps, not jumps: at a height
+    /// of 0.6 the first side row sits at partial strength and the
+    /// second row has not started. At full height both rows read full.
+    func testLoadingRowStrengthFadesBetweenRows() {
+        let rise = SpectrumDotWave.loadingRowStrength(row: 1, height: 0.6)
+        XCTAssertEqual(rise, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(SpectrumDotWave.loadingRowStrength(row: 2, height: 0.6), 0, accuracy: 0.0001)
+        XCTAssertEqual(SpectrumDotWave.loadingRowStrength(row: 0, height: 0), 1, accuracy: 0.0001)
+        XCTAssertEqual(SpectrumDotWave.loadingRowStrength(row: 1, height: 0), 0, accuracy: 0.0001)
+        XCTAssertEqual(SpectrumDotWave.loadingRowStrength(row: 2, height: 2), 1, accuracy: 0.0001)
+        XCTAssertEqual(SpectrumDotWave.loadingRowStrength(row: -2, height: 2), 1, accuracy: 0.0001)
+        // A small step in height moves the strength by no more than
+        // that step, at every point of the growth.
+        for step in stride(from: 0.0, through: 1.9, by: 0.1) {
+            let first = SpectrumDotWave.loadingRowStrength(row: 2, height: step)
+            let second = SpectrumDotWave.loadingRowStrength(row: 2, height: step + 0.1)
+            XCTAssertLessThanOrEqual(abs(second - first), 0.1 + 0.0001,
+                                     "row 2 strength must not jump at height \(step)")
+        }
+        // The continuous height itself stays in range across the cycle.
+        for step in 0..<30 {
+            let height = SpectrumDotWave.heartbeatHeight(time: Double(step) * 0.05)
+            XCTAssertGreaterThanOrEqual(height, 0)
+            XCTAssertLessThanOrEqual(height, 2)
+        }
+    }
+
     /// Shine: one bright band sweeps left to right per cycle. Early in
     /// the cycle the left end is brightest; late in the cycle the right
     /// end is. The band peak beats the dim edge at the same instant.
@@ -165,6 +192,28 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertEqual(cold.size.width, 336, accuracy: 0.001)
         XCTAssertEqual(cold.size.height, 54, accuracy: 0.001)
         XCTAssertEqual(cold.offset.height, 0, accuracy: 0.001)
+    }
+
+    /// Compact clock text: locked reads the frozen value, live reads
+    /// the running clock or the Paused word. The clock stays mounted
+    /// while recording, paused, or locked, so its fade has a stable
+    /// view to animate instead of a swap.
+    func testCompactClockTextAndVisibility() {
+        XCTAssertEqual(RecordingPanelView.compactClockText(locked: true, isPaused: false,
+                                                           elapsed: 99, frozen: 65),
+                       "1:05")
+        XCTAssertEqual(RecordingPanelView.compactClockText(locked: false, isPaused: false,
+                                                           elapsed: 65, frozen: 99),
+                       "1:05")
+        XCTAssertEqual(RecordingPanelView.compactClockText(locked: false, isPaused: true,
+                                                           elapsed: 65, frozen: 99),
+                       RecordingPanelView.compactStatusLabel(isPaused: true, elapsed: 65))
+        XCTAssertTrue(RecordingPanelView.compactClockVisible(isRecording: true, isPaused: false, locked: false))
+        XCTAssertTrue(RecordingPanelView.compactClockVisible(isRecording: false, isPaused: true, locked: false))
+        XCTAssertTrue(RecordingPanelView.compactClockVisible(isRecording: false, isPaused: false, locked: true))
+        XCTAssertFalse(RecordingPanelView.compactClockVisible(isRecording: false, isPaused: false, locked: false))
+        // One soft duration drives the lock fade in both directions.
+        XCTAssertGreaterThanOrEqual(RecordingPanelView.compactLockTransitionDuration, 0.3)
     }
 
     /// Compact lock: the trailing clock and stop button freeze while

@@ -280,16 +280,22 @@ enum MenuBarIcon {
                                                         width: side, height: side)))
             }
             if loading {
-                // One height for every column, one strength per column:
-                // fill each column on its own so the shine can vary.
-                let half = SpectrumDotWave.heartbeatHalfHeight(time: loadTime)
+                // One continuous height for every column. Each row
+                // fades in as the height grows past it, so the beat
+                // swells instead of snapping. Fill each dot on its own
+                // so the shine and the fade can both vary.
+                let height = SpectrumDotWave.heartbeatHeight(time: loadTime)
                 for col in base.indices {
                     let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(base.count - 1) / 2)
-                    let path = NSBezierPath()
-                    for row in -half...half { dot(centerX: centerX, row: Double(row), in: path) }
-                    let alpha = SpectrumDotWave.loadingDotAlpha(column: col, columns: base.count, time: loadTime)
-                    NSColor.labelColor.withAlphaComponent(alpha).setFill()
-                    path.fill()
+                    let columnAlpha = SpectrumDotWave.loadingDotAlpha(column: col, columns: base.count, time: loadTime)
+                    for row in -2...2 {
+                        let strength = SpectrumDotWave.loadingRowStrength(row: row, height: height)
+                        guard strength > 0.02 else { continue }
+                        let path = NSBezierPath()
+                        dot(centerX: centerX, row: Double(row), in: path)
+                        NSColor.labelColor.withAlphaComponent(columnAlpha * strength).setFill()
+                        path.fill()
+                    }
                 }
             } else {
                 NSColor.labelColor.setFill()
