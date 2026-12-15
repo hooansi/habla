@@ -25,7 +25,11 @@ Facts:
 - `habla-debug` is a durable VM for the remote agent (Bungo). It eats
   one slot while it runs. Never stop, clone, or test in it.
 - A lease lasts 120 minutes by default. An expired lease loses its VM
-  without a warning. Run `heartbeat` before the lease ends.
+  without a warning. Run `heartbeat --lane <id>` before the lease ends.
+  `acquire` sets `HABLA_VM_LANE` only in its own shell. A fresh shell
+  has no lane id. A bare `heartbeat` or `release` then fails with
+  `no such lane: None`. Pass `--lane <id>` from the `acquire` output,
+  or run the command in the `acquire` shell.
 - Exit code 75 from `acquire` means the wait timed out. Read `status`.
   Wait. Try again later. Do not start a raw `tart run`.
 
@@ -66,10 +70,12 @@ Facts:
    Move it to the host `/tmp` at once. Delete the dotfile. Leave no
    screenshot in the worktree.
 
-5. Release the lane when the run ends. Do this also after a failure:
+5. Release the lane when the run ends. Do this also after a failure.
+   A fresh shell needs `--lane <id>`; the `acquire` shell reads
+   `HABLA_VM_LANE` on its own:
 
    ```sh
-   python3 Scripts/vm-lane.py release
+   python3 Scripts/vm-lane.py release --lane "$HABLA_VM_LANE"
    ```
 
 ## Rules
@@ -83,7 +89,8 @@ Facts:
   desktop, release the lane and report the fault.
 - Keep the lane only for the hands-on part of the task. Build and
   think outside the lane where you can.
-- One guard for long runs: `python3 Scripts/vm-lane.py heartbeat`.
+- One guard for long runs: `python3 Scripts/vm-lane.py heartbeat --lane "$HABLA_VM_LANE"`.
+  In a fresh shell, pass the lane id from the `acquire` output.
 
 See "Parallel hands-on runs: VM lanes" in AGENTS.md for the base
 image recipe and the queue design.
