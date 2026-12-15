@@ -650,7 +650,7 @@ final class AppSettings {
     // System
     var launchAtLogin: Bool { didSet { save() } }
     var offeredModelDownloads: Bool { didSet { save() } }
-    var hasCompletedOnboarding: Bool { didSet { save() } }
+    var hasCompletedOnboarding: Bool { didSet { completionDidChange() } }
     // Setup progress, so a quit mid-onboarding resumes on the same step
     // with the same choices. finish() resets these to the defaults.
     var onboardingStepRawValue: Int { didSet { save() } }
@@ -945,7 +945,13 @@ final class AppSettings {
         autoDeleteDays = loaded?.autoDeleteDays ?? 30
         launchAtLogin = loaded?.launchAtLogin ?? false
         offeredModelDownloads = loaded?.offeredModelDownloads ?? false
-        hasCompletedOnboarding = loaded?.hasCompletedOnboarding ?? false
+        let blobCompleted = loaded?.hasCompletedOnboarding ?? false
+        let markerAppliesAtLoad = AppSettings.onboardingMarkerURLOverride != nil
+            || defaults === UserDefaults.standard
+        let markerPresent = markerAppliesAtLoad
+            && AppSettings.onboardingMarkerPresent(at: AppSettings.onboardingCompletionMarkerURL)
+        hasCompletedOnboarding = AppSettings.mergedOnboardingCompletion(
+            blobCompleted: blobCompleted, markerPresent: markerPresent)
         onboardingStepRawValue = loaded?.onboardingStepRawValue ?? 0
         onboardingPushToTalk = loaded?.onboardingPushToTalk ?? false
         onboardingUseCustomDictation = loaded?.onboardingUseCustomDictation ?? false
@@ -977,6 +983,68 @@ final class AppSettings {
     /// See Persistence.writesSuspended: after an erase, no setting may write itself back.
     nonisolated(unsafe) static var writesSuspended = false
 
+    /// Test hook: point the completion marker at a temp file.
+    /// Nil in production. The marker lives in the data folder.
+    nonisolated(unsafe) static var onboardingMarkerURLOverride: URL?
+
+    static var onboardingCompletionMarkerURL: URL {
+        onboardingMarkerURLOverride ?? Persistence.url("onboarding-complete.marker")
+    }
+
+    static func onboardingMarkerPresent(at url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Write the marker at once and in full. A synchronous atomic
+    /// write survives a kill that the async blob write may not.
+    static func writeOnboardingMarker(at url: URL) {
+        try? Data("complete\n".utf8).write(to: url, options: [.atomic])
+    }
+
+    static func clearOnboardingMarker(at url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Load verdict: the blob or the marker completes onboarding.
+    static func mergedOnboardingCompletion(blobCompleted: Bool, markerPresent: Bool) -> Bool {
+        blobCompleted || markerPresent
+    }
+
+    /// Staging restore verdict. Completion stays if it was done
+    /// before staging, or if a finish set it during staging.
+    static func marketingRestoredCompletion(preStageCompleted: Bool, finishedWhileStaged: Bool) -> Bool {
+        preStageCompleted || finishedWhileStaged
+    }
+
+    /// True only for the real defaults, or when a test sets the
+    /// marker override. Suite defaults in tests stay isolated:
+    /// a marker from a real install must never complete them.
+    private var markerApplies: Bool {
+        Self.onboardingMarkerURLOverride != nil || defaults === UserDefaults.standard
+    }
+
+    @ObservationIgnored private var completedWhileWritesSuspended = false
+
+    /// Completion changed outside load and apply. Write the
+    /// marker at once, unless writes are suspended. While writes
+    /// are suspended, record the change for the staging restore.
+    /// Staging forces completion in memory through apply, which
+    /// sets isLoading, so staging alone never records a finish.
+    private func completionDidChange() {
+        if !isLoading {
+            if hasCompletedOnboarding {
+                if AppSettings.writesSuspended {
+                    completedWhileWritesSuspended = true
+                } else if markerApplies {
+                    Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                }
+            } else if !AppSettings.writesSuspended, markerApplies {
+                Self.clearOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+            }
+        }
+        save()
+    }
+
     private func save() {
         guard !isLoading, !AppSettings.writesSuspended else { return }
         if let data = try? JSONEncoder().encode(snapshot()) {
@@ -993,6 +1061,11 @@ final class AppSettings {
     /// writes.
     func flushToDisk() {
         guard !AppSettings.writesSuspended else { return }
+        // The marker write is synchronous. It covers a completion
+        // that reached memory through apply, without a didSet write.
+        if hasCompletedOnboarding, markerApplies {
+            Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+        }
         _ = defaults.synchronize()
     }
 
@@ -1199,6 +1272,7 @@ final class AppSettings {
         if on {
             guard stagedLook == nil else { return }
             stagedLook = snapshot()
+            completedWhileWritesSuspended = false
             AppSettings.writesSuspended = true
             var s = snapshot()
             s.accentColorHex = "#111111"
@@ -1222,13 +1296,30 @@ final class AppSettings {
             // Completion is one-way, like restoreDefaults. A finish()
             // during staging sets it in memory only. Writes stay
             // suspended then, so nothing persists it. Restore must
-            // keep it, and the version stamp finish() writes with it.
+            // keep a genuine finish, with its version stamp.
             // QA9: without this, the next bare launch shows Setup again.
-            if hasCompletedOnboarding, !s.hasCompletedOnboarding {
-                s.hasCompletedOnboarding = true
+            // The staged look also forces completion in memory, so
+            // the current value alone cannot tell staging from a
+            // finish. completionDidChange records a direct finish
+            // assignment only. Staging alone must not complete (QA18 L4).
+            let preStageCompleted = s.hasCompletedOnboarding
+            let finishedWhileStaged = completedWhileWritesSuspended
+            completedWhileWritesSuspended = false
+            s.hasCompletedOnboarding = Self.marketingRestoredCompletion(
+                preStageCompleted: preStageCompleted, finishedWhileStaged: finishedWhileStaged)
+            if finishedWhileStaged {
                 s.lastSeenWhatsNewVersion = lastSeenWhatsNewVersion
             }
             apply(s)
+            // Sync the marker to the restored verdict. Staging
+            // alone clears it. A kept completion writes it.
+            if markerApplies {
+                if hasCompletedOnboarding {
+                    Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                } else {
+                    Self.clearOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                }
+            }
             yapdiag("settings: marketing look removed, user values restored")
         }
     }

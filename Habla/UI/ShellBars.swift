@@ -159,25 +159,55 @@ struct ShellStatusBar: View {
     private var live: LiveState { LiveState(phase: phase, isPaused: isPaused, isStarting: isStarting) }
 
     var body: some View {
-        HStack(spacing: 10) {
-            PulsingDot(color: live.dotColor, pulses: live.pulses)
-            statusWord
-            Text(contextText)
-                .font(NothingFont.ui(12.5))
-                .foregroundStyle(NothingColor.soft)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(contextText)
-            Spacer(minLength: 12)
-            trailing
+        let context = contextText
+        let ownLine = Self.contextOnOwnLine(live: live, contextText: context)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
+                PulsingDot(color: live.dotColor, pulses: live.pulses)
+                statusWord
+                if !ownLine {
+                    Text(context)
+                        .font(NothingFont.ui(12.5))
+                        .foregroundStyle(NothingColor.soft)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(context)
+                }
+                Spacer(minLength: 12)
+                trailing
+            }
+            if ownLine {
+                // A long status gets the full width and wraps.
+                // The inline slot beside the word cut mid-sentence
+                // at a narrow window width (QA18 L1).
+                Text(context)
+                    .font(NothingFont.ui(12.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .lineLimit(3)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(context)
+            }
         }
         .padding(.horizontal, 16)
-        .frame(height: 44)
+        .padding(.vertical, ownLine ? 7 : 0)
+        .frame(minHeight: 44)
         .background(NothingColor.panelAlt)
         .overlay(FlatHairline(), alignment: .bottom)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Status")
         .accessibilityValue(accessibilityText)
+    }
+
+    /// Whether the status context drops to its own full-width line.
+    /// An error always drops, so its message reads in full.
+    /// A non-error drops past 40 chars. Short lines stay inline,
+    /// so the default layout does not change. Mirrors the popover
+    /// header rule (QA17 L4, extended to the shell strip in QA18 L1).
+    static func contextOnOwnLine(live: LiveState, contextText: String) -> Bool {
+        if case .error = live { return true }
+        return contextText.count > 40
     }
 
     /// The state word. In the error state it is a button to the pane that

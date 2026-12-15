@@ -21,6 +21,9 @@ enum AppReset {
                 try? fm.removeItem(at: url)
             }
         }
+        // The onboarding marker lives in this folder, so the loop
+        // removes it. Name it here so the erase stays auditable.
+        AppSettings.clearOnboardingMarker(at: AppSettings.onboardingCompletionMarkerURL)
         if let id = Bundle.main.bundleIdentifier {
             // The menu bar icon's slot is where the user dragged it, not app data: keep it, or
             // the fresh item lands at the hidden far-left end of a crowded menu bar.
