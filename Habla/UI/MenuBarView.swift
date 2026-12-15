@@ -32,31 +32,58 @@ struct MenuBarView: View {
 
     private var header: some View {
         let live = LiveState(controller)
-        return HStack(spacing: 8) {
-            StaticMark(size: 20, tint: NothingColor.ink)
-                .accessibilityHidden(true)
-            PulsingDot(color: live.dotColor, pulses: live.pulses)
-            Text(live.word)
-                .font(NothingFont.ui(13, weight: .semibold))
-                .foregroundStyle(NothingColor.ink)
-                .lineLimit(1)
-            Text(contextText)
-                .font(NothingFont.ui(12.5))
-                .foregroundStyle(NothingColor.soft)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(contextText)
-            Spacer(minLength: 8)
-            if controller.isRecording {
-                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                    Text(ShellStatusBar.clock(controller.recordingElapsed))
-                        .font(NothingFont.dot(15))
-                        .foregroundStyle(live.clockColor)
+        let context = contextText
+        let ownLine = Self.headerContextOnOwnLine(live: live, contextText: context)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                StaticMark(size: 20, tint: NothingColor.ink)
+                    .accessibilityHidden(true)
+                PulsingDot(color: live.dotColor, pulses: live.pulses)
+                Text(live.word)
+                    .font(NothingFont.ui(13, weight: .semibold))
+                    .foregroundStyle(NothingColor.ink)
+                    .lineLimit(1)
+                if !ownLine {
+                    Text(context)
+                        .font(NothingFont.ui(12.5))
+                        .foregroundStyle(NothingColor.soft)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(context)
                 }
+                Spacer(minLength: 8)
+                if controller.isRecording {
+                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                        Text(ShellStatusBar.clock(controller.recordingElapsed))
+                            .font(NothingFont.dot(15))
+                            .foregroundStyle(live.clockColor)
+                    }
+                }
+            }
+            if ownLine {
+                // A long status gets the full width and wraps (QA17 L4).
+                // The inline slot beside the word cut mid-sentence.
+                Text(context)
+                    .font(NothingFont.ui(12.5))
+                    .foregroundStyle(NothingColor.soft)
+                    .lineLimit(3)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(context)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Status")
+    }
+
+    /// Whether the header context drops to its own full-width line.
+    /// An error always drops, so its message reads in full.
+    /// A non-error drops past 40 chars. Short lines stay inline,
+    /// so the default header layout does not change.
+    static func headerContextOnOwnLine(live: LiveState, contextText: String) -> Bool {
+        if case .error = live { return true }
+        return contextText.count > 40
     }
 
     private var contextText: String {
