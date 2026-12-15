@@ -1077,6 +1077,11 @@ struct WelcomeView: View {
         settings.cancelOnDoubleEscape = escCancel
         settings.rightCommandSpaceSwitcher = false
         settings.switcherHotkey = nil
+        // Fresh installs just saw everything, including Quick Edit - never show them the
+        // What's New sheet for this version. Stamp first: the completion write below
+        // carries the stamp into the marker, so a finish whose blob write is lost
+        // still heals with the stamp spent (QA20 L1).
+        settings.lastSeenWhatsNewVersion = Changelog.whatsNewKey
         settings.hasCompletedOnboarding = true
         // Setup is done. Clear the saved place so a replay starts at step 01.
         settings.onboardingStepRawValue = 0
@@ -1084,9 +1089,6 @@ struct WelcomeView: View {
         settings.onboardingUseCustomDictation = false
         settings.onboardingCustomDictation = nil
         settings.onboardingEscCancel = true
-        // Fresh installs just saw everything, including Quick Edit - never show them the
-        // What's New sheet for this version.
-        settings.lastSeenWhatsNewVersion = Changelog.whatsNewKey
         // Setup is done. Put the values on disk now, so a quit right
         // after finish cannot replay setup on the next launch
         // (QA15 L1/L2).
