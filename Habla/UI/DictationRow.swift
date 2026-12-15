@@ -534,6 +534,19 @@ struct DictationRow: View {
     }
 
     private func insert() {
+        // Empty text inserts nothing (QA16 M1). Say so in the row. Do
+        // not copy an empty clipboard or stamp a delivery that never
+        // happened. A cancelled record with text still inserts below;
+        // only its stamp is skipped (reinsertStampedRecord).
+        let finalText = record.finalText
+        guard DictationController.hasInsertableText(finalText) else {
+            insertNotice = String(localized: "Nothing to insert")
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                insertNotice = nil
+            }
+            return
+        }
         state.permissions.refresh()
         let appRunning: Bool? = record.appBundleID.map { bid in
             NSRunningApplication.runningApplications(withBundleIdentifier: bid).first(where: { !$0.isTerminated }) != nil
@@ -548,11 +561,11 @@ struct DictationRow: View {
             // `pasted` for an insert that only copied (QA7 M1).
             TextInserter.setClipboard(record.finalText)
             insertNotice = String(localized: "Copied — needs Accessibility to paste")
-            if var fresh = state.history.records.first(where: { $0.id == record.id }) {
-                fresh.outcome = DictationController.reinsertOutcomeString(.copiedNeedsAccessibility,
-                                                                          method: state.settings.insertionMethod)
-                fresh.deliveredAt = Date()
-                state.history.update(fresh)
+            if let fresh = state.history.records.first(where: { $0.id == record.id }),
+               let stamped = DictationController.reinsertStampedRecord(
+                   fresh, delivery: .copiedNeedsAccessibility,
+                   method: state.settings.insertionMethod, now: Date()) {
+                state.history.update(stamped)
             }
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -575,11 +588,14 @@ struct DictationRow: View {
                         onOutcome: { [state, record] outcome in
                             // The outcome follows THIS delivery (QA6 M1):
                             // a paste that lands stops underclaiming as
-                            // copied; a copy still records copied.
-                            guard var fresh = state.history.records.first(where: { $0.id == record.id }) else { return }
-                            fresh.outcome = DictationController.reinsertOutcomeString(outcome, method: state.settings.insertionMethod)
-                            fresh.deliveredAt = Date()
-                            state.history.update(fresh)
+                            // copied; a copy still records copied. A
+                            // cancelled record keeps its session fact;
+                            // the text still delivered (QA16 M1).
+                            guard let fresh = state.history.records.first(where: { $0.id == record.id }),
+                                  let stamped = DictationController.reinsertStampedRecord(
+                                      fresh, delivery: outcome,
+                                      method: state.settings.insertionMethod, now: Date()) else { return }
+                            state.history.update(stamped)
                         })
         }
     }
@@ -589,7 +605,12 @@ struct DictationRow: View {
                        flash: @escaping (String) -> Void = { _ in },
                        announce: @escaping (String) -> Void = { _ in },
                        onOutcome: @escaping (TextInserter.DeliveryOutcome) -> Void = { _ in }) {
+        // Empty text inserts nothing and stamps nothing (QA16 M1).
         let text = record.finalText
+        guard DictationController.hasInsertableText(text) else {
+            announce(String(localized: "Nothing to insert"))
+            return
+        }
         let method = settings.insertionMethod
         let restore = settings.restoreClipboard
         NSApp.hide(nil)
