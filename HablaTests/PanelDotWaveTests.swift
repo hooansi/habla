@@ -194,6 +194,28 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertEqual(cold.offset.height, 0, accuracy: 0.001)
     }
 
+    /// Compact clock text: locked reads the frozen value, live reads
+    /// the running clock or the Paused word. The clock stays mounted
+    /// while recording, paused, or locked, so its fade has a stable
+    /// view to animate instead of a swap.
+    func testCompactClockTextAndVisibility() {
+        XCTAssertEqual(RecordingPanelView.compactClockText(locked: true, isPaused: false,
+                                                           elapsed: 99, frozen: 65),
+                       "1:05")
+        XCTAssertEqual(RecordingPanelView.compactClockText(locked: false, isPaused: false,
+                                                           elapsed: 65, frozen: 99),
+                       "1:05")
+        XCTAssertEqual(RecordingPanelView.compactClockText(locked: false, isPaused: true,
+                                                           elapsed: 65, frozen: 99),
+                       RecordingPanelView.compactStatusLabel(isPaused: true, elapsed: 65))
+        XCTAssertTrue(RecordingPanelView.compactClockVisible(isRecording: true, isPaused: false, locked: false))
+        XCTAssertTrue(RecordingPanelView.compactClockVisible(isRecording: false, isPaused: true, locked: false))
+        XCTAssertTrue(RecordingPanelView.compactClockVisible(isRecording: false, isPaused: false, locked: true))
+        XCTAssertFalse(RecordingPanelView.compactClockVisible(isRecording: false, isPaused: false, locked: false))
+        // One soft duration drives the lock fade in both directions.
+        XCTAssertGreaterThanOrEqual(RecordingPanelView.compactLockTransitionDuration, 0.3)
+    }
+
     /// Compact lock: the trailing clock and stop button freeze while
     /// processing runs. Recording never locks; idle never locks.
     func testCompactControlsLocked() {

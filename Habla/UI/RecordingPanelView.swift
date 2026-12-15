@@ -624,6 +624,29 @@ struct RecordingPanelView: View {
         isBusy && !isRecording
     }
 
+    /// The lock fade duration, in seconds. One value drives the fade
+    /// in and the fade out, so both directions move at the same soft
+    /// pace as the wave ease next to it. The old 0.16 s fade read as
+    /// a snap beside the smoothed pulse.
+    static let compactLockTransitionDuration: Double = 0.35
+
+    /// The compact clock's text: the frozen value while locked, the
+    /// live label while recording or paused. One mounted text view
+    /// reads this in every state, so the lock can fade its colour
+    /// instead of swapping one view for another.
+    static func compactClockText(locked: Bool, isPaused: Bool,
+                                 elapsed: TimeInterval, frozen: TimeInterval) -> String {
+        locked ? ShellStatusBar.clock(frozen)
+               : compactStatusLabel(isPaused: isPaused, elapsed: elapsed)
+    }
+
+    /// Whether the compact clock shows at all. It stays mounted at
+    /// zero opacity in every other state, so showing and hiding fade
+    /// on the same view and the trailing block never changes size.
+    static func compactClockVisible(isRecording: Bool, isPaused: Bool, locked: Bool) -> Bool {
+        isRecording || isPaused || locked
+    }
+
     /// Compact: a single row - dots filling the width, elapsed clock, stop -
     /// and NO transcript. The live text belongs to the expanded layout.
     private var compactLayout: some View {
@@ -640,20 +663,21 @@ struct RecordingPanelView: View {
             // Clock + stop pack left after the dots. They stay on screen
             // through processing, locked in place: the clock freezes at
             // its last live value and the stop button dims and goes
-            // inert. Only the panel close fades the block out.
+            // inert. The clock is ONE mounted view in every state, so
+            // the lock fades its colour and the button's dim on the
+            // shared ease below - no view swap, no snap, in or out.
+            // Only the panel close fades the block out.
             HStack(spacing: 8) {
-                if controller.isRecording || controller.isPaused {
-                    TimelineView(.periodic(from: .now, by: 0.25), content: { _ in
-                        Text(RecordingPanelView.compactStatusLabel(isPaused: controller.isPaused,
-                                                                   elapsed: controller.recordingElapsed))
-                            .font(NothingFont.dot(15 * scale))
-                            .foregroundStyle(NothingColor.ink)
-                    })
-                } else if locked {
-                    Text(ShellStatusBar.clock(frozenCompactElapsed))
+                TimelineView(.periodic(from: .now, by: 0.25), content: { _ in
+                    Text(Self.compactClockText(locked: locked, isPaused: controller.isPaused,
+                                               elapsed: controller.recordingElapsed,
+                                               frozen: frozenCompactElapsed))
                         .font(NothingFont.dot(15 * scale))
-                        .foregroundStyle(NothingColor.soft)
-                }
+                        .foregroundStyle(locked ? NothingColor.soft : NothingColor.ink)
+                        .opacity(Self.compactClockVisible(isRecording: controller.isRecording,
+                                                          isPaused: controller.isPaused,
+                                                          locked: locked) ? 1 : 0)
+                })
                 controlButton("stop.fill", String(localized: "Stop and insert"), NothingColor.ink, ring: true) { controller.stop() }
                     .opacity(locked ? 0.4 : 1)
                     .allowsHitTesting(!locked)
@@ -662,7 +686,7 @@ struct RecordingPanelView: View {
             }
             .opacity(controller.panelIsClosing ? 0 : 1)
             .animation(.easeOut(duration: 0.12), value: controller.panelIsClosing)
-            .animation(.easeOut(duration: 0.16), value: locked)
+            .animation(.easeInOut(duration: Self.compactLockTransitionDuration), value: locked)
             .allowsHitTesting(!controller.panelIsClosing)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { compactTrailingWidth = $0; controller.compactTrailingWidth = $0 }
         }
