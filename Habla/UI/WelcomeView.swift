@@ -7,6 +7,7 @@ import AppKit
 /// this window. A debug close (yap.debug.welcome close, used by marketing captures) does
 /// the same window swap without running finish(), so staged settings stay untouched.
 struct WelcomeWindowRoot: View {
+    @Environment(AppState.self) private var state
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var presented = true
@@ -14,6 +15,20 @@ struct WelcomeWindowRoot: View {
 
     var body: some View {
         WelcomeView(isPresented: $presented)
+            .onAppear {
+                // Second gate, at the window itself: a launch-time appearance
+                // (restoration or scene presentation) must not replay setup
+                // for a completed install. Deliberate replays (debug hook)
+                // set welcomeOpenedIntentionally first and stay open.
+                let completed = state.settings.hasCompletedOnboarding
+                let intentional = state.welcomeOpenedIntentionally
+                let autoClose = Self.shouldAutoCloseOnAppear(
+                    hasCompletedOnboarding: completed, intentionallyOpened: intentional)
+                yapdiag("onboarding-welcome-root blob=\(state.settings.onboardingLoadBlobCompleted) "
+                    + "marker=\(state.settings.onboardingLoadMarkerPresent) "
+                    + "merged=\(completed) intentional=\(intentional) autoClose=\(autoClose)")
+                if autoClose { swapToMainWindow() }
+            }
             .frame(minWidth: 560, minHeight: 440).toolbar(.hidden, for: .windowToolbar).tint(NothingColor.accent)
             .onChange(of: presented) { _, isPresented in
                 if !isPresented { swapToMainWindow() }
@@ -21,6 +36,12 @@ struct WelcomeWindowRoot: View {
             .onReceive(debugSignal) { note in
                 if (note.object as? String) == "close" { swapToMainWindow() }
             }
+    }
+
+    /// Launch-time welcome appearances yield to completed setup. A
+    /// deliberate replay this launch (debug hook) stays open.
+    static func shouldAutoCloseOnAppear(hasCompletedOnboarding: Bool, intentionallyOpened: Bool) -> Bool {
+        hasCompletedOnboarding && !intentionallyOpened
     }
 
     private func swapToMainWindow() {

@@ -38,6 +38,14 @@ struct HablaApp: App {
         // Onboarding in its own window, sized for the flow instead of for the app behind it.
         // It used to be a full-window overlay, so first run inherited the main window's
         // large default size and could never be smaller than the app itself.
+        // No launch-behavior suppression here: defaultLaunchBehavior needs
+        // macOS 15 and this app targets 14. The launch gate for this window
+        // lives in WelcomeWindowRoot.onAppear instead: a launch-time
+        // appearance yields to completed setup. That matters because the
+        // system can present this scene at launch on its own, in which case
+        // the main window never appears and the ContentView gate never runs
+        // (QA19 B1: setup replayed after a fast kill despite persisted
+        // completion).
         Window("Habla · Setup", id: HablaWindow.welcome) {
             WelcomeWindowRoot()
                 .textSelection(.enabled)

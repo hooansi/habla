@@ -651,6 +651,10 @@ final class AppSettings {
     var launchAtLogin: Bool { didSet { save() } }
     var offeredModelDownloads: Bool { didSet { save() } }
     var hasCompletedOnboarding: Bool { didSet { completionDidChange() } }
+    /// Load-time gate inputs, kept for the gate diag line. The blob
+    /// and marker verdicts as read in init, before any launch write.
+    @ObservationIgnored private(set) var onboardingLoadBlobCompleted = false
+    @ObservationIgnored private(set) var onboardingLoadMarkerPresent = false
     // Setup progress, so a quit mid-onboarding resumes on the same step
     // with the same choices. finish() resets these to the defaults.
     var onboardingStepRawValue: Int { didSet { save() } }
@@ -948,10 +952,21 @@ final class AppSettings {
         let blobCompleted = loaded?.hasCompletedOnboarding ?? false
         let markerAppliesAtLoad = AppSettings.onboardingMarkerURLOverride != nil
             || defaults === UserDefaults.standard
+        let markerURL = AppSettings.onboardingCompletionMarkerURL
         let markerPresent = markerAppliesAtLoad
-            && AppSettings.onboardingMarkerPresent(at: AppSettings.onboardingCompletionMarkerURL)
-        hasCompletedOnboarding = AppSettings.mergedOnboardingCompletion(
+            && AppSettings.onboardingMarkerPresent(at: markerURL)
+        let merged = AppSettings.mergedOnboardingCompletion(
             blobCompleted: blobCompleted, markerPresent: markerPresent)
+        onboardingLoadBlobCompleted = blobCompleted
+        onboardingLoadMarkerPresent = markerPresent
+        hasCompletedOnboarding = merged
+        let isStandardDefaults = defaults === UserDefaults.standard
+        let blobAgain = defaults.data(forKey: AppSettings.defaultsKey) != nil
+        let markerAgain = AppSettings.onboardingMarkerPresent(at: markerURL)
+        yapdiag("onboarding-load blob=\(blobCompleted) marker=\(markerPresent) "
+            + "applies=\(markerAppliesAtLoad) merged=\(merged) blobData=\(loaded != nil) "
+            + "identity=\(isStandardDefaults) blobAgain=\(blobAgain) markerAgain=\(markerAgain) "
+            + "markerURL=\(markerURL.path)")
         onboardingStepRawValue = loaded?.onboardingStepRawValue ?? 0
         onboardingPushToTalk = loaded?.onboardingPushToTalk ?? false
         onboardingUseCustomDictation = loaded?.onboardingUseCustomDictation ?? false
@@ -1025,6 +1040,13 @@ final class AppSettings {
 
     @ObservationIgnored private var completedWhileWritesSuspended = false
 
+    /// True only while marketing staging suspends writes (DEBUG rig).
+    /// A genuine finish then writes the marker at once, so a fast kill
+    /// cannot lose completion the blob never got to persist. Erase also
+    /// suspends writes; this flag stays false there, and the erase loop
+    /// removes any marker either way.
+    @ObservationIgnored private var stagingMarkerArmed = false
+
     /// Completion changed outside load and apply. Write the
     /// marker at once, unless writes are suspended. While writes
     /// are suspended, record the change for the staging restore.
@@ -1035,11 +1057,20 @@ final class AppSettings {
             if hasCompletedOnboarding {
                 if AppSettings.writesSuspended {
                     completedWhileWritesSuspended = true
+                    // Staging alone never reaches here (apply sets
+                    // isLoading). A direct finish while staged writes the
+                    // marker now: SIGTERM may skip the terminate restore
+                    // and kill -9 always does, so the restore is not a
+                    // safe place to keep a genuine finish.
+                    if stagingMarkerArmed, markerApplies {
+                        Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                        yapdiag("onboarding-marker written while staged (finish)")
+                    }
                 } else if markerApplies {
                     Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
                 }
             } else if !AppSettings.writesSuspended, markerApplies {
-                Self.clearOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                Self.clearOnboardingMarker(at: AppSettings.onboardingCompletionMarkerURL)
             }
         }
         save()
@@ -1274,6 +1305,7 @@ final class AppSettings {
             stagedLook = snapshot()
             completedWhileWritesSuspended = false
             AppSettings.writesSuspended = true
+            stagingMarkerArmed = true
             var s = snapshot()
             s.accentColorHex = "#111111"
             s.panelTintStyle = .custom; s.panelTintHex = "#0F0F0F"; s.panelTintStrength = 1
@@ -1293,6 +1325,7 @@ final class AppSettings {
             guard var s = stagedLook else { return }
             stagedLook = nil
             AppSettings.writesSuspended = false
+            stagingMarkerArmed = false
             // Completion is one-way, like restoreDefaults. A finish()
             // during staging sets it in memory only. Writes stay
             // suspended then, so nothing persists it. Restore must

@@ -30,6 +30,11 @@ final class AppState {
     /// tap through `requestAnalysisControl()` instead of doing nothing silently.
     var analysisOffPromptVisible = false
 
+    /// Set when a debug hook or replay opens the welcome window on purpose
+    /// this launch. WelcomeWindowRoot reads it to tell a deliberate replay
+    /// from a launch-time appearance, which must yield to completed setup.
+    var welcomeOpenedIntentionally = false
+
     /// Called by a disabled mode/AI control. If analysis is already on, this is a no-op (the
     /// control should be live); otherwise it raises the explanatory prompt.
     func requestAnalysisControl() {
