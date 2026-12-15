@@ -602,6 +602,15 @@ final class DictationController {
         recorder.reduceNoise = settings.reduceBackgroundNoise
         recorder.keepWarm = settings.keepMicWarm
         recorder.warmSeconds = settings.micWarmMinutes * 60
+        // CALL RULE: another app captures the mic now (FaceTime, Zoom,
+        // Teams, a browser call). Its voice unit owns the input route.
+        // Capture direct, and leave playback alone for this session:
+        // no muffle. See CallActivity.
+        let callPlan = CallActivity.plan(otherCaptureActive: CallActivity.isOtherAppCapturingInput())
+        recorder.preferDirectCapture = callPlan.preferDirectCapture
+        if callPlan.suppressPlaybackInterference {
+            yapdiag("call: another app captures the microphone (\(CallActivity.otherAppNames().joined(separator: ", "))) - direct capture, playback left alone")
+        }
         // The FFT/spectrum pipeline only feeds the waveform visualizers. When no visualizer can
         // be on screen this session, skip the per-buffer analysis entirely. Start-time gate on
         // purpose: the tap captures the callback by value, so a mid-session change couldn't take
@@ -642,21 +651,25 @@ final class DictationController {
         sessionDeliverySeconds = nil
         sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
-        // Muffle always. It applies on any output and with any mic, Mac mic
-        // included. Playback never pauses. Muffle leads the mic, so a
-        // Bluetooth link drops onto dull sound.
+        // Muffle always, with one exception: a live call. It applies on
+        // any output and with any mic, Mac mic included. Playback never
+        // pauses. Muffle leads the mic, so a Bluetooth link drops onto
+        // dull sound. During a call the call plan suppresses the muffle:
+        // the call owns playback for this session. See CallActivity.
         // From here the session is live: a cold muffle chain must not spend
         // its first tap (and TCC prompt) under the panel. See SystemMuffle.
         SystemMuffle.shared.dictationActive = true
-        muffleActive = SystemMuffle.shared.engageIfNeeded()
-        if muffleActive {
-            let sidAtEngage = sessionID
-            try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
-            guard sidAtEngage == sessionID else {
-                muffleActive = false
-                SystemMuffle.shared.dictationEnded()
-                startInFlight = false
-                return
+        if !callPlan.suppressPlaybackInterference {
+            muffleActive = SystemMuffle.shared.engageIfNeeded()
+            if muffleActive {
+                let sidAtEngage = sessionID
+                try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
+                guard sidAtEngage == sessionID else {
+                    muffleActive = false
+                    SystemMuffle.shared.dictationEnded()
+                    startInFlight = false
+                    return
+                }
             }
         }
         lastVoiceAt = Date()
