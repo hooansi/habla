@@ -960,6 +960,14 @@ final class AppSettings {
         onboardingLoadBlobCompleted = blobCompleted
         onboardingLoadMarkerPresent = markerPresent
         hasCompletedOnboarding = merged
+        // Heal the stamp with the same records: a marker-only
+        // completion carries its finish stamp, or heals to the
+        // current version (QA20 L1). Still loading, so no save.
+        let markerStamp = markerAppliesAtLoad
+            ? AppSettings.onboardingMarkerStamp(at: markerURL) : nil
+        lastSeenWhatsNewVersion = AppSettings.mergedWhatsNewStamp(
+            blobStamp: loaded?.lastSeenWhatsNewVersion, markerStamp: markerStamp,
+            markerPresent: markerPresent, currentKey: Changelog.whatsNewKey)
         let isStandardDefaults = defaults === UserDefaults.standard
         let blobAgain = defaults.data(forKey: AppSettings.defaultsKey) != nil
         let markerAgain = AppSettings.onboardingMarkerPresent(at: markerURL)
@@ -1012,8 +1020,25 @@ final class AppSettings {
 
     /// Write the marker at once and in full. A synchronous atomic
     /// write survives a kill that the async blob write may not.
-    static func writeOnboardingMarker(at url: URL) {
-        try? Data("complete\n".utf8).write(to: url, options: [.atomic])
+    /// The stamp rides on the second line: a finish while writes
+    /// are suspended reaches no blob, so the marker alone must
+    /// carry the version the finish stamped (QA20 L1). A nil
+    /// stamp writes the bare pre-fix form.
+    static func writeOnboardingMarker(at url: URL, lastSeenWhatsNewVersion stamp: String? = nil) {
+        var text = "complete\n"
+        if let stamp { text += stamp + "\n" }
+        try? Data(text.utf8).write(to: url, options: [.atomic])
+    }
+
+    /// The stamp on the marker second line, or nil for a bare
+    /// pre-fix marker and for a missing or unreadable file.
+    static func onboardingMarkerStamp(at url: URL) -> String? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let lines = text.components(separatedBy: .newlines)
+        guard lines.first?.trimmingCharacters(in: .whitespaces) == "complete",
+              lines.count > 1 else { return nil }
+        let stamp = lines[1].trimmingCharacters(in: .whitespaces)
+        return stamp.isEmpty ? nil : stamp
     }
 
     static func clearOnboardingMarker(at url: URL) {
@@ -1023,6 +1048,26 @@ final class AppSettings {
     /// Load verdict: the blob or the marker completes onboarding.
     static func mergedOnboardingCompletion(blobCompleted: Bool, markerPresent: Bool) -> Bool {
         blobCompleted || markerPresent
+    }
+
+    /// Load verdict for the What's New stamp. A marker stamp at
+    /// the current version beats a stale blob stamp, because a
+    /// staged finish stamps the current version and reaches no
+    /// blob. Otherwise the blob stamp wins, then the marker
+    /// stamp. A bare pre-fix marker with no stamp anywhere heals
+    /// to the current version: the marker proves a finish ran,
+    /// and finish stamps the then-current version, so the sheet
+    /// stays away once. An upgrade that lands between that finish
+    /// and the first healed launch loses one sheet. That cost
+    /// beats a fresh install seeing the sheet after setup.
+    static func mergedWhatsNewStamp(
+        blobStamp: String?, markerStamp: String?, markerPresent: Bool, currentKey: String
+    ) -> String? {
+        if markerPresent, let markerStamp, markerStamp == currentKey { return markerStamp }
+        if let blobStamp { return blobStamp }
+        if let markerStamp { return markerStamp }
+        if markerPresent { return currentKey }
+        return nil
     }
 
     /// Staging restore verdict. Completion stays if it was done
@@ -1063,11 +1108,15 @@ final class AppSettings {
                     // and kill -9 always does, so the restore is not a
                     // safe place to keep a genuine finish.
                     if stagingMarkerArmed, markerApplies {
-                        Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                        Self.writeOnboardingMarker(
+                            at: Self.onboardingCompletionMarkerURL,
+                            lastSeenWhatsNewVersion: lastSeenWhatsNewVersion)
                         yapdiag("onboarding-marker written while staged (finish)")
                     }
                 } else if markerApplies {
-                    Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                    Self.writeOnboardingMarker(
+                        at: Self.onboardingCompletionMarkerURL,
+                        lastSeenWhatsNewVersion: lastSeenWhatsNewVersion)
                 }
             } else if !AppSettings.writesSuspended, markerApplies {
                 Self.clearOnboardingMarker(at: AppSettings.onboardingCompletionMarkerURL)
@@ -1095,7 +1144,9 @@ final class AppSettings {
         // The marker write is synchronous. It covers a completion
         // that reached memory through apply, without a didSet write.
         if hasCompletedOnboarding, markerApplies {
-            Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+            Self.writeOnboardingMarker(
+                at: Self.onboardingCompletionMarkerURL,
+                lastSeenWhatsNewVersion: lastSeenWhatsNewVersion)
         }
         _ = defaults.synchronize()
     }
@@ -1348,7 +1399,9 @@ final class AppSettings {
             // alone clears it. A kept completion writes it.
             if markerApplies {
                 if hasCompletedOnboarding {
-                    Self.writeOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
+                    Self.writeOnboardingMarker(
+                        at: Self.onboardingCompletionMarkerURL,
+                        lastSeenWhatsNewVersion: lastSeenWhatsNewVersion)
                 } else {
                     Self.clearOnboardingMarker(at: Self.onboardingCompletionMarkerURL)
                 }
