@@ -146,6 +146,9 @@ struct ContentView: View {
         // on by its yellow track (thumb right), in every screen.
         .tint(NothingColor.accent)
         .onAppear {
+            yapdiag("onboarding-gate blob=\(state.settings.onboardingLoadBlobCompleted) "
+                + "marker=\(state.settings.onboardingLoadMarkerPresent) "
+                + "merged=\(state.settings.hasCompletedOnboarding)")
             if Self.shouldPresentWelcomeOnLaunch(hasCompletedOnboarding: state.settings.hasCompletedOnboarding) {
                 // First run: the welcome window replaces this one until setup finishes.
                 // WelcomeWindowRoot reopens the main window at the end of the flow.
@@ -161,7 +164,10 @@ struct ContentView: View {
         // Debug/marketing hook: open the welcome window. The close form is handled by
         // WelcomeWindowRoot itself, which swaps back to this window.
         .onReceive(publisher(.init("yapDebugShowWelcome"))) { note in
-            if Self.welcomeHookOpensWindow(object: note.object as? String) { openWindow(id: HablaWindow.welcome) }
+            if Self.welcomeHookOpensWindow(object: note.object as? String) {
+                state.welcomeOpenedIntentionally = true
+                openWindow(id: HablaWindow.welcome)
+            }
         }
         .onReceive(publisher(.init("yapDebugShowWhatsNew"))) { note in showWhatsNew = (note.object as? String) != "close" }
         // Tapping any grayed-out mode/AI control while post-transcription analysis is off raises
@@ -175,7 +181,10 @@ struct ContentView: View {
         } message: {
             Text("Modes, Auto formatting, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
         }
-        .onReceive(publisher(.yapShowWelcome)) { _ in openWindow(id: HablaWindow.welcome) }
+        .onReceive(publisher(.yapShowWelcome)) { _ in
+            state.welcomeOpenedIntentionally = true
+            openWindow(id: HablaWindow.welcome)
+        }
         .onReceive(publisher(.yapShowHome)) { _ in destination = .home }
         .onReceive(publisher(.yapShowModes)) { _ in destination = .modes }
         .onReceive(publisher(.yapShowDictionaries)) { _ in destination = .dictionaries }
