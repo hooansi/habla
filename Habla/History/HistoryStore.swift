@@ -54,7 +54,10 @@ final class HistoryStore {
     @ObservationIgnored private static let cap = 2000
 
     init() {
-        records = Persistence.load([DictationRecord].self, from: HistoryStore.fileName) ?? []
+        // Lossy load (QA19 M1): one undecodable record must not wipe the
+        // whole history. Valid records survive; the original file is
+        // quarantine-copied before the next save can overwrite it.
+        records = Persistence.loadLossyArray(DictationRecord.self, from: HistoryStore.fileName).values
     }
 
     /// Apply the user's retention choice: trim, and control whether history is written to disk.

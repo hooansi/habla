@@ -19,6 +19,14 @@ final class AIActionStore {
     init() {
         if let snap = Persistence.load(Snapshot.self, from: AIActionStore.fileName), !snap.actions.isEmpty {
             actions = snap.actions
+        } else if Persistence.rawObject(from: AIActionStore.fileName).data != nil {
+            // Lossy salvage (QA19 M1): same wipe shape as commands. Valid
+            // actions survive; the original file is quarantine-copied
+            // before the next save overwrites it. Nothing salvaged =
+            // defaults (also the old result for a valid empty snapshot).
+            let salvaged = Persistence.loadLossyObjectArray(
+                AIAction.self, key: "actions", from: AIActionStore.fileName)
+            actions = salvaged.values.isEmpty ? AIActionStore.defaults : salvaged.values
         } else {
             actions = AIActionStore.defaults
         }
