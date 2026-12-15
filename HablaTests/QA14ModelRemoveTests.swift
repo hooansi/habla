@@ -211,8 +211,12 @@ final class QA14ModelRemoveTests: XCTestCase {
                        "the view must not delete a catalog file directly; removal goes through the library after confirmation")
         XCTAssertGreaterThanOrEqual(Source.count("removeCatalogDownload", in: Source.models), 1,
                                     "the confirmed catalog removal must call the library removal")
-        XCTAssertGreaterThanOrEqual(Source.count("pendingRemove = model", in: Source.models), 4,
-                                    "trash button, user context menu, catalog menu, and dialog share pending-remove")
+        // QA21: the user-row context menu and both pill menus now
+        // share one modelActions definition, so the remove items
+        // live there once each instead of twice. QA21Polish21Tests
+        // pins that the row menu and both pills use that definition.
+        XCTAssertGreaterThanOrEqual(Source.count("pendingRemove = model", in: Source.models), 3,
+                                    "trash button and the shared row/pill menu items share pending-remove")
     }
 
     func testBundledModelsStayProtected() {

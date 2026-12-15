@@ -126,7 +126,7 @@ final class QA3UtilityModelsTests: XCTestCase {
         XCTAssertEqual(Source.count("Remove this model?", in: Source.models), 1,
                        "removal must go through the destructive confirmation dialog")
         XCTAssertEqual(Source.count(".contextMenu", in: Source.models), 1,
-                       "the user-model row must offer a context menu")
+                       "the model row must offer a context menu (QA21: one row menu serves catalog, bundled, and user rows)")
         XCTAssertGreaterThanOrEqual(Source.count("pendingRemove", in: Source.models), 3,
                                     "remove button, context menu, and dialog all use the pending-remove state")
     }

@@ -88,9 +88,6 @@ struct ModelsSettingsView: View {
                         .help("Remove this model and its file")
                         .accessibilityLabel("Remove \(model.displayName) from your models")
                     }
-                    .contextMenu {
-                        Button("Remove Model…", role: .destructive) { pendingRemove = model }
-                    }
                 }
                 HStack {
                     Button {
@@ -228,6 +225,55 @@ struct ModelsSettingsView: View {
             Spacer()
             stateControl(model)
         }
+        // The window root enables text selection, so row text is
+        // selectable by default: a right-click on the name then
+        // selects it and shows the system text menu, never this
+        // row's menu (QA21 L1). Opt the whole row out, and put the
+        // context menu on the row itself so every part of it,
+        // name included, offers the model's actions.
+        .textSelection(.disabled)
+        .contextMenu { modelActions(model) }
+    }
+
+    /// The one action list behind both the row context menu and
+    /// the Included/Installed pill menus, so a right-click on the
+    /// row and a click on the pill always offer the same items.
+    /// Removals only set pendingRemove; the confirmation dialog
+    /// and the selection reset stay the single removal path.
+    @ViewBuilder
+    private func modelActions(_ model: ModelInfo) -> some View {
+        if state.models.isSelectable(model), !isSelected(model) {
+            Button("Select") { select(model) }
+        }
+        if model.isBuiltIn {
+            if isSelected(model) {
+                Button("Built-in") {}.disabled(true)
+            }
+        } else if state.models.downloads.isBundled(model) {
+            Button("Show in Finder") { revealModel(model) }
+        } else {
+            switch state.models.state(for: model) {
+            case .installed:
+                Button("Show in Finder") { revealModel(model) }
+                if state.models.isUserModel(model) {
+                    // An imported model is removed whole (entry + file) after
+                    // confirmation; deleting only its file would strand the
+                    // row until relaunch.
+                    Button("Remove Model…", role: .destructive) { pendingRemove = model }
+                } else {
+                    // A catalog model loses only its download, after the
+                    // same confirmation. A selected model hands its role
+                    // to the replacement in that same step (QA14 M2).
+                    Button("Remove download…", role: .destructive) { pendingRemove = model }
+                }
+            case .downloading:
+                Button("Cancel Download") { state.models.downloads.cancel(model) }
+            case .failed:
+                Button("Retry") { state.models.downloads.download(model) }
+            case .notInstalled:
+                Button("Download…") { state.models.downloads.download(model) }
+            }
+        }
     }
 
     /// One quiet line instead of a row of pills: how well it hears, how fast it runs, and
@@ -258,7 +304,7 @@ struct ModelsSettingsView: View {
             Text("Built-in").font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
         } else if state.models.downloads.isBundled(model) {
             Menu {
-                Button("Show in Finder") { revealModel(model) }
+                modelActions(model)
             } label: {
                 HStack(spacing: 4) {
                     StatusPill(text: String(localized: "Included"), tint: NothingColor.ink)
@@ -270,18 +316,7 @@ struct ModelsSettingsView: View {
             switch state.models.state(for: model) {
             case .installed:
                 Menu {
-                    Button("Show in Finder") { revealModel(model) }
-                    if state.models.isUserModel(model) {
-                        // An imported model is removed whole (entry + file) after
-                        // confirmation; deleting only its file would strand the
-                        // row until relaunch.
-                        Button("Remove Model…", role: .destructive) { pendingRemove = model }
-                    } else {
-                        // A catalog model loses only its download, after the
-                        // same confirmation. A selected model hands its role
-                        // to the replacement in that same step (QA14 M2).
-                        Button("Remove download…", role: .destructive) { pendingRemove = model }
-                    }
+                    modelActions(model)
                 } label: {
                     HStack(spacing: 4) {
                         StatusPill(text: String(localized: "Installed"), tint: NothingColor.ready)
