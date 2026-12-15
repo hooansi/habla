@@ -164,7 +164,7 @@ struct UtilityView: View {
             if controller.isScratchpadSession {
                 if controller.isRecording || isProcessing {
                     // The shared spectrum wave, mounted through the stop:
-                    // voice rows decay under the loading ribbon while busy.
+                    // voice rows give way to the heartbeat pulse while busy.
                     SpectrumDotWave(controller: controller, tint: NothingColor.ink)
                         .frame(maxWidth: .infinity)
                         .frame(height: SpectrumDotWave.height)

@@ -260,44 +260,46 @@ enum MenuBarIcon {
 
     /// Dot matrix from eased amplitudes. The caller decays amplitudes
     /// to zero after stop, so the wave settles over several frames.
-    /// Processing phases also trace the loading sine (three dots per
-    /// column, emerging as voice levels decay under it). Template
-    /// image: dots take the label color at full strength, never tinted.
+    /// Processing phases draw the shared heartbeat line instead: one
+    /// flat line that pulses tall, then short, then rests, with the
+    /// shine sweeping across it (see SpectrumDotWave). Live dots take
+    /// the label color at full strength, never tinted; loading dots
+    /// vary with the pulse and the shine.
     private static func renderWaveform(phase: DictationController.Phase, levels: [Float], spin: Double = 0) -> NSImage {
         let image = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { rect in
-            NSColor.labelColor.setFill()
             let base = levels.isEmpty ? [Float](repeating: 0, count: dotWaveColumns) : levels
             let heights = dotHalfHeights(base)
-            // Loading sine: fractional rows within one row of centre,
-            // 1.75 periods, fast phase travels right (spin is its clock).
-            let steps = 2 * Double.pi * 1.75 / Double(base.count)
-            let curve: [Double]? = switch phase {
-            case .transcribing, .transforming: (0..<base.count).map {
-                sin(Double($0) * steps - (spin.isFinite ? spin : 0) * 3.75)
-            }
-            default: nil
-            }
+            let loading = SpectrumDotWave.showsLoadingCurve(phase: phase)
+            let loadTime = (spin.isFinite ? spin : 0) / SpectrumDotWave.spinPerSecond
             // Snap origins to the retina grid: fractional edges blur at this size.
             let pitch: CGFloat = 2.5, side: CGFloat = 1.7
-            let path = NSBezierPath()
-            func dot(centerX: CGFloat, row: Double) {
+            func dot(centerX: CGFloat, row: Double, in path: NSBezierPath) {
                 let centerY = rect.midY + pitch * CGFloat(row)
                 path.append(NSBezierPath(ovalIn: NSRect(x: ((centerX - side / 2) * 2).rounded() / 2,
                                                         y: ((centerY - side / 2) * 2).rounded() / 2,
                                                         width: side, height: side)))
             }
-            for (col, half) in heights.enumerated() {
-                let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
-                // Voice rows unless the column is flat under a curve: the
-                // curve replaces the centre dot and emerges as levels decay.
-                if half > 0 || curve == nil {
-                    for row in -half...half { dot(centerX: centerX, row: Double(row)) }
+            if loading {
+                // One height for every column, one strength per column:
+                // fill each column on its own so the shine can vary.
+                let half = SpectrumDotWave.heartbeatHalfHeight(time: loadTime)
+                for col in base.indices {
+                    let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(base.count - 1) / 2)
+                    let path = NSBezierPath()
+                    for row in -half...half { dot(centerX: centerX, row: Double(row), in: path) }
+                    let alpha = SpectrumDotWave.loadingDotAlpha(column: col, columns: base.count, time: loadTime)
+                    NSColor.labelColor.withAlphaComponent(alpha).setFill()
+                    path.fill()
                 }
-                if let curve {
-                    for delta in [-1.0, 0.0, 1.0] { dot(centerX: centerX, row: curve[col] + delta) }
+            } else {
+                NSColor.labelColor.setFill()
+                let path = NSBezierPath()
+                for (col, half) in heights.enumerated() {
+                    let centerX = rect.midX + pitch * (CGFloat(col) - CGFloat(heights.count - 1) / 2)
+                    for row in -half...half { dot(centerX: centerX, row: Double(row), in: path) }
                 }
+                path.fill()
             }
-            path.fill()
             return true
         }
         image.isTemplate = true

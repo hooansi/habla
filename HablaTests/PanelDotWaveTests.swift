@@ -3,7 +3,7 @@ import XCTest
 
 /// Every recording surface draws SpectrumDotWave: 13 peak-relative targets
 /// from MenuBarIcon, eased, then interpolated across the drawn columns,
-/// with a travelling loading ribbon while transcribing or cleaning up.
+/// with a heartbeat loading pulse while transcribing or cleaning up.
 final class PanelDotWaveTests: XCTestCase {
     // MARK: Shared spectrum rule (SpectrumDotWave)
 
@@ -66,19 +66,66 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertEqual(Double(got[1]), 1, accuracy: 0.0001)
     }
 
-    /// Loading ribbon: sin(column * 2pi * 1.75 / 13 - spin * 3.75). The
-    /// per-column step is the menu icon's, so one period spans about 7.4
-    /// columns at any panel width. Column 0 sits at zero height at spin 0
-    /// and at the bottom after a quarter spin turn (spin * 3.75 = pi/2).
-    func testLoadingCurve() {
-        XCTAssertEqual(SpectrumDotWave.loadingCurve(column: 0, spin: 0), 0, accuracy: 0.0001)
-        XCTAssertEqual(SpectrumDotWave.loadingCurve(column: 0, spin: .pi / 7.5), -1, accuracy: 0.0001)
-        XCTAssertEqual(SpectrumDotWave.loadingCurve(column: 1, spin: 0), 0.748511, accuracy: 0.0001)
-        // 13 columns are the icon's full width: 1.75 periods, phase 3.5pi.
-        XCTAssertEqual(SpectrumDotWave.loadingCurve(column: 13, spin: 0), -1, accuracy: 0.0001)
+    /// Heartbeat: a tall beat, a shorter beat, then a rest, once per
+    /// 1.5 s cycle. The first beat peaks higher than the second, and
+    /// the rest point between cycles stays near zero.
+    func testHeartbeatPulseBeatsAndRest() {
+        let tall = SpectrumDotWave.heartbeatPulse(time: 0.14)
+        let short = SpectrumDotWave.heartbeatPulse(time: 0.46)
+        let rest = SpectrumDotWave.heartbeatPulse(time: 1.08)
+        XCTAssertGreaterThan(tall, 0.9)
+        XCTAssertGreaterThan(short, 0.4)
+        XCTAssertLessThan(short, tall)
+        XCTAssertLessThan(rest, 0.05)
+        // The cycle repeats: one full cycle later the tall beat returns.
+        XCTAssertEqual(SpectrumDotWave.heartbeatPulse(time: 0.14 + SpectrumDotWave.heartbeatCycle),
+                       tall, accuracy: 0.0001)
+        // Non-finite time reads as the rest point.
+        XCTAssertEqual(SpectrumDotWave.heartbeatPulse(time: .nan), 0)
+        XCTAssertEqual(SpectrumDotWave.heartbeatPulse(time: .infinity), 0)
     }
 
-    /// The ribbon runs only in the menu icon's processing phases. Inserting
+    /// Half-height follows the pulse: tall beat two rows each way,
+    /// shorter beat one row, rest on the centre row alone.
+    func testHeartbeatHalfHeight() {
+        XCTAssertEqual(SpectrumDotWave.heartbeatHalfHeight(time: 0.14), 2)
+        XCTAssertEqual(SpectrumDotWave.heartbeatHalfHeight(time: 0.46), 1)
+        XCTAssertEqual(SpectrumDotWave.heartbeatHalfHeight(time: 1.08), 0)
+    }
+
+    /// Shine: one bright band sweeps left to right per cycle. Early in
+    /// the cycle the left end is brightest; late in the cycle the right
+    /// end is. The band peak beats the dim edge at the same instant.
+    func testShimmerSweepsLeftToRight() {
+        let columns = 13
+        let early = SpectrumDotWave.shimmerBrightness(column: 0, columns: columns, time: 0.3)
+        let earlyRight = SpectrumDotWave.shimmerBrightness(column: columns - 1, columns: columns, time: 0.3)
+        XCTAssertGreaterThan(early, earlyRight)
+        let late = SpectrumDotWave.shimmerBrightness(column: columns - 1, columns: columns, time: 1.35)
+        let lateLeft = SpectrumDotWave.shimmerBrightness(column: 0, columns: columns, time: 1.35)
+        XCTAssertGreaterThan(late, lateLeft)
+        // A one-column row has no travel to show.
+        XCTAssertEqual(SpectrumDotWave.shimmerBrightness(column: 0, columns: 1, time: 0.3), 0)
+    }
+
+    /// Dot strength stays in range at every point of the cycle, and the
+    /// shine peak at the tall beat reads brighter than the rest point.
+    func testLoadingDotAlphaRangeAndContrast() {
+        for step in 0..<30 {
+            let time = Double(step) * 0.05
+            for column in 0..<13 {
+                let alpha = SpectrumDotWave.loadingDotAlpha(column: column, columns: 13, time: time)
+                XCTAssertGreaterThanOrEqual(alpha, 0)
+                XCTAssertLessThanOrEqual(alpha, 1)
+            }
+        }
+        // At the tall beat the shine centre sits near the left third.
+        let peak = SpectrumDotWave.loadingDotAlpha(column: 2, columns: 13, time: 0.14)
+        let rest = SpectrumDotWave.loadingDotAlpha(column: 2, columns: 13, time: 1.08)
+        XCTAssertGreaterThan(peak, rest)
+    }
+
+    /// The pulse runs only in the menu icon's processing phases. Inserting
     /// just lets the voice rows decay, as the icon does.
     // MARK: Cold-show processing chrome (RecordingPanel)
     //
@@ -118,6 +165,15 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertEqual(cold.size.width, 336, accuracy: 0.001)
         XCTAssertEqual(cold.size.height, 54, accuracy: 0.001)
         XCTAssertEqual(cold.offset.height, 0, accuracy: 0.001)
+    }
+
+    /// Compact lock: the trailing clock and stop button freeze while
+    /// processing runs. Recording never locks; idle never locks.
+    func testCompactControlsLocked() {
+        XCTAssertTrue(RecordingPanelView.compactControlsLocked(isBusy: true, isRecording: false))
+        XCTAssertFalse(RecordingPanelView.compactControlsLocked(isBusy: true, isRecording: true))
+        XCTAssertFalse(RecordingPanelView.compactControlsLocked(isBusy: false, isRecording: false))
+        XCTAssertFalse(RecordingPanelView.compactControlsLocked(isBusy: false, isRecording: true))
     }
 
     func testShowsLoadingCurvePhases() {

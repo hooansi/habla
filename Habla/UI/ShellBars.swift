@@ -496,17 +496,16 @@ struct DictateStrip: View {
 /// layouts, the status strip, the scratchpad, the onboarding demo, and
 /// Quick Edit. Same inputs and same math as MenuBarIcon.renderWaveform:
 /// the raw spectrum folds to 13 peak-relative targets, exponential easing
-/// smooths them, each column lights up to three rows each way from the
-/// centre, and while transcribing or cleaning up a travelling three-dot
-/// loading ribbon runs over the decaying voice rows. The 13 eased
-/// amplitudes interpolate across the drawn columns, so the shape fills
-/// the surface width at a fixed dot pitch. The loading ribbon keeps the
-/// icon's per-column step (about 7.4 columns per period at any width), so
-/// its wavelength stays compact instead of stretching one lazy wave
-/// across the whole surface. Contrast shaping (shapedAmps) keeps voiced
-/// ranges from saturating into a solid block. Dots draw in `tint` at
-/// full strength (white
-/// on the dark panel, as the template icon does on a dark bar).
+/// smooths them, and each column lights up to three rows each way from
+/// the centre. While transcribing or cleaning up, the voice rows give
+/// way to a flat centre line that pulses in a heartbeat rhythm (a tall
+/// beat, a shorter beat, then a rest) while a white-to-grey shine sweeps
+/// across it. The 13 eased amplitudes interpolate across the drawn
+/// columns, so the shape fills the surface width at a fixed dot pitch.
+/// Contrast shaping (shapedAmps) keeps voiced ranges from saturating
+/// into a solid block. Live dots draw in `tint` at full strength (white
+/// on the dark panel, as the template icon does on a dark bar); loading
+/// dots vary in strength with the pulse and the shine.
 struct SpectrumDotWave: View {
     private let controller: DictationController?
     private let data: AudioVisualData
@@ -553,20 +552,66 @@ struct SpectrumDotWave: View {
     /// Seven rows (three each way) on the fixed pitch.
     static var height: CGFloat { CGFloat(2 * MenuBarIcon.dotWaveMaxHalf) * pitch + dotSide }
 
-    /// The loading ribbon runs only while transcribing or cleaning up.
+    /// The loading pulse runs only while transcribing or cleaning up.
     /// This matches the menu-bar icon's processing phases exactly.
+    /// The name is historic: it gates the loading animation, not a curve.
     static func showsLoadingCurve(phase: DictationController.Phase) -> Bool {
         phase == .transcribing || phase == .transforming
     }
 
-    /// Loading ribbon height for one column, in rows from the centre.
-    /// The icon steps 2pi * 1.75 / 13 per column (about 7.4 columns per
-    /// period over its 13 columns). Keep that per-column step at panel
-    /// width: the wavelength stays compact, and wider layouts simply
-    /// show more periods. Phase travels with the spin clock.
-    static func loadingCurve(column: Int, spin: Double) -> Double {
-        let steps = 2 * Double.pi * 1.75 / Double(MenuBarIcon.dotWaveColumns)
-        return sin(Double(column) * steps - (spin.isFinite ? spin : 0) * 3.75)
+    /// One heartbeat cycle, in seconds: a tall beat, a shorter beat,
+    /// then a rest. The shine sweeps once per cycle, so the two stay
+    /// in step on every surface.
+    static let heartbeatCycle: Double = 1.5
+    /// The spin clock rate: `menuSpin` and the preview clock both
+    /// advance at this many turns per second. Divide a spin value by
+    /// this rate to get elapsed seconds for the pulse math.
+    static let spinPerSecond: Double = 0.786
+
+    /// Heartbeat strength (0...1) at `time` seconds. Two Gaussian
+    /// beats sit in each cycle: a full beat near the start and a
+    /// weaker beat just after it. The rest of the cycle stays near
+    /// zero, so the line rests between beats. Non-finite time reads
+    /// as the rest point.
+    static func heartbeatPulse(time: Double) -> Double {
+        guard time.isFinite else { return 0 }
+        var phase = time.truncatingRemainder(dividingBy: heartbeatCycle)
+        if phase < 0 { phase += heartbeatCycle }
+        func beat(_ centre: Double, _ width: Double, _ height: Double) -> Double {
+            let offset = (phase - centre) / width
+            return height * exp(-offset * offset)
+        }
+        return min(1, beat(0.14, 0.085, 1) + beat(0.46, 0.085, 0.62))
+    }
+
+    /// Lit half-height (0...2 rows each way) for the loading line at
+    /// `time`. The tall beat reaches two rows, the shorter beat one
+    /// row, and the rest sits on the centre row alone.
+    static func heartbeatHalfHeight(time: Double) -> Int {
+        Int((heartbeatPulse(time: time) * 2).rounded())
+    }
+
+    /// Shine strength (0...1) for one column at `time`. A bright band
+    /// travels from left to right once per heartbeat cycle and fades
+    /// at both ends of the row. A single-column row takes the pulse
+    /// alone, with no travel to show.
+    static func shimmerBrightness(column: Int, columns: Int, time: Double) -> Double {
+        guard columns > 1, time.isFinite else { return 0 }
+        var progress = (time / heartbeatCycle).truncatingRemainder(dividingBy: 1)
+        if progress < 0 { progress += 1 }
+        let position = Double(column) / Double(columns - 1)
+        let centre = -0.15 + 1.3 * progress
+        let offset = (position - centre) / 0.18
+        return exp(-offset * offset)
+    }
+
+    /// Dot strength (0...1) for one loading column at `time`: a grey
+    /// base, lifted by the heartbeat and by the passing shine. The
+    /// shine peak reads near full white; the resting line stays grey.
+    static func loadingDotAlpha(column: Int, columns: Int, time: Double) -> Double {
+        let base = 0.38 + 0.30 * heartbeatPulse(time: time)
+            + 0.40 * shimmerBrightness(column: column, columns: columns, time: time)
+        return min(1, max(0, base))
     }
 
     /// Contrast shaping. The soft-knee spectrum saturates whole voiced
@@ -621,32 +666,37 @@ struct SpectrumDotWave: View {
                 let columns = max(8, Int(size.width / Self.pitch))
                 let drawn = Self.shapedAmps(Self.interpolatedAmps(ease.amps, columns: columns))
                 let heights = MenuBarIcon.dotHalfHeights(drawn)
-                let curveOn = Self.showsLoadingCurve(phase: phase)
+                let loading = Self.showsLoadingCurve(phase: phase)
                 // Preview and demo surfaces never advance menuSpin (no
                 // timers); derive the same spin rate from the timeline
-                // clock there. Reduce Motion freezes the ribbon in place;
-                // the voice rows still ease, as the menu icon does.
+                // clock there. Reduce Motion holds the line at its rest
+                // point; the voice rows still ease, as the menu icon does.
                 let useClockSpin = spinFromClock || controller?.isPreviewInstance == true
-                let spin = reduceMotion ? 0
-                    : useClockSpin ? now.timeIntervalSinceReferenceDate * 0.786
+                let spin = useClockSpin ? now.timeIntervalSinceReferenceDate * Self.spinPerSecond
                     : (controller?.menuSpin ?? 0)
+                let loadTime = reduceMotion ? Self.heartbeatCycle * 0.72
+                    : spin / Self.spinPerSecond
                 let centreY = size.height / 2
-                func dot(column: Int, row: Double) {
+                func dot(column: Int, row: Double, alpha: Double = 1) {
                     // Snap origins to the half-point grid, as the icon does.
                     let originX = ((CGFloat(column) * Self.pitch + (Self.pitch - Self.dotSide) / 2) * 2).rounded() / 2
                     let originY = ((centreY + CGFloat(row) * Self.pitch - Self.dotSide / 2) * 2).rounded() / 2
                     let rect = CGRect(x: originX, y: originY, width: Self.dotSide, height: Self.dotSide)
-                    context.fill(Path(ellipseIn: rect), with: .color(tint))
+                    context.fill(Path(ellipseIn: rect), with: .color(tint.opacity(alpha)))
                 }
-                for column in 0..<columns {
-                    let half = heights[column]
-                    // Voice rows, unless the column is flat under the ribbon.
-                    if half > 0 || !curveOn {
-                        for row in -half...half { dot(column: column, row: Double(row)) }
+                if loading {
+                    // The heartbeat line takes the whole row: one flat
+                    // line, one height for every column, one shine that
+                    // sweeps across it. The voice shape stays out of it.
+                    let half = Self.heartbeatHalfHeight(time: loadTime)
+                    for column in 0..<columns {
+                        let alpha = Self.loadingDotAlpha(column: column, columns: columns, time: loadTime)
+                        for row in -half...half { dot(column: column, row: Double(row), alpha: alpha) }
                     }
-                    if curveOn {
-                        let curve = Self.loadingCurve(column: column, spin: spin)
-                        for delta in [-1.0, 0.0, 1.0] { dot(column: column, row: curve + delta) }
+                } else {
+                    for column in 0..<columns {
+                        let half = heights[column]
+                        for row in -half...half { dot(column: column, row: Double(row)) }
                     }
                 }
             }
