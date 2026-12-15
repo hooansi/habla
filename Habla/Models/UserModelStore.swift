@@ -28,7 +28,9 @@ final class UserModelStore {
     private(set) var models: [ModelInfo]
 
     init() {
-        models = Persistence.load([ModelInfo].self, from: Self.fileName) ?? []
+        // Lossy load (QA19 M1): one undecodable entry must not wipe the
+        // list. The original file is quarantine-copied before save().
+        models = Persistence.loadLossyArray(ModelInfo.self, from: Self.fileName).values
         // Drop entries whose file was deleted out from under us (e.g. via Show in Finder).
         models.removeAll { info in
             guard let name = info.fileName else { return true }

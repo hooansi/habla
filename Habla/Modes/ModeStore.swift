@@ -14,17 +14,17 @@ final class ModeStore {
     @ObservationIgnored private static let fileName = "modes.json"
 
     init() {
-        if let loaded = Persistence.load([Mode].self, from: ModeStore.fileName) {
-            // Keep the user's edits (reuse each loaded built-in where present), but always list the
-            // built-ins in canonical order, then customs in saved order. A new built-in shipped in
-            // an app update slots into its canonical position instead of jumping to the top.
-            let byID = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            let orderedBuiltIns = BuiltInModes.all.map { byID[$0.id] ?? $0 }
-            let customs = loaded.filter { !BuiltInModes.isBuiltIn($0.id) }
-            modes = orderedBuiltIns + customs
-        } else {
-            modes = BuiltInModes.all
-        }
+        // Lossy load (QA19 M1): one undecodable mode must not wipe the
+        // custom modes and built-in edits. The original file is
+        // quarantine-copied before the save below overwrites it.
+        let loaded = Persistence.loadLossyArray(Mode.self, from: ModeStore.fileName).values
+        // Keep the user's edits (reuse each loaded built-in where present), but always list the
+        // built-ins in canonical order, then customs in saved order. A new built-in shipped in
+        // an app update slots into its canonical position instead of jumping to the top.
+        let byID = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let orderedBuiltIns = BuiltInModes.all.map { byID[$0.id] ?? $0 }
+        let customs = loaded.filter { !BuiltInModes.isBuiltIn($0.id) }
+        modes = orderedBuiltIns + customs
         save()
     }
 

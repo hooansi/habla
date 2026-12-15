@@ -69,12 +69,23 @@ final class VocabularyStore {
     ]
 
     init() {
-        if let snap = Persistence.load(Snapshot.self, from: VocabularyStore.fileName), !snap.dictionaries.isEmpty {
+        // The strict snapshot is read once; its migration marker is reused
+        // below instead of a second load (QA19 M1 salvage keeps the same
+        // marker rule for salvaged files).
+        let strictSnap = Persistence.load(Snapshot.self, from: VocabularyStore.fileName)
+        var migrated = strictSnap?.migratedMacOSFix ?? false
+        if let snap = strictSnap, !snap.dictionaries.isEmpty {
             dictionaries = snap.dictionaries
             learned = snap.learned ?? []
         } else if let legacy = Persistence.load(LegacySnapshot.self, from: VocabularyStore.fileName) {
             // Migrate the old flat replacement list into a default dictionary.
             dictionaries = [VocabDictionary(name: String(localized: "General"), enabled: true, replacements: legacy.replacements)]
+        } else if let salvaged = VocabularyStore.salvageVocabularyFile() {
+            // Lossy salvage (QA19 M1): valid dictionaries/replacements
+            // survive; the original file is quarantine-copied in there.
+            dictionaries = salvaged.dictionaries
+            learned = salvaged.learned
+            migrated = salvaged.migratedMacOSFix
         } else {
             // True first run: start with the useful examples, which double as a demonstration
             // of what dictionaries are for.
@@ -90,7 +101,6 @@ final class VocabularyStore {
         // v2 migration for EXISTING installs: the recognizer says "Mac OS" as two words, which
         // the one-word "macos" starter never matched. Add the multi-word forms once, only where
         // nothing already covers them; the marker keeps a user's deliberate delete deleted.
-        let migrated = Persistence.load(Snapshot.self, from: VocabularyStore.fileName)?.migratedMacOSFix ?? false
         if !migrated, !dictionaries.isEmpty {
             let covered = Set(dictionaries.flatMap { $0.replacements.map { $0.from.lowercased() } })
             for fix in [Replacement(from: "mac os", to: "macOS"), Replacement(from: "mac o s", to: "macOS")]
@@ -99,6 +109,101 @@ final class VocabularyStore {
             }
             save()
         }
+    }
+
+    private struct SalvagedVocabulary {
+        var dictionaries: [VocabDictionary]
+        var learned: [LearnedCorrection]
+        var migratedMacOSFix: Bool
+    }
+
+    /// Lossy salvage of vocabulary.json (QA19 M1). Dictionaries decode
+    /// element-wise; a dictionary with one bad replacement keeps its valid
+    /// replacements. The legacy flat shape salvages the same way. When
+    /// anything drops (or the file is not a JSON object), the original
+    /// bytes are quarantine-copied before any save overwrites them.
+    /// Returns nil when nothing usable survives (or no file exists).
+    private static func salvageVocabularyFile() -> SalvagedVocabulary? {
+        let (data, object) = Persistence.rawObject(from: VocabularyStore.fileName)
+        guard let data else { return nil }
+        func quarantineCorrupt() {
+            let backup = Persistence.backupCorruptFile(named: VocabularyStore.fileName, data: data)
+            yapdiag("persistence: quarantine \(VocabularyStore.fileName) dropped=undecodable kept=0 backup=\(backup?.path ?? "none")")
+        }
+        func quarantineSalvage(dropped: Int, kept: Int) {
+            let backup = Persistence.backupCorruptFile(named: VocabularyStore.fileName, data: data)
+            yapdiag("persistence: salvage \(VocabularyStore.fileName) dropped=\(dropped) kept=\(kept) backup=\(backup?.path ?? "none")")
+        }
+        func decodeElement<T: Decodable>(_ type: T.Type, _ element: Any) -> T? {
+            guard let elementData = try? JSONSerialization.data(withJSONObject: element),
+                  let value = try? JSONDecoder().decode(type, from: elementData) else { return nil }
+            return value
+        }
+        guard let object else {
+            quarantineCorrupt()
+            return nil
+        }
+        // Legacy flat shape: salvage its replacement list element-wise.
+        if object["dictionaries"] == nil, let elements = object["replacements"] as? [Any] {
+            let decoded = Persistence.decodeLossyElements(Replacement.self, elements: elements)
+            if decoded.dropped > 0 {
+                quarantineSalvage(dropped: decoded.dropped, kept: decoded.values.count)
+            }
+            guard !decoded.values.isEmpty else { return nil }
+            return SalvagedVocabulary(
+                dictionaries: [VocabDictionary(name: String(localized: "General"), enabled: true,
+                                               replacements: decoded.values)],
+                learned: [], migratedMacOSFix: false)
+        }
+        guard let elements = object["dictionaries"] as? [Any] else {
+            quarantineCorrupt()
+            return nil
+        }
+        var dictionaries: [VocabDictionary] = []
+        var dropped = 0
+        for element in elements {
+            if let dictionary = decodeElement(VocabDictionary.self, element) {
+                dictionaries.append(dictionary)
+                continue
+            }
+            // One bad replacement must not lose the whole dictionary:
+            // keep the replacements that decode, then rebuild the entry.
+            guard var dictObject = element as? [String: Any],
+                  let replacementElements = dictObject["replacements"] as? [Any]
+            else {
+                dropped += 1
+                continue
+            }
+            let surviving = Persistence.decodeLossyElements(Replacement.self, elements: replacementElements)
+            guard let replacementData = try? JSONEncoder().encode(surviving.values),
+                  let replacementObject = (try? JSONSerialization.jsonObject(with: replacementData)) as? [Any]
+            else {
+                dropped += 1
+                continue
+            }
+            dictObject["replacements"] = replacementObject
+            guard let rebuiltData = try? JSONSerialization.data(withJSONObject: dictObject),
+                  let dictionary = try? JSONDecoder().decode(VocabDictionary.self, from: rebuiltData)
+            else {
+                dropped += 1
+                continue
+            }
+            dictionaries.append(dictionary)
+            dropped += surviving.dropped
+        }
+        var learned: [LearnedCorrection] = []
+        if let learnedElements = object["learned"] as? [Any] {
+            let decoded = Persistence.decodeLossyElements(LearnedCorrection.self, elements: learnedElements)
+            learned = decoded.values
+            dropped += decoded.dropped
+        }
+        if dropped > 0 {
+            quarantineSalvage(dropped: dropped, kept: dictionaries.count)
+        }
+        guard !dictionaries.isEmpty else { return nil }
+        return SalvagedVocabulary(
+            dictionaries: dictionaries, learned: learned,
+            migratedMacOSFix: (object["migratedMacOSFix"] as? NSNumber)?.boolValue ?? false)
     }
 
     func apply(to text: String) -> String {

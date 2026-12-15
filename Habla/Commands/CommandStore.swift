@@ -30,6 +30,16 @@ final class CommandStore {
             isEnabled = snap.isEnabled
             requireInsertPrefix = snap.requireInsertPrefix ?? true
             commands = snap.commands
+        } else if Persistence.rawObject(from: CommandStore.fileName).data != nil {
+            // Lossy salvage (QA19 M1): one undecodable command must not
+            // wipe the set back to defaults. Valid commands and the scalar
+            // flags survive; the original file is quarantine-copied before
+            // the next save overwrites it. Nothing salvaged = defaults.
+            let salvaged = Persistence.loadLossyObjectArray(
+                SpokenCommand.self, key: "commands", from: CommandStore.fileName)
+            isEnabled = (salvaged.object?["isEnabled"] as? NSNumber)?.boolValue ?? true
+            requireInsertPrefix = (salvaged.object?["requireInsertPrefix"] as? NSNumber)?.boolValue ?? true
+            commands = salvaged.values.isEmpty ? CommandStore.defaults : salvaged.values
         } else {
             isEnabled = true
             requireInsertPrefix = true
