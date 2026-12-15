@@ -893,6 +893,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.settings.isMarketingStaged { state.settings.stageMarketingLook(false) }
 #endif
         UserDefaults.standard.set(true, forKey: "diag.cleanExit")
+        // Exit path only: put cached preferences on disk before the
+        // process goes away (QA15 L1/L2).
+        state.settings.flushToDisk()
         AppLanguage.launchReplacement()   // Restart Now: the new copy starts as this one quits
         // Stop any in-flight dictation cleanly (releases the recorder/engine, restores the
         // clipboard, hides the panel) before we clear anything.

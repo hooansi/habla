@@ -1066,6 +1066,10 @@ struct WelcomeView: View {
         // Fresh installs just saw everything, including Quick Edit - never show them the
         // What's New sheet for this version.
         settings.lastSeenWhatsNewVersion = Changelog.whatsNewKey
+        // Setup is done. Put the values on disk now, so a quit right
+        // after finish cannot replay setup on the next launch
+        // (QA15 L1/L2).
+        settings.flushToDisk()
 
         AppDelegate.shared?.reloadHotkey()
         AppDelegate.shared?.reloadRightCommandTrigger()

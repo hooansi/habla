@@ -984,6 +984,18 @@ final class AppSettings {
         }
     }
 
+    /// Ask the preferences daemon to write the cached values to disk
+    /// now. save() only updates the cache. The daemon batches the
+    /// disk write and can lag for tens of seconds on a loaded
+    /// machine (QA15 L1/L2). Call this on rare exit paths only:
+    /// onboarding finish and app termination. Never call it per
+    /// setting. It does nothing while marketing staging suspends
+    /// writes.
+    func flushToDisk() {
+        guard !AppSettings.writesSuspended else { return }
+        _ = defaults.synchronize()
+    }
+
     /// Every preference as one value: what save() persists, what a restore undoes.
     func snapshot() -> Snapshot {
         Snapshot(
