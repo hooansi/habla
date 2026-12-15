@@ -1379,6 +1379,35 @@ final class DictationController {
         return deliveredOutcomeString(delivery, method: method)
     }
 
+    /// Whether `text` can insert anything. Whitespace-only text counts
+    /// as empty: it carries no words (QA16 M1).
+    nonisolated static func hasInsertableText(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The record after a re-insert delivery stamps its outcome, or nil
+    /// when this delivery must stamp nothing (QA16 M1). Empty text
+    /// delivered nothing, so it stamps nothing. A cancelled record
+    /// keeps its outcome: `cancelled` is a session fact, not a delivery
+    /// attempt. Insert on a cancelled record with text still delivers
+    /// the text; only the stamp is skipped. Delivered records stamp
+    /// from THIS delivery (#107), legacy nil-outcome rows included.
+    nonisolated static func reinsertStampedRecord(_ record: DictationRecord, delivery: TextInserter.DeliveryOutcome,
+                                                  method: InsertionMethod, now: Date) -> DictationRecord? {
+        guard hasInsertableText(record.finalText), record.isDelivered else { return nil }
+        var stamped = record
+        stamped.outcome = reinsertOutcomeString(delivery, method: method)
+        stamped.deliveredAt = now
+        return stamped
+    }
+
+    /// The duration a cancelled record stores. It freezes at the cancel
+    /// instant (QA16 L1): the end of the take, not the end of the
+    /// archive drain that saves the row.
+    nonisolated static func cancelledRecordDuration(start: Date, paused: TimeInterval, endedAt: Date) -> Double {
+        max(0, endedAt.timeIntervalSince(start) - paused)
+    }
+
     /// The visible message for a failed session start. A recorder throw
     /// surfaces as a raw CoreAudio description (`kAUStartIO`) that names
     /// neither the microphone nor a way forward, so map it to the honest
@@ -2145,6 +2174,10 @@ final class DictationController {
             let saveHistory = settings.saveHistory
             let localeID = mode.localeIdentifier ?? settings.localeIdentifier
             recorder.stop()
+            // Freeze the record duration at the cancel instant (QA16
+            // L1). The drain Task saves after the decode; a clock read
+            // there inflated one record to 4:55 for a 2:56 take.
+            let recordDuration = Self.cancelledRecordDuration(start: start, paused: paused, endedAt: Date())
             let voicePresent = Self.rawVoicePresent(recorder.rawLevelStats())
             // Drain the engine on its own Task; it holds its own reference so nulling self.engine
             // below is safe. Independent of sessionID (the archive completes regardless of cancel).
@@ -2155,7 +2188,7 @@ final class DictationController {
                     // (QA12): an archive decode must not spin either.
                     // On expiry the abort flag stops the decode and the
                     // cancelled entry records empty.
-                    let clipSeconds = max(0, Date().timeIntervalSince(start) - paused)
+                    let clipSeconds = recordDuration
                     let budget = Self.dictationTranscriptionBudgetSeconds(clipSeconds: clipSeconds)
                     yapdiag(String(format: "cancel drain: whisper start clip=%.1fs budget=%.0fs", clipSeconds, budget))
                     switch await Self.budgetedOutcome(seconds: budget, work: { try await engineToDrain.endSession() }) {
@@ -2185,7 +2218,7 @@ final class DictationController {
                     self.history.add(DictationRecord(
                         date: start, rawText: raw, finalText: raw,
                         modeName: mode.name, modeID: mode.id,
-                        durationSeconds: max(0, Date().timeIntervalSince(start) - paused),
+                        durationSeconds: recordDuration,
                         appName: appName, appBundleID: bundleID,
                         localeIdentifier: localeID, usedAI: false,
                         audioFileName: keepAudio ? audioFile : nil,

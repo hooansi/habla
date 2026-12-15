@@ -1042,6 +1042,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// paste that lands stops reading as copied, and a copy never reads
     /// as pasted. AI-action text has no record and passes nil.
     private func paste(_ text: String, into target: NSRunningApplication?, recordID: UUID? = nil) async {
+        // Empty text inserts nothing and stamps nothing (QA16 M1). The
+        // history palette reaches this path directly, past the
+        // insertIntoLastApp guard.
+        guard DictationController.hasInsertableText(text) else {
+            state.controller.announceStatus(String(localized: "Nothing to insert"))
+            return
+        }
         guard let target, target.bundleIdentifier != Bundle.main.bundleIdentifier else {
             state.controller.flashStatus(String(localized: "Lost the target app - select text and try again"))
             return
@@ -1058,17 +1065,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              method: method,
                              restoreClipboard: state.settings.restoreClipboard,
                              expectedFrontmostPID: target.processIdentifier)
-        if let recordID, var record = state.history.records.first(where: { $0.id == recordID }) {
-            record.outcome = DictationController.reinsertOutcomeString(outcome, method: method)
-            record.deliveredAt = Date()
-            state.history.update(record)
+        // A cancelled record keeps its session fact; the text still
+        // delivered. Only delivered records stamp (QA16 M1, #107).
+        if let recordID, let record = state.history.records.first(where: { $0.id == recordID }),
+           let stamped = DictationController.reinsertStampedRecord(
+               record, delivery: outcome, method: method, now: Date()) {
+            state.history.update(stamped)
         }
         if outcome == .copiedNeedsAccessibility {
             state.controller.announceStatus(String(localized: "Copied — needs Accessibility to paste"))
         } else if outcome == .copiedNoPasteTarget {
             state.controller.flashStatus(String(localized: "Copied — no editable target."))
         } else if outcome == .copied {
-            // Clipboard-only method (or empty text): say copied, not inserted.
+            // Clipboard-only method: say copied, not inserted.
             state.controller.announceStatus(String(localized: "Copied to clipboard"))
         } else {
             state.controller.announceStatus(String(localized: "Inserted"))
@@ -1096,7 +1105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func insertIntoLastApp(_ text: String, recordID: UUID? = nil) {
-        guard !text.isEmpty else { return }
+        guard DictationController.hasInsertableText(text) else { return }
         // "Put it WHERE I AM": the app the user was working in right before opening the
         // popover. The old behavior (the app the dictation originally belonged to) was
         // technically correct and practically invisible - the text kept landing in an app
