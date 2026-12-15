@@ -602,6 +602,15 @@ final class DictationController {
         recorder.reduceNoise = settings.reduceBackgroundNoise
         recorder.keepWarm = settings.keepMicWarm
         recorder.warmSeconds = settings.micWarmMinutes * 60
+        // CALL RULE: another app captures the mic now (FaceTime, Zoom,
+        // Teams, a browser call). Its voice unit owns the input route.
+        // Capture direct, and leave playback alone for this session:
+        // no media key and no muffle. See CallActivity.
+        let callPlan = CallActivity.plan(otherCaptureActive: CallActivity.isOtherAppCapturingInput())
+        recorder.preferDirectCapture = callPlan.preferDirectCapture
+        if callPlan.suppressPlaybackInterference {
+            yapdiag("call: another app captures the microphone (\(CallActivity.otherAppNames().joined(separator: ", "))) - direct capture, playback left alone")
+        }
         // The FFT/spectrum pipeline only feeds the waveform visualizers. When no visualizer can
         // be on screen this session, skip the per-buffer analysis entirely. Start-time gate on
         // purpose: the tap captures the callback by value, so a mid-session change couldn't take
@@ -650,7 +659,7 @@ final class DictationController {
         // From here the session is live: a cold muffle chain must not spend
         // its first tap (and TCC prompt) under the panel. See SystemMuffle.
         SystemMuffle.shared.dictationActive = true
-        if settings.mufflePlayback {
+        if settings.mufflePlayback, !callPlan.suppressPlaybackInterference {
             muffleActive = SystemMuffle.shared.engageIfNeeded()
             if muffleActive {
                 let sidAtEngage = sessionID
@@ -665,7 +674,7 @@ final class DictationController {
         }
         // Substituted sessions skip Pause: the music never dropped.
         // so there is nothing to pause away from. Music simply keeps playing.
-        if settings.pauseMediaDuringDictation, !muffleActive, sessionHeadset == nil { MediaPauser.pauseIfPlaying() }
+        if settings.pauseMediaDuringDictation, !muffleActive, sessionHeadset == nil, !callPlan.suppressPlaybackInterference { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
 

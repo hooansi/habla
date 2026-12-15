@@ -575,6 +575,14 @@ final class AudioRecorder: @unchecked Sendable {
     /// UID of the input device to capture from (the user's Input source pick). nil = system
     /// default. Set before start(); applied to the engine's input unit each session.
     var preferredDeviceUID: String?
+    /// True when another app captures input at start (a call). Set before
+    /// start(). start() then binds the capture device with the bare HAL
+    /// unit first. The engine input node opens the system default first
+    /// and caches its format. A call voice unit sets that route format,
+    /// so the cached format can fail the arm or deliver silence. The
+    /// bare unit binds the device itself and reads the real format.
+    /// See `CallActivity`.
+    var preferDirectCapture = false
     /// False only on the last-resort arm that takes the system default input instead.
     private var routeToPreferred = true
     /// Set when the running session is on the system default because the chosen device could
@@ -1065,6 +1073,34 @@ final class AudioRecorder: @unchecked Sendable {
         let armClockStart = Date()
         var executedAttempts = 0
         var lastCapturedEngine: AVAudioEngine?
+        // SHARED MIC (a call holds the input route): bind the device with
+        // the bare HAL unit before the engine path. The unit reads the
+        // real voice-route format. The engine path keeps its fail-open
+        // role: a direct failure falls through to the attempts below.
+        // Skip this when the flow already starts at the direct attempt.
+        if preferDirectCapture, firstAttempt == 1,
+           let uid = preferredDeviceUID ?? defaultNow,
+           let device = AudioInputDevices.device(forUID: uid) {
+            lastCapturedEngine = engine
+            executedAttempts += 1
+            do {
+                try armDirect(uid: uid, deviceID: device.id, url: url, onBuffer: onBuffer, onLevel: onLevel, generation: generation)
+                guard generation == armGeneration else {
+                    yapdiag("arm timing: shared-mic direct success superseded - stopping the direct unit")
+                    cleanupFailedArmNow(generation: generation, capturedEngine: lastCapturedEngine)
+                    throw Self.armBudgetError
+                }
+                lastRouteBuild = Date()
+                isRunning = true
+                fellBackToDefaultInput = false
+                AudioRecorder.lastFallback = nil
+                yapdiag("recorder: another app holds the microphone - capturing directly from \(device.name) at \(Int(direct?.format?.sampleRate ?? 0))Hz")
+                return
+            } catch {
+                lastError = error
+                yapdiag("recorder: shared-mic direct capture failed (\(error)) - trying the engine")
+            }
+        }
         for attempt in firstAttempt...4 {
             // A superseded arm (caller timeout or cleanup bumped the generation)
             // stops here. It cleans up its own captured engine and throws.
