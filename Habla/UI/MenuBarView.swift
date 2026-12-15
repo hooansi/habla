@@ -266,6 +266,15 @@ struct MenuBarView: View {
         let hasRegeneratable = last.map { DictationController.hasRegeneratableText($0.rawText) } ?? false
         return squareButton(String(localized: "Regenerate"), "arrow.clockwise") {
             guard hasLast, !busy else { return }
+            // A guard-blocked tap keeps the popover open. The info
+            // flash shows in the header (QA19 L1). A tap with text
+            // dismisses the popover and proceeds, as before.
+            if !Self.regenerateDismissesPopover(hasLast: hasLast,
+                                                hasRegeneratableText: hasRegeneratable,
+                                                busy: busy) {
+                controller.flashInfoStatus(String(localized: "Nothing to regenerate"))
+                return
+            }
             AppDelegate.shared?.closeMenuPopover()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 controller.regenerateLast()
@@ -314,6 +323,15 @@ struct MenuBarView: View {
         }
         while stem.hasSuffix(" ") { stem.removeLast() }
         return stem + "\u{2026}"
+    }
+
+    /// Whether a Regenerate tap closes the popover. A tap with
+    /// regeneratable text closes it and proceeds. A guard-blocked
+    /// tap stays open, so the info flash shows in the header
+    /// (QA19 L1). A busy tap or a tap with no last record closes
+    /// nothing.
+    static func regenerateDismissesPopover(hasLast: Bool, hasRegeneratableText: Bool, busy: Bool) -> Bool {
+        hasLast && hasRegeneratableText && !busy
     }
 
     /// Whether a Recent row marks its record as cancelled.
