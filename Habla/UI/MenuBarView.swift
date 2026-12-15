@@ -205,6 +205,10 @@ struct MenuBarView: View {
     private var insertLastButton: some View {
         let last = state.history.records.first
         let busy = controller.insertLastBusy
+        // An empty last record stays tappable: the tap flashes
+        // "Nothing to insert" instead of doing nothing silently
+        // (QA17 L1). Only a missing record disables the button.
+        let hasInsertable = last.map { DictationController.hasInsertableText($0.finalText) } ?? false
         return squareButton(busy ? String(localized: "Inserting\u{2026}") : String(localized: "Insert last"), "arrow.down.to.line") {
             guard !busy, let text = last?.finalText else { return }
             AppDelegate.shared?.insertIntoLastApp(text, recordID: last?.id)
@@ -215,7 +219,8 @@ struct MenuBarView: View {
         .disabled(last == nil || busy)
         .opacity(last == nil ? 0.35 : 1)
         .help(last == nil ? "Nothing to insert yet - dictate something first"
-                          : "Type your last dictation into the app you were just using")
+                          : (hasInsertable ? "Type your last dictation into the app you were just using"
+                                           : "Nothing to insert"))
     }
 
     /// Regenerates the most recent dictation in place. Detailed options live in the row's
@@ -337,6 +342,12 @@ struct MenuBarView: View {
                 }
             }
             Button {
+                // Empty text copies nothing (QA17 M1). The popover has
+                // no row notice; the header status flash says so.
+                guard DictationController.hasCopyableText(record.finalText) else {
+                    controller.flashStatus(String(localized: "Nothing to copy"))
+                    return
+                }
                 TextInserter.setClipboard(record.finalText)
             } label: {
                 Text(String(localized: "Copy"))

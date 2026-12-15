@@ -39,8 +39,9 @@ struct DictationRow: View {
     @FocusState private var focused: Bool
     @State private var showDetails = false
     @State private var copied = false
-    /// Transient row-local Insert feedback (why the text was copied instead
-    /// of inserted). Shown in the meta line while Habla stays frontmost.
+    /// Transient row-local feedback (why nothing copied or inserted, or
+    /// why the text was copied instead of inserted). Shown below the
+    /// meta line while Habla stays frontmost.
     @State private var insertNotice: String?
     @State private var editing = false
     @State private var draft = ""
@@ -416,6 +417,10 @@ struct DictationRow: View {
                     .disabled(!record.hasAudio)
                 Divider()
                 Button(String(localized: "Copy Raw Transcript")) {
+                    guard DictationController.hasCopyableText(record.rawText) else {
+                        showRowNotice(String(localized: "Nothing to copy"))
+                        return
+                    }
                     TextInserter.setClipboard(record.rawText)
                 }
             } label: {
@@ -489,12 +494,40 @@ struct DictationRow: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Copy a record's final text when it holds words, or copy
+    /// nothing. Empty or whitespace-only text must not clobber the
+    /// clipboard (QA17 M1); a cancelled record with text still
+    /// copies - cancelled describes the session, not the words.
+    /// Returns whether the clipboard was written.
+    static func copy(_ record: DictationRecord, setClipboard: (String) -> Void) -> Bool {
+        let text = record.finalText
+        guard DictationController.hasCopyableText(text) else { return false }
+        setClipboard(text)
+        return true
+    }
+
     private func copy() {
-        TextInserter.setClipboard(record.finalText)
+        // Empty text copies nothing (QA17 M1). Say so in the row; do
+        // not clobber the clipboard or flash Copied for a copy that
+        // never happened. A tap on the row lands here too.
+        guard Self.copy(record, setClipboard: TextInserter.setClipboard) else {
+            showRowNotice(String(localized: "Nothing to copy"))
+            return
+        }
         copied = true
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             copied = false
+        }
+    }
+
+    /// Row-local feedback line, cleared after a beat (the QA16
+    /// Insert pattern, shared with Copy).
+    private func showRowNotice(_ message: String) {
+        insertNotice = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            insertNotice = nil
         }
     }
 
@@ -540,11 +573,7 @@ struct DictationRow: View {
         // only its stamp is skipped (reinsertStampedRecord).
         let finalText = record.finalText
         guard DictationController.hasInsertableText(finalText) else {
-            insertNotice = String(localized: "Nothing to insert")
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                insertNotice = nil
-            }
+            showRowNotice(String(localized: "Nothing to insert"))
             return
         }
         state.permissions.refresh()
