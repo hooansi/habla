@@ -56,12 +56,11 @@ struct StatsView: View {
     }
 
     /// Why the pace tile shows a dash, when the dash is only the sample
-    /// gate. Home can show a pace for the same short record, so the
-    /// Statistics dash must name its reason instead of contradicting
-    /// Home in silence (QA8 L1). Past the gate a zero pace is a real
-    /// zero and carries no hint.
+    /// gate. Home shares the same gate and the same hint (QA22 L1), so
+    /// neither surface contradicts the other. Past the gate a zero pace
+    /// is a real zero and carries no hint.
     static func paceHint(wpm: Int, totalSeconds: Double) -> String? {
-        guard wpm == 0, totalSeconds <= Stats.paceMinSeconds else { return nil }
+        guard wpm == 0, !Stats.meetsPaceGate(totalSeconds) else { return nil }
         return String(localized: "Speaking pace needs 30s or more of speech.")
     }
 
@@ -282,7 +281,14 @@ struct Stats {
 
     /// Under this much speech a pace is noise (one word in one second
     /// reads as 60 wpm), so the tile stays blank and names the gate.
+    /// The one gate for Home and Statistics (QA22 L1).
     static let paceMinSeconds: Double = 30
+
+    /// Whether a sample of this size may show a pace at all. Strict:
+    /// exactly the gate is still too little speech.
+    static func meetsPaceGate(_ totalSeconds: Double) -> Bool {
+        totalSeconds > paceMinSeconds
+    }
 
     var count = 0
     var totalWords = 0
@@ -330,7 +336,7 @@ struct Stats {
             if words > (longest.map { $0.finalText.split(whereSeparator: \.isWhitespace).count } ?? 0) { longest = r }
         }
 
-        if totalSeconds > Self.paceMinSeconds { wpm = Int((Double(totalWords) / (totalSeconds / 60)).rounded()) }
+        if Self.meetsPaceGate(totalSeconds) { wpm = Int((Double(totalWords) / (totalSeconds / 60)).rounded()) }
         aiShare = Int((Double(aiCount) / Double(count) * 100).rounded())
         // The typical-dictation insight: median over delivered dictations
         // that carried words. A delivered row with zero words (legacy

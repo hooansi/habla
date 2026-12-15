@@ -180,12 +180,17 @@ final class QA13PolishTests: XCTestCase {
         XCTAssertEqual(Source.count("let starting = state.controller.isStarting",
                                     in: Source.contentView), 1,
                        "ContentView body must read the starting flag it passes down")
-        XCTAssertEqual(Source.count("ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting)",
+        // QA22 L2 adds the Utility busy word input, read and passed
+        // the same way. The pin gains it deliberately.
+        XCTAssertEqual(Source.count("ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord)",
                                     in: Source.contentView), 1,
                        "the bar must take the starting flag as a value input")
         XCTAssertEqual(Source.count("var phase: DictationController.Phase\n    var isPaused: Bool\n    var isStarting: Bool",
                                     in: Source.shellBars), 1,
                        "the bar must store the passed starting flag")
+        XCTAssertEqual(Source.count("var utilityBusyWord: String?",
+                                    in: Source.shellBars), 1,
+                       "the bar must store the passed Utility busy word (QA22 L2)")
     }
 
     /// The controller must feed the flag into its LiveState, so

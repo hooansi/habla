@@ -71,7 +71,12 @@ enum LiveState: Equatable {
     /// Pure phase mapping. The shell bar takes this from values its
     /// parent read (QA10 L1), so the bar re-renders on every phase
     /// change even when SwiftUI skips a child update.
-    @MainActor init(phase: DictationController.Phase, isPaused: Bool, isStarting: Bool = false) {
+    /// `utilityBusyWord` names a live Utility run (QA22 L2). A Utility
+    /// run never sets the dictation phase, so its word wins over every
+    /// dictation processing phase: no stale dictation label survives
+    /// into the run. A live recording still wins over Utility work.
+    @MainActor init(phase: DictationController.Phase, isPaused: Bool, isStarting: Bool = false,
+                    utilityBusyWord: String? = nil) {
         // Paused wins over error, as the old state word did: a paused mic
         // with a late error still reads Paused. The dot follows the case.
         // Error wins over starting: a failed arm keeps its error
@@ -82,6 +87,8 @@ enum LiveState: Equatable {
             self = .error(message)
         } else if isStarting {
             self = .starting
+        } else if phase != .recording, let utilityBusyWord {
+            self = .busy(utilityBusyWord)
         } else {
             switch phase {
             case .idle: self = .idle
@@ -154,9 +161,15 @@ struct ShellStatusBar: View {
     var phase: DictationController.Phase
     var isPaused: Bool
     var isStarting: Bool
+    /// Live Utility run word, read by the parent as a value like phase
+    /// (QA22 L2). Nil when no Utility run is live.
+    var utilityBusyWord: String?
 
     private var controller: DictationController { state.controller }
-    private var live: LiveState { LiveState(phase: phase, isPaused: isPaused, isStarting: isStarting) }
+    private var live: LiveState {
+        LiveState(phase: phase, isPaused: isPaused, isStarting: isStarting,
+                  utilityBusyWord: utilityBusyWord)
+    }
 
     var body: some View {
         let context = contextText

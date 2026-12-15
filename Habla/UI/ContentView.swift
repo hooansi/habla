@@ -124,10 +124,14 @@ struct ContentView: View {
         let phase = state.controller.phase
         let paused = state.controller.isPaused
         let starting = state.controller.isStarting
+        // Read the Utility busy word here too (QA22 L2): a Utility run
+        // never sets the dictation phase, so the header word must come
+        // from the store, passed down like phase.
+        let utilityBusyWord = state.utility.headerBusyWord
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting)
+                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord)
                 // No scroll-fade mask. The status bar caps the pane now,
                 // so content cuts clean at its hairline.
                 detail
