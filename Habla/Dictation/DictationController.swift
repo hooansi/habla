@@ -1385,6 +1385,13 @@ final class DictationController {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Whether `text` can copy anything. Same content rule as insert:
+    /// whitespace-only text carries no words, so it copies nothing
+    /// and must not clobber the clipboard (QA17 M1).
+    nonisolated static func hasCopyableText(_ text: String) -> Bool {
+        hasInsertableText(text)
+    }
+
     /// The record after a re-insert delivery stamps its outcome, or nil
     /// when this delivery must stamp nothing (QA16 M1). Empty text
     /// delivered nothing, so it stamps nothing. A cancelled record

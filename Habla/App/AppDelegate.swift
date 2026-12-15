@@ -1105,7 +1105,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func insertIntoLastApp(_ text: String, recordID: UUID? = nil) {
-        guard DictationController.hasInsertableText(text) else { return }
+        // Empty text inserts nothing and stamps nothing (QA16 M1) -
+        // but say so. The popover has no row notice; the status flash
+        // shows in its header and in the shell bar (QA17 L1). This
+        // also covers the debug insertlast hook and the Utility
+        // Insert buttons on whitespace-only text.
+        guard DictationController.hasInsertableText(text) else {
+            state.controller.flashStatus(String(localized: "Nothing to insert"))
+            return
+        }
         // "Put it WHERE I AM": the app the user was working in right before opening the
         // popover. The old behavior (the app the dictation originally belonged to) was
         // technically correct and practically invisible - the text kept landing in an app
