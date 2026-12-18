@@ -135,10 +135,11 @@ struct CommandsView: View {
                     Spacer().frame(width: 22)
                 }
                 .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
-                ForEach(items) { command in row(command) }
+                ForEach(items) { command in row(command).transition(.opacity) }
                 Caption(verbatim: footnote(for: category))
             }
         }
+        .animatedListChanges(value: items.map(\.id))
     }
 
     private func footnote(for category: CommandCategory) -> String {

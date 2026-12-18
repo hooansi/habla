@@ -212,7 +212,9 @@ struct IntelligentInsertPerApp: View {
                     .buttonStyle(.plain)
                     .help("Turn Intelligent Insert back on in \(AppCatalog.name(for: row.bundleID))").accessibilityLabel("Turn Intelligent Insert back on in \(AppCatalog.name(for: row.bundleID))")
                 }
+                .transition(.opacity)
             }
+            .animatedListChanges(value: offRows.map(\.id))
             if offRows.isEmpty {
                 Caption("It is on everywhere.")
             }

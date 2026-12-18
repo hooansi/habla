@@ -134,6 +134,7 @@ struct ModesView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .animatedListChanges(value: state.modeStore.allModes.map(\.id))
                 // Breathing room under the last row; row insets alone left it
                 // flush with the window edge.
                 .contentMargins(.bottom, 24, for: .scrollContent)

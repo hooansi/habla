@@ -37,8 +37,9 @@ struct ActionsView: View {
             }
 
             ForEach(state.actions.actions) { action in
-                card(action)
+                card(action).transition(.opacity)
             }
+            .animatedListChanges(value: state.actions.actions.map(\.id))
 
             HStack {
                 Button { _ = state.actions.add() } label: { Label("New Action", systemImage: "plus") }

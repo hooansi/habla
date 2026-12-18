@@ -222,6 +222,7 @@ struct HistorySettingsView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .animatedListChanges(value: results.map(\.id))
                 // Undo reinserts the row above the viewport when the deleted
                 // row had scrolled the list; bring it back into view.
                 .onChange(of: restoreTargetID) { _, target in
