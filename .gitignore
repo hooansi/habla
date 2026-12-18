@@ -18,3 +18,12 @@ DESIGN.md
 Store/
 
 __pycache__/
+
+# PR screenshots and local audio evidence: keep in /tmp, never commit.
+/*.png
+/*.jpg
+/*.jpeg
+muffle-probe.csv
+yapdiag.log
+!Scripts/check-no-screenshots.sh
+!Scripts/check-staged-models.sh

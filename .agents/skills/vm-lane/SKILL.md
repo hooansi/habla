@@ -92,5 +92,5 @@ Facts:
 - One guard for long runs: `python3 Scripts/vm-lane.py heartbeat --lane "$HABLA_VM_LANE"`.
   In a fresh shell, pass the lane id from the `acquire` output.
 
-See "Parallel hands-on runs: VM lanes" in AGENTS.md for the base
-image recipe and the queue design.
+Queue design and defaults: `Scripts/vm-lane.py` and its `--help`.
+Base image recipe: skill `habla-debug-vm`.

@@ -17,4 +17,5 @@ Read the section "PR screenshots: attach, never commit" in AGENTS.md.
 Follow that section.
 
 Save each shot under `/tmp`. Attach it with `gh pr edit --attach`.
-Delete the local file after the upload.
+Delete the local file after the upload. Before the push, run
+`Scripts/check-no-screenshots.sh`. It fails on a tracked screenshot.

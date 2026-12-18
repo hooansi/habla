@@ -32,20 +32,11 @@ bins, and read the numbers.
 
 ## The data
 
-Each row is one 50 ms bin. Columns:
-
-| Column | Meaning |
-|---|---|
-| `t` | Seconds since probe start |
-| `mix_rms`, `mix_peak` | Raw system mix from an observer tap (what apps send) |
-| `replay_rms`, `replay_peak` | What the muffle chain writes to the device |
-| `replay_in_rms` | What the muffle chain receives |
-| `depth` | Filter depth: 0 = open, 1 = fully muffled |
-| `engaged` | 1 while a session muffles or eases out |
-| `route_hz`, `route_ch` | Output rate and channels: 44100/2 = music link, 16000/1 = voice link |
-| `route_running` | HAL reports the output running |
-| `volume` | Default output volume scalar, -1 when the device has none |
-| `sw_rms`, `sw_peak` | Per-app tap of Superwhisper (`com.superduper.superwhisper`) when it runs |
+Each row is one 50 ms bin. The CSV header in
+`Habla/Audio/AudioLevelProbe.swift` (search `mix_rms`) is the column
+list of record. Read it there. Two meanings need judgment, not code:
+`route_hz` 44100 = music link, 16000 = voice link; `depth` 0 = open,
+1 = fully muffled.
 
 ## Procedure
 
