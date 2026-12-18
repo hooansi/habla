@@ -53,6 +53,10 @@ final class ModesNavigationTests: XCTestCase {
         XCTAssertEqual(File.modes.count("Click any mode to edit its prompt"), 0)
     }
 
+    func testActionBarIsNotAListInset() {
+        XCTAssertEqual(File.modes.count(".safeAreaInset(edge: .top"), 0)
+    }
+
     func testDetailReliesOnStackBackButton() {
         // No in-content duplicate: the stack back button renders in the
         // window toolbar whenever the editor is pushed.

@@ -37,6 +37,9 @@ struct ModesView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            // Above the list, not a List inset: an inset shows a blank bar at first visit.
+            VStack(spacing: 0) {
+                modesActionBar
             List(selection: $selectedModeID) {
                 if let message = state.modeStore.validationMessage {
                     Section {
@@ -134,10 +137,8 @@ struct ModesView: View {
                 // Breathing room under the last row; row insets alone left it
                 // flush with the window edge.
                 .contentMargins(.bottom, 24, for: .scrollContent)
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    modesActionBar
-                }
                 .modifier(ModesKeyboardSelection(selectedModeID: $selectedModeID, path: $path))
+            }
                 .navigationDestination(for: UUID.self) { id in
                 if let mode = state.modeStore.mode(withID: id) {
                     ModeDetailView(mode: mode, onSelect: { path = [$0] })
