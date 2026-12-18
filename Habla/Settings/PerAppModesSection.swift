@@ -16,8 +16,9 @@ struct PerAppModesSection: View {
                 Caption("Add an app to make Habla switch to a chosen mode automatically whenever that app is in front. Everywhere else keeps using your current mode.")
             } else {
                 ForEach(entries, id: \.self) { bundleID in
-                    row(bundleID: bundleID)
+                    row(bundleID: bundleID).transition(.opacity)
                 }
+                .animatedListChanges(value: entries)
             }
             HStack {
                 addMenu

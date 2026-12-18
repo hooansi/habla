@@ -49,7 +49,8 @@ struct ModelsSettingsView: View {
             // label saying what job it does - the two roles are the whole mental model.
             CardSection("Your defaults") {
                 roleLabel(String(localized: "Dictation model"), String(localized: "Turns your voice into words"))
-                ForEach(state.models.speechModels.filter { state.models.downloads.isBundled($0) }) { modelRow($0) }
+                ForEach(state.models.speechModels.filter { state.models.downloads.isBundled($0) }) { modelRow($0).transition(.opacity) }
+                    .animatedListChanges(value: state.models.speechModels.filter { state.models.downloads.isBundled($0) }.map(\.id))
                 // The language belongs WITH the dictation model: it is not an Apple-only
                 // setting, it is the language hint every speech model receives.
                 Picker("Language", selection: $settings.localeIdentifier) {
@@ -61,17 +62,22 @@ struct ModelsSettingsView: View {
                 FlatHairline().padding(.vertical, 4)
 
                 roleLabel(String(localized: "Cleanup model"), String(localized: "Turns those words into finished text"))
-                ForEach(state.models.languageModels.filter { state.models.downloads.isBundled($0) }) { modelRow($0) }
+                ForEach(state.models.languageModels.filter { state.models.downloads.isBundled($0) }) { modelRow($0).transition(.opacity) }
+                    .animatedListChanges(value: state.models.languageModels.filter { state.models.downloads.isBundled($0) }.map(\.id))
             }
 
             CardSection("Dictation Model Library",
                         subtitle: "Bigger models hear better; smaller ones are lighter on battery and memory.") {
-                ForEach(state.models.librarySpeechModels) { modelRow($0) }
+                let librarySpeech = state.models.librarySpeechModels
+                ForEach(librarySpeech) { modelRow($0).transition(.opacity) }
+                    .animatedListChanges(value: librarySpeech.map(\.id))
             }
 
             CardSection("Cleanup Model Library",
                         subtitle: "Alternatives to the bundled processing model above.") {
-                ForEach(state.models.libraryLanguageModels) { modelRow($0) }
+                let libraryLanguage = state.models.libraryLanguageModels
+                ForEach(libraryLanguage) { modelRow($0).transition(.opacity) }
+                    .animatedListChanges(value: libraryLanguage.map(\.id))
             }
 
             CardSection("Your own models",
@@ -88,7 +94,9 @@ struct ModelsSettingsView: View {
                         .help("Remove this model and its file")
                         .accessibilityLabel("Remove \(model.displayName) from your models")
                     }
+                    .transition(.opacity)
                 }
+                .animatedListChanges(value: state.models.userModels.map(\.id))
                 HStack {
                     Button {
                         addUserModel()

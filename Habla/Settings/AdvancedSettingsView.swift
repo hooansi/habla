@@ -202,6 +202,7 @@ struct AdvancedSettingsView: View {
                     } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Remove this override").accessibilityLabel("Remove this override")
                 }
+                .transition(.opacity)
             }
             Menu {
                 ForEach(AppCatalog.runningApps().filter { settings.appInsertionOverrides[$0.bundleID] == nil }, id: \.bundleID) { app in
@@ -241,6 +242,7 @@ struct AdvancedSettingsView: View {
                     } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Stop pressing a key in this app").accessibilityLabel("Stop pressing a key in this app")
                 }
+                .transition(.opacity)
             }
             Menu {
                 ForEach(AppCatalog.runningApps().filter { settings.appAfterInsert[$0.bundleID] == nil }, id: \.bundleID) { app in
@@ -258,5 +260,6 @@ struct AdvancedSettingsView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
         }
+        .animatedListChanges(value: [settings.appInsertionOverrides.keys.sorted(), settings.appAfterInsert.keys.sorted()])
     }
 }

@@ -24,6 +24,22 @@ enum Metrics {
     static let pageWidth: CGFloat = 680
 }
 
+private struct AnimatedListChanges<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: value)
+    }
+}
+
+extension View {
+    /// Animate list inserts, deletes, and moves. Pass row IDs only,
+    /// such as `items.map(\.id)`: whole values fire per keystroke.
+    func animatedListChanges<Value: Equatable>(value: Value) -> some View {
+        modifier(AnimatedListChanges(value: value))
+    }
+}
+
 extension LinearGradient {
     static let yapAccent = LinearGradient(colors: [.accentColor, Color(white: 0.55)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing)

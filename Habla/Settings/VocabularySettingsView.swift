@@ -42,8 +42,9 @@ struct VocabularySettingsView: View {
             }
 
             ForEach(state.vocabulary.dictionaries) { dict in
-                dictionaryCard(dict)
+                dictionaryCard(dict).transition(.opacity)
             }
+            .animatedListChanges(value: state.vocabulary.dictionaries.map(\.id))
 
             Button {
                 _ = state.vocabulary.addDictionary(name: String(localized: "New Dictionary"))
@@ -131,10 +132,12 @@ struct VocabularySettingsView: View {
                         .buttonStyle(.plain).help("Don't suggest this again").accessibilityLabel("Don't suggest this again")
                 }
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .transition(.opacity)
             }
         }
         .padding(Metrics.cardPad)
         .flatCardSurface()
+        .animatedListChanges(value: suggestions.map(\.id))
     }
 
     private func refreshSuggestions() {
@@ -200,6 +203,7 @@ struct VocabularySettingsView: View {
                     case .group(let target, let items): groupRows(target: target, items: items, in: dict)
                     }
                 }
+                .animatedListChanges(value: visible.map(\.id))
             }
             AddReplacementRow { r in state.vocabulary.addReplacement(r, to: dict.id) }
         }
@@ -272,6 +276,7 @@ struct VocabularySettingsView: View {
         }
         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
         .contentShape(Rectangle())
+        .transition(.opacity)
         .dropDestination(for: String.self) { items, _ in
             guard let dragged = items.first, let draggedID = UUID(uuidString: dragged) else { return false }
             state.vocabulary.moveReplacement(id: draggedID, before: r.id, in: dict.id)
@@ -315,7 +320,6 @@ struct VocabularySettingsView: View {
                 .help("Delete every spelling that leads to \u{201C}\(target)\u{201D}").accessibilityLabel("Delete every spelling that leads to \u{201C}\(target)\u{201D}")
             }
             .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
-            .animation(.easeInOut(duration: 0.18), value: open)
             if open {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(items) { r in
@@ -332,6 +336,7 @@ struct VocabularySettingsView: View {
                             .accessibilityLabel("Delete spelling \(r.from) for \(target)")
                         }
                         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                        .transition(.opacity)
                     }
                     AddSpellingRow(target: target) { heard in
                         state.vocabulary.addReplacement(Replacement(from: heard, to: target), to: dict.id)
@@ -339,8 +344,12 @@ struct VocabularySettingsView: View {
                 }
                 .padding(.leading, 22)
                 .padding(.top, 2)
+                .transition(.opacity)
+                .animatedListChanges(value: items.map(\.id))
             }
         }
+        .transition(.opacity)
+        .animatedListChanges(value: open)
     }
 
     private func tag(_ t: String) -> some View {

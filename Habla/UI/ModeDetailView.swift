@@ -292,7 +292,9 @@ struct ModeDetailView: View {
                         .buttonStyle(.plain)
                         .help("Stop using this mode in \(AppCatalog.name(for: bundleID))").accessibilityLabel("Stop using this mode in \(AppCatalog.name(for: bundleID))")
                     }
+                    .transition(.opacity)
                 }
+                .animatedListChanges(value: assigned)
             }
             HStack {
                 Menu {

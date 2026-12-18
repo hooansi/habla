@@ -335,11 +335,14 @@ struct HomeView: View {
             if empty {
                 emptyState
             } else {
+                let recent = Array(state.history.records.prefix(8))
                 VStack(spacing: 10) {
-                    ForEach(Array(state.history.records.prefix(8))) { record in
+                    ForEach(recent) { record in
                         DictationRow(record: record)
+                            .transition(.opacity)
                     }
                 }
+                .animatedListChanges(value: recent.map(\.id))
             }
             quickActions
         }
