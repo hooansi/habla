@@ -12,6 +12,13 @@ final class DebugAppIdentityTests: XCTestCase {
         XCTAssertTrue(pbx.contains("PRODUCT_MODULE_NAME = Habla;")) // `@testable import Habla` depends on it
     }
 
+    func testBuildScriptSignsDebugWithTheStableCertificate() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let script = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
+        XCTAssertTrue(script.contains("--debug-install"),
+                      "an ad-hoc Debug install loses its TCC grants at every rebuild")
+    }
+
     func testHostBundleIsTheDebugApp() {
         let info = Bundle.main.infoDictionary
         XCTAssertEqual(info?["CFBundleDisplayName"] as? String, "Habla Debug")

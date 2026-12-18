@@ -38,8 +38,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="build/Build/Products/Release/Habla.app"
-INSTALL_APP="/Applications/Habla.app"
+CONFIGURATION="Release"
+APP_NAME="Habla"
 EXPECTED_ID="com.whoansi.habla"
 EXPECTED_TEAM="WNKA29C7J3"
 SIGN_IDENTITY="AF507C74BF2B2E80EEE0D9116722D721F210DEB1" # Apple Development: juan.goncalves@hey.com (32N5MNV6WA)
@@ -48,9 +48,15 @@ INSTALL=0
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
-    *) echo "Usage: ./build.sh [--install]"; exit 2 ;;
+    # Debug gets the same stable-certificate re-sign as Release. Signed
+    # ad-hoc, its designated requirement is the code hash, the hash
+    # changes at every rebuild, and TCC drops its grants each time.
+    --debug-install) CONFIGURATION="Debug"; APP_NAME="Habla Debug"; EXPECTED_ID="com.whoansi.habla.debug"; INSTALL=1 ;;
+    *) echo "Usage: ./build.sh [--install|--debug-install]"; exit 2 ;;
   esac
 done
+APP="build/Build/Products/$CONFIGURATION/$APP_NAME.app"
+INSTALL_APP="/Applications/$APP_NAME.app"
 
 # Fail unless the app has the stable certificate identity. Print the
 # designated requirement so each install shows the identity TCC keeps.
@@ -71,10 +77,10 @@ verify_signed_app() {
 xcodebuild \
   -project Habla.xcodeproj \
   -scheme Habla \
-  -configuration Release \
+  -configuration "$CONFIGURATION" \
   -derivedDataPath build \
   build \
-  PRODUCT_BUNDLE_IDENTIFIER=com.whoansi.habla \
+  PRODUCT_BUNDLE_IDENTIFIER="$EXPECTED_ID" \
   CODE_SIGN_IDENTITY="-"
 
 # Re-sign the whole bundle with the stable certificate. Keep the entitlements
@@ -90,8 +96,8 @@ echo "Built and signed: $APP"
 codesign -dv "$APP" 2>&1 | grep -E "Identifier|TeamIdentifier|Authority|flags" || true
 
 if [ "$INSTALL" = 1 ]; then
-  if pgrep -x Habla >/dev/null 2>&1; then
-    osascript -e 'tell application id "com.whoansi.habla" to quit' >/dev/null 2>&1 || true
+  if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
+    osascript -e "tell application id \"$EXPECTED_ID\" to quit" >/dev/null 2>&1 || true
     sleep 2
   fi
   rm -rf "$INSTALL_APP"

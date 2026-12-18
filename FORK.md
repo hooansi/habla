@@ -49,8 +49,12 @@ that. Only the signed install path prevents it. A plain ad-hoc
 install in Dec 2026 reset both grants at each reinstall. That event
 is the reason for the guard test.
 
-The Debug app has its own grants. They reset at each rebuild. That
-reset is expected. It does not touch the Release grants.
+The Debug app has its own grants. Install Debug with
+`./build.sh --debug-install`. It re-signs the Debug product with
+the same certificate, so its grants persist across rebuilds like
+the Release grants. A plain `xcodebuild` Debug product is ad-hoc:
+its grants reset at each rebuild. That reset does not touch the
+Release grants.
 
 `spctl` rejects the app. That result is normal for a development
 certificate. The app is not notarized. Use the app only on this Mac.
