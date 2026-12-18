@@ -73,17 +73,17 @@ struct HablaApp: App {
 /// almost nothing - a display-linked animation would re-set the status image every frame and peg CPU.
 enum MenuBarIcon {
     // 18pt tall is the standard status-item glyph height - taller overflows the item and clips.
-    // The square art has big transparent margins (content is ~94% wide x ~73% tall), so instead of
-    // aspect-fitting the whole canvas (which made the visible mark tiny), `fitted` maps the art's
-    // CONTENT box to fill this frame. The box is wider than tall to match the content's aspect,
-    // which is still a normal menu-bar footprint.
+    // The square canvas has transparent margins. The content is about 73% wide and 69% tall.
+    // Do not aspect-fit the whole canvas. That made the visible mark tiny. `fitted` maps
+    // the content box to fill this frame. The box is wider than tall. It matches the
+    // content aspect and stays a normal menu-bar footprint.
     // INTEGRAL canvas only: a fractional image size (27.1x20.9) made AppKit place the whole
     // bitmap between pixels, resampling every edge - that read as a permanently blurry mark.
     private static let box = NSSize(width: 27, height: 23)
-    // Where the visible content sits inside the square art canvas (fractions, top-down),
-    // measured from the simplified 1024 glyph art: x 0.144-0.856, y 0.162-0.874.
-    private static let contentW = 0.7119, contentH = 0.7119
-    private static let contentCX = 0.5, contentCY = 0.5183
+    // The visible content sits in the square canvas at these fractions (top-down).
+    // The 16x15 glyph art measures: x 0.133-0.867, y 0.156-0.844.
+    private static let contentW = 0.7344, contentH = 0.6875
+    private static let contentCX = 0.5, contentCY = 0.5
     // Spinner placement inside a small badge rect (fractions of that rect), kept from the
     // original art so the symbol, dot, and microphone styles keep their corner spinner.
     private static let spinnerFX = 0.8165   // centroid x, fraction from the left

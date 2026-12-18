@@ -160,7 +160,20 @@ final class MenuBarIconStyleTests: XCTestCase {
                            "phase \(phase) must render the static idle Habla mark")
             XCTAssertTrue(frame.isTemplate, "phase \(phase) must stay a template image")
         }
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(idle.tiffRepresentation)))
+        // Measure on a fixed 4x raster. The fine 16x15 dots are
+        // sub-pixel in the 1x TIFF rep. No 1x pixel passes the 0.5
+        // alpha check there, and the TIFF scale follows the host display.
+        let scale = 4
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: Int(idle.size.width) * scale, pixelsHigh: Int(idle.size.height) * scale,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = idle.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        idle.draw(in: NSRect(origin: .zero, size: idle.size), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
         var minX = rep.pixelsWide, maxX = 0, minY = rep.pixelsHigh, maxY = 0
         for yCoord in 0..<rep.pixelsHigh {
             for xCoord in 0..<rep.pixelsWide where (rep.colorAt(x: xCoord, y: yCoord)?.alphaComponent ?? 0) > 0.5 {
@@ -171,6 +184,14 @@ final class MenuBarIconStyleTests: XCTestCase {
         let height = Double(maxY - minY + 1) / Double(rep.pixelsHigh)
         XCTAssertTrue((0.55..<0.82).contains(height) && width < 0.72,
                       "mark must sit padded in its box, got \(width)x\(height) of the box")
+        // Pin the 16x15 redraw: wider than tall, near 0.65 x 0.72 of
+        // the box. The old square glyph fails the wider-than-tall check.
+        XCTAssertGreaterThan(maxX - minX, maxY - minY,
+                             "mark must be wider than tall, got \(width)x\(height) of the box")
+        XCTAssertEqual(width, 0.65, accuracy: 0.03,
+                       "mark width must stay near 0.65 of the box, got \(width)")
+        XCTAssertEqual(height, 0.72, accuracy: 0.03,
+                       "mark height must stay near 0.72 of the box, got \(height)")
     }
 
     private static func opaquePixels(_ image: NSImage) -> Int {
