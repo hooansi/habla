@@ -153,6 +153,20 @@ final class RecordingPanel {
         return (target, CGSize(width: 0, height: slideHeight + vFix))
     }
 
+    /// Whether an expanded close runs the big-card collapse. Run it only
+    /// while the chrome is still a big card. The condensed processing
+    /// pill has the same full width as the card (336 pt), so width cannot
+    /// tell the two apart. Height can: the pill is 54 pt tall and a full
+    /// expanded card is at least 100 pt. On the pill the collapse shrank
+    /// the glass to a dot while the dot line stayed full width, so the
+    /// line stayed on screen after the card left. The pill takes the
+    /// plain fade instead. Glass and content then fade on one clock.
+    /// Pure, so tests can pin the rule.
+    nonisolated static func expandedCloseUsesBigCardCollapse(style: PanelStyle,
+                                                             chromeHeight: CGFloat) -> Bool {
+        style == .expanded && chromeHeight > 70
+    }
+
     init(controller: DictationController, settings: AppSettings) {
         self.controller = controller
         self.settings = settings
@@ -752,8 +766,10 @@ final class RecordingPanel {
                 layer.add(fade, forKey: "chromeCollapse")
             }
             closingWithCancel = true
-        } else if settings.panelStyle == .expanded,
-                  chromeSize.width > 100,   // already condensed to the pill: plain fade below
+        } else if Self.expandedCloseUsesBigCardCollapse(style: settings.panelStyle,
+                                                          chromeHeight: chromeSize.height),
+                  // Already condensed to the processing pill: plain fade below.
+                  // The pill is full width, so height makes the choice.
                   let chromeLayer = chromeHosting.layer, let contentLayer = hosting.layer {
             // THE BIG CARD'S CLOSE - the same one for a finished dictation and a cancel
             // (closeIsCancel=\(closeIsCancel)), so there is exactly one way it leaves.
@@ -843,10 +859,11 @@ final class RecordingPanel {
         } else if let chromeLayer = chromeHosting.layer, let contentLayer = hosting.layer {
             controller.panelIsClosing = true   // the wave pulls in + content fades on every exit
             // EVERY OTHER EXIT fades cleanly - no scaling, no distortion, and above all no
-            // blink. That covers compact (already condensed to the ring pill), the
-            // CONDENSED mini (whose pill is the ring pill too, so the pinch above - which
-            // is the full-width mini's cancel - would distort it), and any close that
-            // arrives while a session is somehow still live.
+            // blink. That covers compact, the CONDENSED mini (so the pinch above - which
+            // is the full-width mini's cancel - does not distort it), the expanded
+            // processing pill (glass and dot line fade on one clock, so the line
+            // cannot outlive the card), and any close that arrives while a session
+            // is somehow still live.
             for layer in [chromeLayer, contentLayer] {
                 let fade = CABasicAnimation(keyPath: "opacity")
                 fade.fromValue = 1.0

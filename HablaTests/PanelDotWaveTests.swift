@@ -225,6 +225,36 @@ final class PanelDotWaveTests: XCTestCase {
         XCTAssertFalse(RecordingPanelView.compactControlsLocked(isBusy: false, isRecording: true))
     }
 
+    /// Expanded close choice: the big-card collapse runs only while the
+    /// chrome is still a big card. The condensed processing pill is full
+    /// width (336 pt) but short (54 pt), so width cannot tell the two
+    /// apart. On the pill the collapse shrank the glass to a dot while
+    /// the dot line stayed full width, so the line outlived the card.
+    /// The pill takes the plain fade instead, where glass and content
+    /// fade on the same clock.
+    func testExpandedCloseUsesBigCardCollapse() {
+        XCTAssertTrue(RecordingPanel.expandedCloseUsesBigCardCollapse(style: .expanded, chromeHeight: 170))
+        XCTAssertFalse(RecordingPanel.expandedCloseUsesBigCardCollapse(style: .expanded, chromeHeight: 54))
+        XCTAssertFalse(RecordingPanel.expandedCloseUsesBigCardCollapse(style: .expanded, chromeHeight: 44))
+        XCTAssertFalse(RecordingPanel.expandedCloseUsesBigCardCollapse(style: .expanded, chromeHeight: 0))
+        XCTAssertFalse(RecordingPanel.expandedCloseUsesBigCardCollapse(style: .compact, chromeHeight: 170))
+        XCTAssertFalse(RecordingPanel.expandedCloseUsesBigCardCollapse(style: .mini, chromeHeight: 170))
+    }
+
+    /// Dot pull-in on close: the line leaves with the card. Compact and
+    /// mini keep the condensed line in place, because their close fades
+    /// glass and content together at full size. The expanded close can
+    /// shrink the glass under a condensed line (a close that lands
+    /// mid-condense), so the expanded line pulls in either way.
+    func testWavePullsInOnClose() {
+        XCTAssertTrue(RecordingPanelView.wavePullsInOnClose(style: .expanded, condensed: true))
+        XCTAssertTrue(RecordingPanelView.wavePullsInOnClose(style: .expanded, condensed: false))
+        XCTAssertFalse(RecordingPanelView.wavePullsInOnClose(style: .compact, condensed: true))
+        XCTAssertTrue(RecordingPanelView.wavePullsInOnClose(style: .compact, condensed: false))
+        XCTAssertFalse(RecordingPanelView.wavePullsInOnClose(style: .mini, condensed: true))
+        XCTAssertTrue(RecordingPanelView.wavePullsInOnClose(style: .mini, condensed: false))
+    }
+
     func testShowsLoadingCurvePhases() {
         XCTAssertTrue(SpectrumDotWave.showsLoadingCurve(phase: .transcribing))
         XCTAssertTrue(SpectrumDotWave.showsLoadingCurve(phase: .transforming))

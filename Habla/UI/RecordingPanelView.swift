@@ -113,12 +113,16 @@ struct RecordingPanelView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.8), value: miniCondensed)
         .animation(wavePulledIn ? .easeIn(duration: 0.5) : .spring(response: 0.38, dampingFraction: 0.8),
                    value: wavePulledIn)
-        // THE WAVE LEAVES WITH THE CARD: on any close that isn't the condensed ring
-        // (cancel from the big or medium layout), the full-width wave pulls back into
-        // the center on the same spring as the mini's cancel - it was staying MASSIVE,
-        // dwarfing the collapsing card around it.
+        // THE WAVE LEAVES WITH THE CARD: on close, the full-width wave pulls
+        // back into the center on the same spring as the mini's cancel - it was
+        // staying MASSIVE, dwarfing the collapsing card around it. The expanded
+        // layout pulls in even while condensed: its condensed form is a
+        // full-width dot line, not a small ring, and a close that lands
+        // mid-condense shrinks the glass under it. See wavePullsInOnClose.
         .onChange(of: controller.panelIsClosing) { _, closing in
-            guard closing, !miniCondensed else { return }
+            guard closing,
+                  Self.wavePullsInOnClose(style: settings.panelStyle, condensed: miniCondensed)
+            else { return }
             withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) { waveShot = false }
         }
         .onChange(of: miniProcessing) {
@@ -613,6 +617,19 @@ struct RecordingPanelView: View {
         return isBusy
             ? String(localized: "Processing. Press Escape to cancel.")
             : String(localized: "Recording.")
+    }
+
+    /// Whether the dot line pulls back into the centre when the panel
+    /// starts to close. A line that is not condensed always pulls in:
+    /// it leaves with the card. A condensed compact or mini line stays
+    /// in place, because that close fades glass and content together
+    /// at full size. A condensed expanded line also pulls in. An
+    /// expanded close can land mid-condense, with the glass still tall
+    /// and set to shrink under the line. A line held at full width
+    /// then stays on screen after the glass leaves. Pure, so tests
+    /// can pin the rule.
+    static func wavePullsInOnClose(style: PanelStyle, condensed: Bool) -> Bool {
+        !condensed || style == .expanded
     }
 
     /// Whether the compact trailing block is locked: processing has taken
