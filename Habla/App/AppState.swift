@@ -46,6 +46,13 @@ final class AppState {
         let settings = AppSettings()
         let modeStore = ModeStore()
         let vocabulary = VocabularyStore()
+        // Copy the bundled customer AGENTS.md beside the dictionary data.
+        if !Persistence.writesSuspended,
+           let source = Bundle.main.url(forResource: "AGENTS", withExtension: "md"),
+           let guide = try? Data(contentsOf: source) {
+            let target = Persistence.directory.appendingPathComponent("AGENTS.md")
+            if (try? Data(contentsOf: target)) != guide { try? guide.write(to: target, options: [.atomic]) }
+        }
         let commands = CommandStore()
         let actions = AIActionStore()
         let history = HistoryStore()

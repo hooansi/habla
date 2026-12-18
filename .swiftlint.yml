@@ -21,6 +21,7 @@ included:
   - Habla/UI/CommandsView.swift
   - Habla/Settings/SettingsView.swift
   - Habla/Settings/HistorySettingsView.swift
+  - Habla/Vocabulary/DictionaryDeepLink.swift
 
 line_length:
   warning: 280

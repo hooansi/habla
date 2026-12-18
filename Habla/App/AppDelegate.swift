@@ -884,6 +884,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// habla:// links. The one link form today adds a dictionary entry
+    /// (see DictionaryDeepLink and the bundled AGENTS.md). The result is
+    /// flashed on screen so an external add is never silent.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            switch DictionaryDeepLink.handle(url, vocabulary: state.vocabulary) {
+            case .added(let heard, let written):
+                state.controller.flashStatus(String(localized: "Added \u{201C}\(heard)\u{201D} -> \u{201C}\(written)\u{201D} to your dictionary"))
+                yapdiag("deeplink: added '\(heard)' -> '\(written)' to dictionary")
+            case .duplicate(let heard):
+                state.controller.flashStatus(String(localized: "\u{201C}\(heard)\u{201D} is already in your dictionary"))
+            case .invalid:
+                state.controller.flashStatus(String(localized: "That habla:// link does not carry a usable word pair"))
+            case .ignored:
+                break
+            }
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
 #if DEBUG
         // Quit while staged: run the staging restore first. A
