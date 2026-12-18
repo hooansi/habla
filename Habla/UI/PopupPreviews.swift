@@ -70,14 +70,27 @@ struct DictationPopupPreview: View {
     @Environment(AppState.self) private var state
     let settings: AppSettings
     var demoPhase: DemoPhase? = nil
-    /// Box height for the in-page copy. Nil uses the real panel window height.
-    /// Onboarding passes a shorter box. The box then fits its space.
+    /// Box height for the in-page copy. Nil hugs the card plus its shadow
+    /// margins. Onboarding passes a fixed box. It then fits its space.
     var boxHeight: CGFloat? = nil
 
-    private var resolvedBoxHeight: CGFloat { boxHeight ?? RecordingPanel.windowSize.height }
+    init(settings: AppSettings, demoPhase: DemoPhase? = nil, boxHeight: CGFloat? = nil) {
+        self.settings = settings
+        self.demoPhase = demoPhase
+        self.boxHeight = boxHeight
+        // Seed from the layout. The settled measurement trues this up.
+        let height: CGFloat = switch settings.panelStyle {
+        case .mini: 44
+        case .compact: 48
+        case .expanded: 118
+        }
+        _cardSize = State(initialValue: CGSize(width: RecordingPanel.panelWidth, height: height))
+    }
+
+    private var resolvedBoxHeight: CGFloat { boxHeight ?? (cardSize.height + 2 * RecordingPanel.shadowMargin) }
     @State private var preview: DictationController?
     @State private var driver: Task<Void, Never>?
-    @State private var cardSize = CGSize(width: RecordingPanel.panelWidth, height: 118)
+    @State private var cardSize: CGSize
     @State private var rgbPhase = 0.0
     @State private var rgbTick = 0
 
@@ -105,7 +118,10 @@ struct DictationPopupPreview: View {
                     RecordingPanelView(controller: preview, settings: settings,
                                        width: RecordingPanel.panelWidth, margin: RecordingPanel.shadowMargin,
                                        onCardSize: { size in
-                                           if size.width > 1, size.height > 1 { cardSize = size }
+                                           // The panel spring. Chrome, box, and rows move as one.
+                                           if size.width > 1, size.height > 1 {
+                                               withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { cardSize = size }
+                                           }
                                        })
                         .allowsHitTesting(false)
                 }
