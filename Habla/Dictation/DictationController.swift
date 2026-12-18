@@ -642,30 +642,23 @@ final class DictationController {
         sessionDeliverySeconds = nil
         sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
-        // Muffle leads the mic, so the link drops onto dull sound. Muffle wins
-        // over Pause: both default on, and if Pause won, the music would simply
-        // stop instead. Pause still applies when the muffle cannot engage
-        // (wired output, old macOS, tap failure). Muffle applies whatever mic
-        // hears the user, Mac mic included.
+        // Muffle always. It applies on any output and with any mic, Mac mic
+        // included. Playback never pauses. Muffle leads the mic, so a
+        // Bluetooth link drops onto dull sound.
         // From here the session is live: a cold muffle chain must not spend
         // its first tap (and TCC prompt) under the panel. See SystemMuffle.
         SystemMuffle.shared.dictationActive = true
-        if settings.mufflePlayback {
-            muffleActive = SystemMuffle.shared.engageIfNeeded()
-            if muffleActive {
-                let sidAtEngage = sessionID
-                try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
-                guard sidAtEngage == sessionID else {
-                    muffleActive = false
-                    SystemMuffle.shared.dictationEnded()
-                    startInFlight = false
-                    return
-                }
+        muffleActive = SystemMuffle.shared.engageIfNeeded()
+        if muffleActive {
+            let sidAtEngage = sessionID
+            try? await Task.sleep(nanoseconds: UInt64(SystemMuffle.leadSeconds * 1_000_000_000))
+            guard sidAtEngage == sessionID else {
+                muffleActive = false
+                SystemMuffle.shared.dictationEnded()
+                startInFlight = false
+                return
             }
         }
-        // Substituted sessions skip Pause: the music never dropped.
-        // so there is nothing to pause away from. Music simply keeps playing.
-        if settings.pauseMediaDuringDictation, !muffleActive, sessionHeadset == nil { MediaPauser.pauseIfPlaying() }
         lastVoiceAt = Date()
         pausedAccumulated = 0
 
@@ -2151,8 +2144,6 @@ final class DictationController {
         sessionTargetApp = nil
         isScratchpadSession = false
         muffleActive = false; SystemMuffle.shared.dictationEnded()
-        if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
-        MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
     }
 
@@ -2302,8 +2293,6 @@ final class DictationController {
         onRecordingDidStop?()
         clearRecoveryMarker()   // deliberate cancel: the user chose to discard, nothing to recover
         muffleActive = false; SystemMuffle.shared.dictationEnded()
-        if MediaPauser.isPendingResume { recorder.releaseVoiceProcessingNow() }   // playback resumes at FULL quality
-        MediaPauser.resumeIfPaused()
         scheduleModelCooldown()
         if !archiveCancelled { AudioStore.delete(sessionAudioFileName) }   // archive path owns the audio
         sessionAudioFileName = nil

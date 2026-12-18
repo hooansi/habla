@@ -5,36 +5,42 @@ import XCTest
 final class MuffleTests: XCTestCase {
 
     @MainActor
-    func testMuffleDefaultsOnAndPersists() {
+    func testSettingsSnapshotHasNoPlaybackKeys() throws {
         let suite = "com.whoansi.habla.muffle-tests"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        // Muffle is not a setting. Pause is not a setting. Save no key for either.
         let settings = AppSettings(defaults: defaults)
-        XCTAssertTrue(settings.mufflePlayback, "Muffle ships on by default")
-        settings.mufflePlayback = false
-        let reloaded = AppSettings(defaults: defaults)
-        XCTAssertFalse(reloaded.mufflePlayback, "Turning muffle off persists")
+        let data = try JSONEncoder().encode(settings.snapshot())
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(object["mufflePlayback"], "The snapshot has no muffle key")
+        XCTAssertNil(object["pauseMediaDuringDictation"], "The snapshot has no pause key")
     }
 
     @MainActor
-    func testSettingsSavedBeforeMuffleLoadWithMuffleOn() throws {
+    func testLegacyPlaybackKeysDoNotComeBack() throws {
         let suite = "com.whoansi.habla.muffle-legacy-tests"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        // Write a snapshot with no muffle key, as an older version saved it.
+        // Write a snapshot as an older version saved it: muffle off, pause on.
+        // Load must succeed. The next save must drop both keys.
         let settings = AppSettings(defaults: defaults)
         let data = try JSONEncoder().encode(settings.snapshot())
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        object.removeValue(forKey: "mufflePlayback")
+        object["mufflePlayback"] = false
+        object["pauseMediaDuringDictation"] = true
         let legacy = try JSONSerialization.data(withJSONObject: object)
         defaults.set(legacy, forKey: "com.whoansi.habla.settings")
 
         let reloaded = AppSettings(defaults: defaults)
-        XCTAssertTrue(reloaded.mufflePlayback, "A file with no muffle key loads with muffle on")
+        let saved = try JSONEncoder().encode(reloaded.snapshot())
+        let savedObject = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertNil(savedObject["mufflePlayback"], "An old muffle-off choice does not come back")
+        XCTAssertNil(savedObject["pauseMediaDuringDictation"], "An old pause-on choice does not come back")
     }
 
     func testProcessorDullsHighFrequencyAtFullDepth() throws {

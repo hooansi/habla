@@ -20,12 +20,12 @@ func muffleHostSeconds() -> Double {
     return Double(mach_absolute_time()) * Double(Timebase.info.numer) / Double(Timebase.info.denom) / 1_000_000_000
 }
 
-/// Muffles other apps' audio while dictating on a Bluetooth headset.
+/// Muffles other apps' audio while dictating, on any output.
 ///
-/// Opening a headset mic drops the headset from its music link to its voice link, and
-/// playback turns thin and harsh. This covers the drop: it taps the system mix, mutes
-/// the direct path, and plays a low, roomy copy to the headset, so the voice link has
-/// little left to damage. A cold tap chain delivers ~0.3 s of silence while the HAL
+/// Playback keeps playing. It never pauses. This taps the system mix, mutes
+/// the direct path, and plays a low, roomy copy to the output. On a Bluetooth
+/// headset it also covers the drop to the voice link: the dull copy has little
+/// left for that link to damage. A cold tap chain delivers ~0.3 s of silence while the HAL
 /// primes it, so the chain stays warm between dictations and engaging only moves the
 ///
 /// The tap needs macOS 14.2 and the system audio recording permission. Every failure
@@ -36,6 +36,10 @@ final class SystemMuffle {
 
     static let cutoffHz: Float = 1000
     static let room: Float = 35
+    /// Seconds a chain build may take before it fails open.
+    static let chainBuildTimeout: TimeInterval = 3
+    /// Seconds to leave an output alone after a failed build.
+    static let buildRetryDelay: TimeInterval = 30
     /// How long the muffle leads the microphone, so the link drops onto dull sound.
     static let leadSeconds: TimeInterval = 0.30
 
@@ -74,6 +78,7 @@ final class SystemMuffle {
     }
 
     private var phase: Phase = .off
+    private var buildFailure: (uid: String, at: Date)?
     private var releaseState: ReleaseState?
     private var chain: Chain?
     private var health = Health()
@@ -99,7 +104,7 @@ final class SystemMuffle {
         chainExists || hasPrimedChain || !dictationActive
     }
 
-    /// Keep a chain warm whenever a Bluetooth output is present.
+    /// Keep a chain warm whenever an output is present.
     var warmWanted = false {
         didSet { if warmWanted { prewarmIfNeeded() } }
     }
@@ -111,7 +116,7 @@ final class SystemMuffle {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// Start the muffle if the output is a Bluetooth device. Return true when it runs,
+    /// Start the muffle on the current output. Return true when it runs,
     /// so the caller can hold the microphone for the lead time before it opens.
     func engageIfNeeded() -> Bool {
         // Test hosts never build audio taps: no TCC dialogs, no chain on the host.
@@ -129,8 +134,8 @@ final class SystemMuffle {
         case .off, .warm:
             break
         }
-        guard let output = Self.defaultOutput(), output.isBluetooth else {
-            muffleNote("output is not Bluetooth; leaving playback alone")
+        guard let output = Self.defaultOutput() else {
+            muffleNote("no output device; leaving playback alone")
             return false
         }
         // First-ever tap creation raises the system-audio TCC prompt. Never
@@ -151,10 +156,11 @@ final class SystemMuffle {
         return true
     }
 
-    /// Start releasing when the mic closes. The flip back to the music link is gated
+    /// Start releasing when the mic closes. Off Bluetooth, ease out at once: no
+    /// profile flip exists. On Bluetooth, the flip back to the music link is gated
     /// by the retired mic engines, not by this chain (measured), so the replay holds
     /// through the flip and eases out on full quality. Idle output or the deadline
-    /// ends the wait early.
+    /// ends that wait early.
     func release() {
         guard phase == .engaged else { return }
         releaseState = ReleaseState(deadline: Date().addingTimeInterval(20), idleSince: nil)
@@ -171,19 +177,19 @@ final class SystemMuffle {
     func prewarmIfNeeded() {
         guard !PermissionsManager.isRunningTests else { return }
         guard warmWanted, phase == .off,
-              let output = Self.defaultOutput(), output.isBluetooth,
+              let output = Self.defaultOutput(),
               ensureChain(output: output) else { return }
         processor.depth = 0
         phase = .warm(until: nil)
         muffleNote("chain prewarmed on \(output.name)")
     }
 
-    /// Build the tap chain at a calm moment (launch, a settings toggle,
-    /// onboarding finish) so the system-audio TCC prompt is spent there,
-    /// not over the recording panel. No-ops mid-dictation.
+    /// Build the tap chain at a calm moment (onboarding finish, a dictation
+    /// end) so the system-audio TCC prompt is spent there, not over the
+    /// recording panel. Keep the chain warm from then on. No-ops mid-dictation.
     func primeIfNeeded() {
         guard !dictationActive else { return }
-        prewarmIfNeeded()
+        warmWanted = true
     }
 
     /// End-of-dictation hook: release an engaged muffle, or prime the chain
@@ -200,7 +206,7 @@ final class SystemMuffle {
     private func ensureChain(output: OutputInfo) -> Bool {
         if let chain {
             if chain.route.uid == output.uid { return true }
-            destroy(chain)
+            Self.destroy(chain)
             self.chain = nil
             phase = .off
         }
@@ -208,7 +214,14 @@ final class SystemMuffle {
             muffleNote("needs macOS 14.2; leaving playback alone")
             return false
         }
-        guard let built = buildChain(output: output) else { return false }
+        // A failed build on this output stands down for a while. A new output retries at once.
+        if let buildFailure, buildFailure.uid == output.uid,
+           Date().timeIntervalSince(buildFailure.at) < Self.buildRetryDelay { return false }
+        guard let built = buildChain(output: output) else {
+            buildFailure = (output.uid, Date())
+            return false
+        }
+        buildFailure = nil
         chain = built
         hasPrimedChain = true
         return true
@@ -240,13 +253,6 @@ final class SystemMuffle {
         }
         guard let output = Self.defaultOutput() else {
             if isWarm { teardown() } else if phase == .releasing { finishRelease() }
-            return
-        }
-        guard output.isBluetooth else {
-            if isWarm {
-                teardown()
-                muffleNote("warm chain: output left Bluetooth; torn down")
-            }
             return
         }
         tickRoute(output: output, chain: chain)
@@ -281,17 +287,17 @@ final class SystemMuffle {
         }
         self.chain = built
         processor.depth = depthBefore
-        destroy(chain)
+        Self.destroy(chain)
     }
 
     private func tickRelease(output: OutputInfo) {
         guard var state = releaseState else { return }
         let rate = output.physicalRate > 0 ? output.physicalRate : output.nominalRate
-        if !state.easingOut, Self.isMusicLink(rate: rate, channels: output.channels) {
+        if !state.easingOut, !output.isBluetooth || Self.isMusicLink(rate: rate, channels: output.channels) {
             state.easingOut = true
             releaseState = state
             processor.depthTarget = 0
-            yapdiag("muffle: music link back; easing out")
+            yapdiag("muffle: easing out")
             return
         }
         if state.easingOut {
@@ -323,10 +329,51 @@ final class SystemMuffle {
         yapdiag("muffle: released (chain warm)")
     }
 
-    /// Build and start a tap chain. On failure the partial chain is destroyed
-    /// and nil returned: playback stays untouched.
+    /// One chain build, as seen by the caller and the build queue.
+    private enum BuildState { case running, done(Chain?), abandoned }
+
+    /// Build a tap chain with a deadline. Run the HAL build off the main
+    /// actor: a HAL call can wedge with no error on some outputs. Past the
+    /// deadline, abandon the build. A late build tears its chain down. A
+    /// stuck build leaks one blocked thread. Playback stays direct.
     @available(macOS 14.2, *)
     private func buildChain(output: OutputInfo) -> Chain? {
+        final class Box: @unchecked Sendable {
+            let lock = NSLock()
+            var state = BuildState.running
+        }
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        let processor = self.processor
+        DispatchQueue.global(qos: .userInitiated).async {
+            let built = Self.buildChainHAL(output: output, processor: processor)
+            box.lock.lock()
+            let abandoned: Bool
+            if case .abandoned = box.state { abandoned = true } else { box.state = .done(built); abandoned = false }
+            box.lock.unlock()
+            done.signal()
+            if abandoned, let built { Self.destroy(built); muffleNote("late chain build tore its chain down") }
+        }
+        _ = done.wait(timeout: .now() + Self.chainBuildTimeout)
+        box.lock.lock()
+        if case .running = box.state { box.state = .abandoned }
+        let state = box.state
+        box.lock.unlock()
+        switch state {
+        case .done(let built):
+            if built != nil { health.lastTotal = processor.totalCallbacks; health.lastAt = Date() }
+            return built
+        case .running, .abandoned:
+            muffleNote("chain build wedged past \(Int(Self.chainBuildTimeout))s; leaving playback alone")
+            return nil
+        }
+    }
+
+    /// The HAL build itself. Runs on a background queue (see buildChain).
+    /// On failure the partial chain is destroyed here and nil returned:
+    /// playback stays untouched.
+    @available(macOS 14.2, *)
+    nonisolated private static func buildChainHAL(output: OutputInfo, processor: MuffleProcessor) -> Chain? {
         func fail(_ why: String, tap: AudioObjectID = 0, agg: AudioObjectID = 0,
                   proc: AudioDeviceIOProcID? = nil) -> Chain? {
             muffleNote("\(why); leaving playback alone")
@@ -373,7 +420,6 @@ final class SystemMuffle {
               aggregateID != 0 else {
             return fail("aggregate creation failed", tap: tapID)
         }
-        let processor = self.processor
         var ioProc: AudioDeviceIOProcID?
         let procStatus = AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil) {
             _, inInputData, _, outOutputData, _ in
@@ -385,12 +431,10 @@ final class SystemMuffle {
         guard AudioDeviceStart(aggregateID, ioProc) == noErr else {
             return fail("aggregate start failed", tap: tapID, agg: aggregateID, proc: ioProc)
         }
-        health.lastTotal = processor.totalCallbacks
-        health.lastAt = Date()
         return Chain(tap: tapID, aggregate: aggregateID, ioProc: ioProc, route: Self.routeKey(output))
     }
 
-    private func destroy(_ chain: Chain) {
+    nonisolated private static func destroy(_ chain: Chain) {
         AudioDeviceStop(chain.aggregate, chain.ioProc)
         AudioDeviceDestroyIOProcID(chain.aggregate, chain.ioProc)
         AudioHardwareDestroyAggregateDevice(chain.aggregate)
@@ -398,7 +442,7 @@ final class SystemMuffle {
     }
 
     private func teardown() {
-        if let chain { destroy(chain) }
+        if let chain { Self.destroy(chain) }
         chain = nil
         phase = .off
         releaseState = nil

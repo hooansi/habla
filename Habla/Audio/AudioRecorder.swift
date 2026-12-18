@@ -693,9 +693,8 @@ final class AudioRecorder: @unchecked Sendable {
             // stopped, and the mic indicator turns off. That is what the setting promises.
             let wantWarm = ((self.keepWarm && !self.warmStandbyExpired) || self.activityHoldActive) && self.engineMayOpenInput
             if self.engine.isRunning { self.engine.stop() }
-            // Same rule as releaseVoiceProcessingNow: never create the input node on an
-            // engine that never opened its input, or the default device (a Bluetooth
-            // hearing aid) gets opened by a power-DOWN.
+            // Never create the input node on an engine that never opened its input,
+            // or the default device (a Bluetooth hearing aid) gets opened by a power-DOWN.
             guard self.residentInstalled || wantWarm else { return }
             let input = self.engine.inputNode
             if input.isVoiceProcessingEnabled {
@@ -1345,44 +1344,6 @@ final class AudioRecorder: @unchecked Sendable {
     /// Set when a session had to start WITHOUT voice processing (instant start beats a
     /// 1-2s VP init). stop() then re-warms the route with VP enabled, off the hot path.
     private var needsVoiceProcessingPrewarm = false
-    /// Set when media playback resumed after a session: audio quality outranks having VP
-    /// pre-armed, so the pending VP prewarm for THIS session stands down.
-    private var vpPrewarmSuppressed = false
-
-    /// Release voice processing RIGHT NOW (idle only) and suppress this session's pending
-    /// VP prewarm. Called just before resuming the user's media: playback must come back
-    /// at full quality, not into system voice mode. Warmth is preserved VP-free.
-    func releaseVoiceProcessingNow() {
-        guard !isRunning else { return }
-        vpPrewarmSuppressed = true
-        // Only an engine that actually opened its input can have anything to release.
-        // Reading `engine.inputNode` on an untouched engine CREATES the node, which opens
-        // the system default input: with a Bluetooth hearing aid as the default, that put
-        // the aid into its phone-call mode a few milliseconds before Music was resumed, so
-        // every dictation ended with playback at 8 kHz (measured 2026-09-17: aids at
-        // 44.1 kHz through the whole capture, 8 kHz at the instant of this call).
-        guard residentInstalled || engine.isRunning else { return }
-        let input = engine.inputNode
-        // The early return must leave the pending idle power-down INTACT: cancelling it
-        // first and then returning (voice processing is permanently off in this build, so
-        // this guard fails every time) left the route open indefinitely after a dictation.
-        guard input.isVoiceProcessingEnabled || prewarmActive else { return }
-        idlePowerDown?.cancel()
-        prewarmActive = false
-        input.removeTap(onBus: 0)
-        let wantWarm = (keepWarm && !warmStandbyExpired) || activityHoldActive   // keep-warm off/expired = the mic actually lets go
-        if engine.isRunning { engine.stop() }
-        if input.isVoiceProcessingEnabled {
-            try? input.setVoiceProcessingEnabled(false)
-            invalidateResidentTap()   // route rebuilt - the tap must be reinstalled
-            yapdiag("recorder: VP released before media resume - playback comes back clean")
-        }
-        if wantWarm {
-            let format = input.outputFormat(forBus: 0)
-            if format.sampleRate > 0, format.channelCount > 0 { ensureResidentTap(format, on: input) }
-            engine.prepare(); try? engine.start()
-        }
-    }
 
     func stop() {
         guard isRunning else { return }
@@ -1410,9 +1371,8 @@ final class AudioRecorder: @unchecked Sendable {
         }
         if needsVoiceProcessingPrewarm, reduceNoise, Self.voiceProcessingPermitted {
             needsVoiceProcessingPrewarm = false
-            vpPrewarmSuppressed = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-                guard let self, !self.isRunning, !self.vpPrewarmSuppressed else { return }
+                guard let self, !self.isRunning else { return }
                 yapdiag("recorder: post-session prewarm to bring voice processing back")
                 self.prewarmRoute(withVoiceProcessing: true)   // applies VP before spinning the engine
             }

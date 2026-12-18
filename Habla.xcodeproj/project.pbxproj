@@ -329,9 +329,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Habla, an assistive input tool, types your dictated text into whatever app you are using.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Habla checks whether Music is actually playing so it can pause it during dictation and resume it after - never starting playback you didn't.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Habla is an assistive voice-input tool that uses the microphone to turn your speech into text, entirely on device.";
-				INFOPLIST_KEY_NSAudioCaptureUsageDescription = "Habla muffles other apps' audio while you dictate on a Bluetooth headset, so the headset's drop to phone quality stays hidden. Audio is filtered on this Mac and never recorded or sent anywhere.";
+				INFOPLIST_KEY_NSAudioCaptureUsageDescription = "Habla muffles other apps' audio while you dictate, so it sounds as if it is in the next room. It never pauses playback. Audio is filtered on this Mac and never recorded or sent anywhere.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -365,9 +364,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Habla, an assistive input tool, types your dictated text into whatever app you are using.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Habla checks whether Music is actually playing so it can pause it during dictation and resume it after - never starting playback you didn't.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Habla is an assistive voice-input tool that uses the microphone to turn your speech into text, entirely on device.";
-				INFOPLIST_KEY_NSAudioCaptureUsageDescription = "Habla muffles other apps' audio while you dictate on a Bluetooth headset, so the headset's drop to phone quality stays hidden. Audio is filtered on this Mac and never recorded or sent anywhere.";
+				INFOPLIST_KEY_NSAudioCaptureUsageDescription = "Habla muffles other apps' audio while you dictate, so it sounds as if it is in the next room. It never pauses playback. Audio is filtered on this Mac and never recorded or sent anywhere.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

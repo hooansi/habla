@@ -516,11 +516,6 @@ final class AppSettings {
     /// they trigger commands instead (issue #5: Copilot CLI opened its sidebar and the text
     /// never landed). See InsertionContext.readIsDestructive.
     var appAdaptOverrides: [String: Bool] { didSet { save() } }
-    /// Pause whatever's playing (music, video) when dictation starts, resume when it ends.
-    var pauseMediaDuringDictation: Bool { didSet { save() } }
-    /// Muffle other apps' audio while dictating on a Bluetooth headset, so the drop to the
-    /// headset's voice link sounds like a next room instead of a broken radio. On by default.
-    var mufflePlayback: Bool { didSet { save() } }
     /// On a Bluetooth headset, listen through the Mac's own microphone instead of the
     /// headset's, so the headset never leaves its music link and playback keeps full
     /// quality. On by default; an explicit mic pick always wins over this rule.
@@ -698,8 +693,6 @@ final class AppSettings {
         var appInsertionOverrides: [String: InsertionMethod]?
         var appAfterInsert: [String: AfterInsertAction]?
         var appAdaptOverrides: [String: Bool]?
-        var pauseMediaDuringDictation: Bool?
-        var mufflePlayback: Bool?
         var useMacMicOnBluetooth: Bool?
         var macMicDismissedHeadsetUID: String?
         var digitModeSwitching: Bool?
@@ -828,8 +821,6 @@ final class AppSettings {
         appInsertionOverrides = loaded?.appInsertionOverrides ?? [:]
         appAfterInsert = loaded?.appAfterInsert ?? [:]
         appAdaptOverrides = loaded?.appAdaptOverrides ?? [:]
-        pauseMediaDuringDictation = loaded?.pauseMediaDuringDictation ?? true
-        mufflePlayback = loaded?.mufflePlayback ?? true
         useMacMicOnBluetooth = loaded?.useMacMicOnBluetooth ?? true
         macMicDismissedHeadsetUID = loaded?.macMicDismissedHeadsetUID
         digitModeSwitching = loaded?.digitModeSwitching ?? true
@@ -1160,7 +1151,7 @@ final class AppSettings {
             historyPaletteHotkey: historyPaletteHotkey, redoLastHotkey: redoLastHotkey, rightCommandTrigger: rightCommandTrigger, fnKeyTrigger: fnKeyTrigger, rightCommandSpaceSwitcher: rightCommandSpaceSwitcher,
             cancelOnDoubleEscape: cancelOnDoubleEscape,
             activeModeID: activeModeID, perAppModeOverrides: perAppModeOverrides, userName: userName,
-            autoInsert: autoInsert, liveTyping: liveTyping, quickEditDetection: quickEditDetection, smartDictionary: smartDictionary, quickEditKeyEnabled: quickEditKeyEnabled, quickEditTrigger: quickEditTrigger, primaryTriggerKey: primaryTriggerKey, quickEditTriggerKey: quickEditTriggerKey, reviewBeforeInsert: reviewBeforeInsert, reviewLongTextOnly: reviewLongTextOnly, appInsertionOverrides: appInsertionOverrides, appAfterInsert: appAfterInsert, appAdaptOverrides: appAdaptOverrides, pauseMediaDuringDictation: pauseMediaDuringDictation, mufflePlayback: mufflePlayback, useMacMicOnBluetooth: useMacMicOnBluetooth, macMicDismissedHeadsetUID: macMicDismissedHeadsetUID, digitModeSwitching: digitModeSwitching, panelSnapsBack: panelSnapsBack, panelDraggedX: panelDraggedX, panelDraggedY: panelDraggedY, quickEditPosition: quickEditPosition, quickEditSnapsBack: quickEditSnapsBack, quickEditPreferredTrigger: quickEditPreferredTrigger, quickEditDraggedX: quickEditDraggedX, quickEditDraggedY: quickEditDraggedY, lastSeenWhatsNewVersion: lastSeenWhatsNewVersion, visualizerColorHex: visualizerColorHex, restoreClipboard: restoreClipboard, adaptToSurroundings: adaptToSurroundings, doubleEscapeToCancel: doubleEscapeToCancel, quickEditModelID: quickEditModelID, trimTrailingNewlines: trimTrailingNewlines,
+            autoInsert: autoInsert, liveTyping: liveTyping, quickEditDetection: quickEditDetection, smartDictionary: smartDictionary, quickEditKeyEnabled: quickEditKeyEnabled, quickEditTrigger: quickEditTrigger, primaryTriggerKey: primaryTriggerKey, quickEditTriggerKey: quickEditTriggerKey, reviewBeforeInsert: reviewBeforeInsert, reviewLongTextOnly: reviewLongTextOnly, appInsertionOverrides: appInsertionOverrides, appAfterInsert: appAfterInsert, appAdaptOverrides: appAdaptOverrides, useMacMicOnBluetooth: useMacMicOnBluetooth, macMicDismissedHeadsetUID: macMicDismissedHeadsetUID, digitModeSwitching: digitModeSwitching, panelSnapsBack: panelSnapsBack, panelDraggedX: panelDraggedX, panelDraggedY: panelDraggedY, quickEditPosition: quickEditPosition, quickEditSnapsBack: quickEditSnapsBack, quickEditPreferredTrigger: quickEditPreferredTrigger, quickEditDraggedX: quickEditDraggedX, quickEditDraggedY: quickEditDraggedY, lastSeenWhatsNewVersion: lastSeenWhatsNewVersion, visualizerColorHex: visualizerColorHex, restoreClipboard: restoreClipboard, adaptToSurroundings: adaptToSurroundings, doubleEscapeToCancel: doubleEscapeToCancel, quickEditModelID: quickEditModelID, trimTrailingNewlines: trimTrailingNewlines,
             appendSpaceAfterInsert: appendSpaceAfterInsert, modelCooldownSeconds: modelCooldownSeconds, aiCleanupEnabled: aiCleanupEnabled, autoContextMode: autoContextMode,
             inputGain: inputGain, autoAmplifyInput: autoAmplifyInput, reduceBackgroundNoise: reduceBackgroundNoise, keepMicWarm: keepMicWarm, micWarmMinutes: micWarmMinutes,
             silenceTimeout: silenceTimeout, maxRecordingSeconds: maxRecordingSeconds,
@@ -1251,8 +1242,6 @@ final class AppSettings {
         if let v = s.appInsertionOverrides { appInsertionOverrides = v }
         if let v = s.appAfterInsert { appAfterInsert = v }
         if let v = s.appAdaptOverrides { appAdaptOverrides = v }
-        if let v = s.pauseMediaDuringDictation { pauseMediaDuringDictation = v }
-        if let v = s.mufflePlayback { mufflePlayback = v }
         if let v = s.useMacMicOnBluetooth { useMacMicOnBluetooth = v }
         macMicDismissedHeadsetUID = s.macMicDismissedHeadsetUID
         if let v = s.digitModeSwitching { digitModeSwitching = v }

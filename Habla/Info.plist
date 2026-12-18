@@ -5,6 +5,6 @@
 	<key>ATSApplicationFontsPath</key>
 	<string>.</string>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>Habla muffles other apps' audio while you dictate on a Bluetooth headset, so the headset's drop to phone quality stays hidden. Audio is filtered on this Mac and never recorded or sent anywhere.</string>
+	<string>Habla muffles other apps' audio while you dictate, so it sounds as if it is in the next room. It never pauses playback. Audio is filtered on this Mac and never recorded or sent anywhere.</string>
 </dict>
 </plist>

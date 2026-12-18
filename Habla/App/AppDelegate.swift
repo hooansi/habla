@@ -300,11 +300,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.beginQuickEdit()
         }
 
-#if DEBUG
-        // Keep the muffle tap chain warm whenever a Bluetooth output is present:
+        // Keep the muffle tap chain warm whenever an output is present:
         // a cold chain spends ~0.3 s delivering silence while the HAL primes it,
-        // which lands as a stop at the keypress.
-        SystemMuffle.shared.warmWanted = state.settings.mufflePlayback
+        // which lands as a stop at the keypress. A first run primes at setup
+        // finish instead. The system-audio prompt then lands in onboarding.
+        SystemMuffle.shared.warmWanted = state.settings.hasCompletedOnboarding
+
+#if DEBUG
         // Self-test hooks (debug builds only): let a shell script drive the real dictation
         // pipeline - start/stop/cancel exactly as the hotkeys would - so the Liquid Glass crash
         // can be reproduced and bisected autonomously instead of by hand.
@@ -600,10 +602,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.fakefinish"), object: nil, queue: .main) { [weak self] note in
             guard let self, let text = note.object as? String, !text.isEmpty else { return }
             Task { @MainActor in await self.state.controller.debugFinishWithCannedText(text) }
-        }
-        dnc.addObserver(forName: .init("yap.debug.pauseoff"), object: nil, queue: .main) { [weak self] _ in
-            self?.state.settings.pauseMediaDuringDictation = false
-            muffleNote("debug hook: pause off for muffle test")
         }
         dnc.addObserver(forName: .init("yap.debug.muffletest"), object: nil, queue: .main) { note in
             if (note.object as? String) == "off" {

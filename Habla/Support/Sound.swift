@@ -11,13 +11,9 @@ enum Sound {
     nonisolated(unsafe) static var stopName = "Bottle"
     nonisolated(unsafe) static var errorName = "Funk"
 
-    /// When any cue last played - MediaPauser uses this to avoid mistaking OUR sounds for
-    /// the user's music (which made it "resume" music that was never playing).
-    nonisolated(unsafe) static var lastPlayedAt: Date = .distantPast
-
-    static func playStart() { lastPlayedAt = Date(); NSSound(named: startName)?.play() }
-    static func playStop() { lastPlayedAt = Date(); NSSound(named: stopName)?.play() }
-    static func playError() { lastPlayedAt = Date(); NSSound(named: errorName)?.play() }
+    static func playStart() { NSSound(named: startName)?.play() }
+    static func playStop() { NSSound(named: stopName)?.play() }
+    static func playError() { NSSound(named: errorName)?.play() }
 
     /// Preview a sound by name (used by the pickers so choosing = hearing).
     static func preview(_ name: String) { NSSound(named: name)?.play() }
