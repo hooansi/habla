@@ -100,14 +100,10 @@ struct DictationSections: View {
                                 ForEach(PanelStyle.allCases) { Text($0.label).tag($0) }
                             }
                             .onChange(of: settings.panelStyle) { AppDelegate.shared?.refreshPanelSize() }
-                            HStack {
-                                Picker("Position", selection: $settings.panelPosition) {
-                                    ForEach(PanelPosition.allCases) { Text($0.label).tag($0) }
-                                }
-                                .onChange(of: settings.panelPosition) { forgetPanelDrag(settings) }
-                                Button("Show pop-up") { AppDelegate.shared?.previewRecordingPanel() }
-                                    .buttonStyle(FlatSmallButtonStyle())
+                            Picker("Position", selection: $settings.panelPosition) {
+                                ForEach(PanelPosition.allCases) { Text($0.label).tag($0) }
                             }
+                            .onChange(of: settings.panelPosition) { forgetPanelDrag(settings) }
                             Toggle("Snap back to this position", isOn: $settings.panelSnapsBack)
                                 .toggleStyle(.switch).controlSize(.small)
                             Caption(settings.panelSnapsBack

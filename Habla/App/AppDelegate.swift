@@ -1981,9 +1981,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Re-apply the panel size to a panel that is already on screen (Size changed mid-dictation).
     func refreshPanelSize() { panel?.applySizeIfVisible() }
-    /// The Dictation page's "Show pop-up": the real recording panel, idle, at its configured
-    /// spot for a few seconds so it can be looked at and dragged into place. A dictation that
-    /// starts meanwhile owns the panel from then on, so the timed hide steps aside.
+    /// Show the idle panel for a few seconds. Only the `yap.debug.panelpreview` hook calls this.
     private var themeSpecimenWindow: NSWindow?
     // Show the flat-theme specimen sheet. Debug builds only call this path.
     func showThemeSpecimen() {
