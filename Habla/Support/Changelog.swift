@@ -56,10 +56,19 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
-        Entry(version: "Unreleased (this fork)", points: [
-            "Dictation muffles sound from other apps on every output. Playback never pauses. The pause and muffle settings are gone",
+        Entry(version: "Fork v0.1.2", points: [
+            "Third release of this fork on GitHub",
+            "Dictation muffles sound from other apps on every output. Playback stays on. The pause and muffle settings are gone",
             "A dictation that starts during a call works again",
-            "Settings > About names this fork, the original app, and the GPL-3.0 license, and pulls the app version dynamically from git tags",
+            "The expanded dictation card fades the dot line with the card",
+            "The Modes tab shows its content",
+            "The settings pop-up preview box fits the card",
+            "The menu-bar glyph matches the app icon",
+            "Outside agents can add dictionary words through habla://dictionary/add",
+            "Dictation settings no longer show the broken Show pop-up button",
+            "Item lists animate when rows change",
+            "Settings > About names this fork, the original app, and the GPL-3.0 license. The app version comes from git tags",
+            "This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path",
         ]),
         Entry(version: "Fork v0.1.1", points: [
             "Second release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22)",
