@@ -43,6 +43,16 @@ final class QA12PolishTests: XCTestCase {
         XCTAssertTrue(AddReplacementRow.canAdd(heard: "0"))
     }
 
+    /// Return and Add need both draft fields. A filled Heard field
+    /// with a blank Replace with field is the missing-replacement case.
+    func testDraftSubmitRequiresHeardAndReplacement() {
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "", replacement: ""), .missingHeard)
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "   ", replacement: "Hair"), .missingHeard)
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "hair", replacement: ""), .missingReplacement)
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "hair", replacement: "   "), .missingReplacement)
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "  hair  ", replacement: "  Hair  "), .add)
+    }
+
     /// An accessibility value write on the draft field must commit
     /// the same value a keystroke commits. The bridge writes through
     /// the accessibility value setter, so the field hook receives it.
@@ -121,6 +131,10 @@ final class QA12PolishTests: XCTestCase {
                        "Heard must commit through the bridge field binding")
         XCTAssertEqual(Source.count("CommittingField(text: $to", in: Source.vocabularySettings), 1,
                        "Replace must commit through the bridge field binding")
+        XCTAssertEqual(Source.count("onSubmit: submit", in: Source.vocabularySettings), 2,
+                       "Return in either draft field must run the add action")
+        XCTAssertEqual(Source.count("NSSound.beep()", in: Source.vocabularySettings), 1,
+                       "a missing draft field must play the macOS alert sound")
         XCTAssertEqual(Source.count("controlTextDidChange", in: Source.vocabularySettings), 1,
                        "keystrokes must commit through the text-change delegate")
         XCTAssertEqual(Source.count("@objc(setAccessibilityValue:)", in: Source.vocabularySettings), 1,

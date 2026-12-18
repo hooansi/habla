@@ -3,6 +3,10 @@
 Newest first. Fork releases use a `v0.x.y` tag on GitHub. The 1.x
 entries are the upstream history of the original app by Ryleigh Newman.
 
+## Unreleased
+
+- Return in the Words draft fields adds the substitution. A missing Replace with field beeps and marks that field
+
 ## Fork v0.1.2
 
 - Third release of this fork on GitHub

@@ -415,6 +415,10 @@ struct AddReplacementRow: View {
     @State private var to = ""
     @State private var wholeWord = true
     @State private var caseSensitive = false
+    @State private var heardInvalid = false
+    @State private var replacementInvalid = false
+    @State private var heardFocusToken = 0
+    @State private var replacementFocusToken = 0
 
     /// True when the committed Heard text holds a non-space word.
     /// The Add button and the add action read this one predicate.
@@ -422,28 +426,75 @@ struct AddReplacementRow: View {
         !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    enum DraftSubmit: Equatable {
+        case add
+        case missingHeard
+        case missingReplacement
+    }
+
+    static func draftSubmit(heard: String, replacement: String) -> DraftSubmit {
+        if !canAdd(heard: heard) { return .missingHeard }
+        if replacement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .missingReplacement
+        }
+        return .add
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            CommittingField(text: $from, prompt: String(localized: "Heard"))
+            CommittingField(text: $from, prompt: String(localized: "Heard"),
+                            onSubmit: submit, invalid: heardInvalid, focusToken: heardFocusToken)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
+                .overlay(invalidStroke(heardInvalid))
             Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
-            CommittingField(text: $to, prompt: String(localized: "Replace with"))
+            CommittingField(text: $to, prompt: String(localized: "Replace with"),
+                            onSubmit: submit, invalid: replacementInvalid, focusToken: replacementFocusToken)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
+                .overlay(invalidStroke(replacementInvalid))
             Toggle("Whole word", isOn: $wholeWord).toggleStyle(.checkbox).controlSize(.small)
             Toggle("Case", isOn: $caseSensitive).toggleStyle(.checkbox).controlSize(.small)
-            Button("Add") {
-                let f = from.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard Self.canAdd(heard: f) else { return }
-                if onAdd(Replacement(from: f, to: to, caseSensitive: caseSensitive, wholeWord: wholeWord)) {
-                    from = ""; to = ""
-                }
-            }
-            .buttonStyle(FlatSmallButtonStyle())
-            .disabled(!Self.canAdd(heard: from))
+            Button("Add", action: submit)
+                .buttonStyle(FlatSmallButtonStyle())
+                .disabled(!Self.canAdd(heard: from))
         }
         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+        .onChange(of: from) { _, _ in heardInvalid = false }
+        .onChange(of: to) { _, _ in replacementInvalid = false }
+    }
+
+    private func invalidStroke(_ invalid: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(invalid ? NothingColor.alert : Color.clear, lineWidth: invalid ? 1.5 : 0)
+    }
+
+    private func submit() {
+        switch Self.draftSubmit(heard: from, replacement: to) {
+        case .missingHeard:
+            reject(heard: true)
+        case .missingReplacement:
+            reject(heard: false)
+        case .add:
+            let f = from.trimmingCharacters(in: .whitespacesAndNewlines)
+            let t = to.trimmingCharacters(in: .whitespacesAndNewlines)
+            if onAdd(Replacement(from: f, to: t, caseSensitive: caseSensitive, wholeWord: wholeWord)) {
+                from = ""; to = ""
+                heardInvalid = false
+                replacementInvalid = false
+            }
+        }
+    }
+
+    private func reject(heard: Bool) {
+        NSSound.beep()
+        if heard {
+            heardInvalid = true
+            heardFocusToken += 1
+        } else {
+            replacementInvalid = true
+            replacementFocusToken += 1
+        }
     }
 }
 
@@ -455,6 +506,8 @@ struct CommittingField: NSViewRepresentable {
     @Binding var text: String
     var prompt: String
     var onSubmit: (() -> Void)?
+    var invalid: Bool = false
+    var focusToken: Int = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -480,10 +533,24 @@ struct CommittingField: NSViewRepresentable {
     func updateNSView(_ nsView: CommittingTextField, context: Context) {
         context.coordinator.parent = self
         if nsView.stringValue != text { nsView.stringValue = text }
+        nsView.placeholderString = prompt
+        if onSubmit != nil {
+            nsView.target = context.coordinator
+            nsView.action = #selector(Coordinator.submit(_:))
+        }
+        if focusToken != context.coordinator.lastFocusToken {
+            context.coordinator.lastFocusToken = focusToken
+            if focusToken > 0 {
+                DispatchQueue.main.async {
+                    nsView.window?.makeFirstResponder(nsView)
+                }
+            }
+        }
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: CommittingField
+        var lastFocusToken = 0
 
         init(_ parent: CommittingField) { self.parent = parent }
 

@@ -56,6 +56,9 @@ enum Changelog {
     }
 
     static let entries: [Entry] = [
+        Entry(version: "Unreleased", points: [
+            "Return in the Words draft fields adds the substitution. A missing Replace with field beeps and marks that field",
+        ]),
         Entry(version: "Fork v0.1.2", points: [
             "Third release of this fork on GitHub",
             "Dictation muffles sound from other apps on every output. Playback stays on. The pause and muffle settings are gone",
