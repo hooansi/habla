@@ -107,21 +107,42 @@ enum MenuBarIcon {
             frozenImage = still
             return still
         }
+        let base: NSImage
         switch style {
         case .habla:
             // Always the one static idle mark: live state belongs to the popover.
-            return renderMark(phase: .idle, pulse: 0, spin: 0, colored: false)
+            base = renderMark(phase: .idle, pulse: 0, spin: 0, colored: false)
         case .microphone:
-            return renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
+            base = renderMicrophone(phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .waveform:
-            return renderWaveform(phase: phase, levels: levels, spin: spin)
+            base = renderWaveform(phase: phase, levels: levels, spin: spin)
         case .bubble:
-            return renderSymbol(filled: "bubble.left.fill", outline: "bubble.left",
+            base = renderSymbol(filled: "bubble.left.fill", outline: "bubble.left",
                                 phase: phase, pulse: pulse, spin: spin, colored: colored)
         case .dot:
-            return renderDot(phase: phase, pulse: pulse, spin: spin, colored: colored)
+            base = renderDot(phase: phase, pulse: pulse, spin: spin, colored: colored)
         }
+        #if DEBUG
+        return Self.debugBadged(base)
+        #else
+        return base
+        #endif
     }
+
+    #if DEBUG
+    /// One orange dot, inset inside the mark's padding: Debug in the menu bar.
+    static func debugBadged(_ base: NSImage) -> NSImage {
+        let image = NSImage(size: base.size, flipped: false) { rect in
+            base.draw(in: rect)
+            NSColor.systemOrange.setFill()
+            NSBezierPath(ovalIn: NSRect(x: rect.maxX - 9, y: 2, width: 6, height: 6)).fill()
+            return true
+        }
+        image.isTemplate = base.isTemplate
+        image.accessibilityDescription = "Habla Debug"
+        return image
+    }
+    #endif
 
     /// Generic SF-Symbol style (speech bubble, and any future symbol icon): outline when idle,
     /// filled while recording, tinted by state when colored, spinner while processing.

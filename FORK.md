@@ -8,6 +8,11 @@ is the git history (`git log`). This file holds no change list.
 
 ## Identity
 
+- Bundle ID: `com.whoansi.habla`. Debug: bundle ID
+  `com.whoansi.habla.debug`, name `Habla Debug`, icon
+  `AppIconDebug` (black on orange), orange menu bar dot (guard:
+  `DebugAppIdentityTests`). Release keeps `Habla` and `AppIcon`.
+  Do not merge the two identities.
 - Signing certificate: Apple Development: juan.goncalves@hey.com.
   Team: `WNKA29C7J3` (guard: `BuildIdentityTests`).
 - The project file keeps the upstream team ID. Do not trust the

@@ -312,7 +312,7 @@
 		1A000000000000000000000A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconDebug;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Habla.entitlements;
 				CODE_SIGN_IDENTITY = "-";
@@ -325,6 +325,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Habla/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Habla Debug";
 				INFOPLIST_KEY_LSUIElement = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Habla, an assistive input tool, types your dictated text into whatever app you are using.";
@@ -338,7 +339,8 @@
 				MARKETING_VERSION = 1.5.4;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				PRODUCT_BUNDLE_IDENTIFIER = com.whoansi.habla.debug;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = Habla;
+				PRODUCT_NAME = "Habla Debug";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -394,7 +396,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Habla.app/Contents/MacOS/Habla";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Habla Debug.app/Contents/MacOS/Habla Debug";
 			};
 			name = Debug;
 		};
