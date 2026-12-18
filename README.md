@@ -9,34 +9,20 @@ across all of them: the same key, the same cleanup, and one central
 dictionary, so the names and terms you teach it once just work in every app.
 
 Habla is a customized fork of the open source dictation app first made by
-[Ryleigh Newman](https://ryleighnewman.com). What is changed in this version:
+[Ryleigh Newman](https://ryleighnewman.com). 
 
-- **Text lands faster.** While you speak, Habla already transcribes
-  finished chunks at your natural pauses, and the bundled speech model runs
-  its encoder on the Neural Engine (200 ms per 30-second window, vs 550 ms
-  the usual way). When you stop, only the tail is left, so even a
-  minutes-long dictation lands almost at once.
+Key changes:
+- **Text lands faster.**  Nearly 3x faster than the original version; the bundled encoder runs on the Neural Engine, and it also transcribes in parallel while you talk, instead of waiting until you stop.
 - **Music keeps playing, muffled.** Instead of pausing the music while
   you dictate, Habla muffles it, as if it were playing in the next room. The
-  moment you finish, it is back at full quality. No pause, no jolt.
+  moment you finish, it is back at full quality.
 - **It works from the first launch.** Whisper Large v3 Turbo for speech and
   Phi-3.5 Mini for cleanup ship inside the app. It works offline out of the
-  box, and there is nothing to download to get started.
-- **Stripped down, basic setup.** Nothing extra, and the defaults are
-  simple: no audio saved by default (text history only), one simple
-  black-and-grey look, and model downloads pinned to fixed versions and
-  checked by hash.
-- **It lives in the menu bar.** Close the window and the Dock icon goes
-  away. Habla stays one click, or one key, away, and out of sight the
-  rest of the time.
+  box.
 
 Full list and reasons: [FORK.md](FORK.md).
 
 ![Habla home window: Tap to Talk, the day count, and the last dictation](docs/images/home.png)
-
-<img src="docs/images/listening.png" width="640" alt="Dictation panel: a live dot wave, the elapsed time, and a stop button">
-
-<img src="docs/images/menu-bar.png" width="340" alt="Menu bar popover: Tap to Talk, mode and microphone pickers, and recent dictations">
 
 ## What it does
 
