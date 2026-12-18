@@ -4,6 +4,16 @@
 <dict>
 	<key>ATSApplicationFontsPath</key>
 	<string>.</string>
+	<key>HablaForkBuild</key>
+	<string>HABLA_BUILD_VERSION</string>
+	<key>HablaForkVersion</key>
+	<string>HABLA_MARKETING_VERSION</string>
+	<key>HablaGitAhead</key>
+	<string>HABLA_GIT_AHEAD</string>
+	<key>HablaGitCommit</key>
+	<string>HABLA_GIT_COMMIT</string>
+	<key>HablaGitTag</key>
+	<string>HABLA_GIT_TAG</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Habla muffles other apps' audio while you dictate, so it sounds as if it is in the next room. It never pauses playback. Audio is filtered on this Mac and never recorded or sent anywhere.</string>
 </dict>

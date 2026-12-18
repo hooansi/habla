@@ -74,6 +74,8 @@ verify_signed_app() {
   echo "Designated requirement: $(codesign -d -r- "$app" 2>&1 | tail -n 1 | sed 's/^designated => //')"
 }
 
+eval "$(Scripts/stamp-version.sh --print)"
+
 xcodebuild \
   -project Habla.xcodeproj \
   -scheme Habla \
@@ -81,6 +83,8 @@ xcodebuild \
   -derivedDataPath build \
   build \
   PRODUCT_BUNDLE_IDENTIFIER="$EXPECTED_ID" \
+  MARKETING_VERSION="$FORK_VERSION" \
+  CURRENT_PROJECT_VERSION="$FORK_BUILD" \
   CODE_SIGN_IDENTITY="-"
 
 # Re-sign the whole bundle with the stable certificate. Keep the entitlements

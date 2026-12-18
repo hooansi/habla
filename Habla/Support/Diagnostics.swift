@@ -7,7 +7,11 @@ import AppKit
 enum Diagnostics {
     static func report(state: AppState) -> String {
         var lines: [String] = []
-        lines.append("Habla \(Changelog.currentVersion)")
+        if let commit = Changelog.gitCommit {
+            lines.append("Habla \(Changelog.currentVersion) (\(commit))")
+        } else {
+            lines.append("Habla \(Changelog.currentVersion)")
+        }
         lines.append("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         lines.append("Mac: \(sysctlString("hw.model") ?? "?") | \(sysctlString("machdep.cpu.brand_string") ?? "Apple Silicon") | \(Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824)) GB")
         lines.append("")

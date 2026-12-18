@@ -27,3 +27,4 @@ muffle-probe.csv
 yapdiag.log
 !Scripts/check-no-screenshots.sh
 !Scripts/check-staged-models.sh
+!Scripts/stamp-version.sh

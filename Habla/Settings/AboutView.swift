@@ -69,11 +69,13 @@ struct AboutView: View {
             AboutHero()
             VStack(spacing: 4) {
                 Text("Habla").font(NothingFont.ui(28, weight: .semibold)).foregroundStyle(NothingColor.ink)
-                Text("Version \(version) (\(build))")
+                Text("Version \(Changelog.currentVersion)")
                     .font(NothingFont.mono(11)).foregroundStyle(NothingColor.faint).monospacedDigit()
-                Text("Bundle version. Fork release tags are listed in the changelog.")
-                    .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
-                    .multilineTextAlignment(.center)
+                if let gitNote = Changelog.gitBuildNote {
+                    Text(gitNote)
+                        .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
+                        .multilineTextAlignment(.center)
+                }
             }
             Text("Free, local, private dictation for Mac. Speech and cleanup run on your Mac.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft)
@@ -169,16 +171,6 @@ struct AboutView: View {
         }
         .padding(Metrics.cardPad)
         .flatCardSurface()
-    }
-
-    // MARK: Version helpers
-
-    private var version: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
-    }
-
-    private var build: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
 }

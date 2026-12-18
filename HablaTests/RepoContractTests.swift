@@ -1,3 +1,4 @@
+@testable import Habla
 import XCTest
 
 /// Guards repo facts that docs state in prose.
@@ -64,5 +65,20 @@ final class RepoContractTests: XCTestCase {
                       "the staged speech model hash must stay pinned in the check script")
         XCTAssertTrue(models.contains("e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5"),
                       "the staged language model hash must stay pinned in the check script")
+    }
+
+    func testDynamicForkVersionIsStamped() {
+        let stamp = text("Scripts/stamp-version.sh")
+        XCTAssertFalse(stamp.isEmpty, "Scripts/stamp-version.sh must exist")
+        let pbx = text("Habla.xcodeproj/project.pbxproj")
+        XCTAssertTrue(pbx.contains("Stamp fork version"),
+                      "Habla target must run Stamp fork version build phase")
+        XCTAssertTrue(pbx.contains("INFOPLIST_PREPROCESS = YES;"),
+                      "Habla target must preprocess Info.plist with BuildVersion.h")
+        let plist = text("Habla/Info.plist")
+        XCTAssertTrue(plist.contains("HablaForkVersion"),
+                      "Info.plist must carry the preprocessed HablaForkVersion key")
+        XCTAssertNotEqual(Changelog.whatsNewKey, "1.5.4",
+                          "runtime version must come from git/CHANGELOG, not upstream MARKETING_VERSION")
     }
 }
