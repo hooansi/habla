@@ -1,6 +1,29 @@
 # Habla release history
 
-Newest first. The build number is in parentheses; the Mac App Store and Homebrew ship the same build.
+Newest first. Fork releases use a `v0.x.y` tag on GitHub. The 1.x
+entries are the upstream history of the original app by Ryleigh Newman.
+
+## Unreleased (this fork)
+
+- Dictation muffles sound from other apps on every output. Playback never pauses. The pause and muffle settings are gone
+- A dictation that starts during a call works again
+- Settings > About names this fork, the original app, and the GPL-3.0 license, and pulls the app version dynamically from git tags
+
+## Fork v0.1.1
+
+- Second release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22)
+- The heartbeat loading pulse is smooth. The dots grow and fade in one motion
+- The compact clock and stop button fade at the lock
+- This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path
+
+## Fork v0.1.0
+
+- First release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22). This fork is based on the app by Ryleigh Newman. The 1.x versions below are the upstream history of that app
+- Text lands faster. The app transcribes finished chunks at your pauses. On a build with the bundled models, the speech encoder runs on the Neural Engine
+- Music keeps playing, muffled, as if it plays in the next room. It returns to full quality when you finish the dictation
+- The defaults are simple. The app saves no audio on a fresh install. Model downloads have a fixed version and a checked hash. No tip jar, no sponsor links, no rating prompt
+- The app lives in the menu bar. Close the window and the Dock icon goes away
+- This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path
 
 ## 1.5.4
 

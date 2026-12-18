@@ -11,20 +11,70 @@ enum Changelog {
         var texts: [String] { points.map { String(localized: $0) } }
     }
 
-    /// The running app's own version string, straight from the bundle: "1.0 (4)".
+    /// The running app's own version string, stamped dynamically from git tags (or CHANGELOG.md).
     /// The What's New gate: the marketing version alone, so a rebuild or build bump
     /// within the same version never shows the sheet again.
     static var whatsNewKey: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        nonEmptyInfoString("HablaForkVersion")
+            ?? nonEmptyInfoString("CFBundleShortVersionString")
+            ?? "1.0"
+    }
+
+    static var currentBuild: String? {
+        if let forkBuild = nonEmptyInfoString("HablaForkBuild") {
+            return forkBuild == "0" ? nil : forkBuild
+        }
+        return nonEmptyInfoString("CFBundleVersion")
     }
 
     static var currentVersion: String {
-        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
-        return "\(short) (\(build))"
+        if let build = currentBuild {
+            return "\(whatsNewKey) (\(build))"
+        }
+        return whatsNewKey
+    }
+
+    static var gitBuildNote: String? {
+        guard let commit = nonEmptyInfoString("HablaGitCommit"),
+              let tag = nonEmptyInfoString("HablaGitTag"),
+              let aheadString = nonEmptyInfoString("HablaGitAhead"),
+              let ahead = Int(aheadString),
+              ahead > 0
+        else { return nil }
+        let unit = ahead == 1 ? "commit" : "commits"
+        return "\(ahead) \(unit) after \(tag) (\(commit))"
+    }
+
+    static var gitCommit: String? {
+        nonEmptyInfoString("HablaGitCommit")
+    }
+
+    private static func nonEmptyInfoString(_ key: String) -> String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     static let entries: [Entry] = [
+        Entry(version: "Unreleased (this fork)", points: [
+            "Dictation muffles sound from other apps on every output. Playback never pauses. The pause and muffle settings are gone",
+            "A dictation that starts during a call works again",
+            "Settings > About names this fork, the original app, and the GPL-3.0 license, and pulls the app version dynamically from git tags",
+        ]),
+        Entry(version: "Fork v0.1.1", points: [
+            "Second release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22)",
+            "The heartbeat loading pulse is smooth. The dots grow and fade in one motion",
+            "The compact clock and stop button fade at the lock",
+            "This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path",
+        ]),
+        Entry(version: "Fork v0.1.0", points: [
+            "First release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22). This fork is based on the app by Ryleigh Newman. The 1.x versions below are the upstream history of that app",
+            "Text lands faster. The app transcribes finished chunks at your pauses. On a build with the bundled models, the speech encoder runs on the Neural Engine",
+            "Music keeps playing, muffled, as if it plays in the next room. It returns to full quality when you finish the dictation",
+            "The defaults are simple. The app saves no audio on a fresh install. Model downloads have a fixed version and a checked hash. No tip jar, no sponsor links, no rating prompt",
+            "The app lives in the menu bar. Close the window and the Dock icon goes away",
+            "This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path",
+        ]),
         Entry(version: "1.5.4 (22)", points: [
             "Habla is now in 27 languages: English, then Arabic, Chinese (Simplified and Traditional), Czech, Danish, Dutch, Finnish, French, German, Hebrew, Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian, Polish, Portuguese (Brazil), Russian, Slovak, Spanish, Swedish, Thai, Turkish, Ukrainian, and Vietnamese. Pick one in Settings > General, or let it follow your Mac",
             "Improved VoiceOver and Voice Control support: every control, slider, color swatch, and pop-up element now has a spoken name, the dictation pop-up and Quick Edit card are announced by name, and the keyboard focus ring is back for Full Keyboard Access",
