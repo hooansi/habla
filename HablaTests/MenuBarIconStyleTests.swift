@@ -174,9 +174,19 @@ final class MenuBarIconStyleTests: XCTestCase {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         idle.draw(in: NSRect(origin: .zero, size: idle.size), from: .zero, operation: .sourceOver, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
+        // Bounds of the glyph only. The Debug badge (systemOrange dot in
+        // the padding) is part of the Debug menu icon by design, so its
+        // pixels stay out of the glyph measurement below.
+        func isBadgePixel(_ color: NSColor?) -> Bool {
+            guard let rgb = color?.usingColorSpace(.deviceRGB) else { return false }
+            return rgb.redComponent > 0.8 && rgb.blueComponent < 0.4
+                && rgb.greenComponent > 0.3 && rgb.greenComponent < 0.75
+        }
         var minX = rep.pixelsWide, maxX = 0, minY = rep.pixelsHigh, maxY = 0
         for yCoord in 0..<rep.pixelsHigh {
-            for xCoord in 0..<rep.pixelsWide where (rep.colorAt(x: xCoord, y: yCoord)?.alphaComponent ?? 0) > 0.5 {
+            for xCoord in 0..<rep.pixelsWide {
+                let color = rep.colorAt(x: xCoord, y: yCoord)
+                guard (color?.alphaComponent ?? 0) > 0.5, !isBadgePixel(color) else { continue }
                 minX = min(minX, xCoord); maxX = max(maxX, xCoord); minY = min(minY, yCoord); maxY = max(maxY, yCoord)
             }
         }
