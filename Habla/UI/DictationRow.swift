@@ -123,6 +123,14 @@ struct DictationRow: View {
         .onTapGesture { copy() }
     }
 
+    private var modeNamePill: some View {
+        Text(record.modeName)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, 8).padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
+    }
+
     /// History spans days, so its meta carries the date; Home is today.
     private var dateText: String {
         if showsFullMeta {
@@ -134,13 +142,14 @@ struct DictationRow: View {
     private var metaLine: some View {
         HStack(spacing: 8) {
             Text(dateText)
-            // Mode names are user text: cap the pill so a long one truncates
-            // instead of pushing the words, clock, and Copy/Insert out.
-            Text(record.modeName)
-                .lineLimit(1)
-                .frame(maxWidth: 160)
-                .padding(.horizontal, 8).padding(.vertical, 1)
-                .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
+            // Mode names are user text. The pill hugs the name. A long name
+            // truncates at 160 points so it does not push the words, clock,
+            // and Copy or Insert out.
+            ViewThatFits(in: .horizontal) {
+                modeNamePill
+                modeNamePill.frame(width: 160)
+            }
+            .frame(maxWidth: 160)
             Text(ShellStatusBar.wordsText(words))
             Text(ShellStatusBar.clock(record.durationSeconds))
             if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
