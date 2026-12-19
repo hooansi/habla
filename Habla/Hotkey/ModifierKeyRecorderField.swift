@@ -84,7 +84,7 @@ struct TriggerChordCapture {
         return prefix + "\u{2026}"
     }
 
-    static let hint = String(localized: "Hold it and press a key, or tap Right \u{2318}, Fn, or Caps Lock")
+    static let hint = String(localized: "One key, or a shortcut")
 }
 
 /// THE RECORDING SESSION LIVES HERE, NOT IN THE VIEW. SwiftUI freely destroys and
