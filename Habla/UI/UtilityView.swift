@@ -34,7 +34,7 @@ struct UtilityView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: 6) {
                     intro
                     flow("dictate") { dictateCard }
                     PipelineConnector(active: pulsePath.contains("transcribe"))

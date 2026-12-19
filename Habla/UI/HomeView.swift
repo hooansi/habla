@@ -26,7 +26,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 if needsSetup { setupCard }
                 deliveryBanner
                 if let recovered = recoveredRecord { recoveredBanner(recovered) }
