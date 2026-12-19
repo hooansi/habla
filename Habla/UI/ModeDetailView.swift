@@ -66,6 +66,11 @@ struct ModeDetailView: View {
             voiceCommandsSection
             footerActions
         }
+        // Hide the system back button and the window toolbar. The
+        // status bar in the shell carries the back button. The system
+        // toolbar changed height on each push and moved the sidebar.
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .windowToolbar)
         .onChange(of: draft) {
             state.modeStore.update(draft)
             if state.settings.activeModeID == mode.id { state.controller.refreshActiveMode() }

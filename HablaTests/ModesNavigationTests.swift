@@ -1,4 +1,5 @@
 import XCTest
+@testable import Habla
 
 /// QA round 2: mode rows selected but never opened the editor, and the Modes
 /// toolbar (New, Undo) never rendered. Root causes, found in a VM lane:
@@ -57,10 +58,20 @@ final class ModesNavigationTests: XCTestCase {
         XCTAssertEqual(File.modes.count(".safeAreaInset(edge: .top"), 0)
     }
 
-    func testDetailReliesOnStackBackButton() {
-        // No in-content duplicate: the stack back button renders in the
-        // window toolbar whenever the editor is pushed.
-        XCTAssertEqual(File.detail.count("Back to modes"), 0)
+    func testDetailHidesStackBackButton() {
+        // The shell status bar carries the back button now. Hide the
+        // system back button and its window toolbar. The toolbar
+        // changed height on each push and moved the sidebar.
+        XCTAssertEqual(File.detail.count("navigationBarBackButtonHidden(true)"), 1)
+        XCTAssertEqual(File.detail.count(".toolbar(.hidden, for: .windowToolbar)"), 1)
         XCTAssertEqual(File.detail.count("var onBack"), 0)
+    }
+
+    func testModeBackTitleShowsOnlyForAPushedModeEditor() {
+        XCTAssertEqual(ContentView.modeBackTitle(destination: .modes, modePathIsEmpty: false),
+                       AppDestination.modes.label)
+        XCTAssertNil(ContentView.modeBackTitle(destination: .modes, modePathIsEmpty: true))
+        XCTAssertNil(ContentView.modeBackTitle(destination: .home, modePathIsEmpty: false))
+        XCTAssertNil(ContentView.modeBackTitle(destination: .settings, modePathIsEmpty: false))
     }
 }
