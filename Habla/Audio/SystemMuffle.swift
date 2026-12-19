@@ -26,7 +26,9 @@ func muffleHostSeconds() -> Double {
 /// the direct path, and plays a low, roomy copy to the output. On a Bluetooth
 /// headset it also covers the drop to the voice link: the dull copy has little
 /// left for that link to damage. A cold tap chain delivers ~0.3 s of silence while the HAL
-/// primes it, so the chain stays warm between dictations and engaging only moves the
+/// primes it. The chain stays warm between dictations on a non-Bluetooth output only.
+/// On Bluetooth no chain stays warm at idle. A warm chain holds the output device
+/// open. That hold pins a multipoint headset to this Mac.
 ///
 /// The tap needs macOS 14.2 and the system audio recording permission. Every failure
 /// fails open: no muffle, no silence, no retry inside a session.
@@ -104,6 +106,26 @@ final class SystemMuffle {
         chainExists || hasPrimedChain || !dictationActive
     }
 
+    /// Keep a built chain warm at idle only on a non-Bluetooth output. A warm
+    /// chain holds the aggregate device running on the output. On Bluetooth
+    /// that hold pins a multipoint headset to this Mac. The headset then
+    /// stays off a phone that plays music. A Bluetooth chain exists only
+    /// while a dictation engages it. Release tears it down after.
+    nonisolated static func shouldKeepChainWarm(outputIsBluetooth: Bool) -> Bool {
+        !outputIsBluetooth
+    }
+
+    /// Build or engage a tap on a Bluetooth output only when a Mac process
+    /// already runs that output. An idle Bluetooth output means the sound
+    /// lives on another device, for example a phone. Starting the chain
+    /// then steals a multipoint headset from that device. The other
+    /// playback pauses. The tap replays silence. The music never entered
+    /// the Mac mix, so no muffle can apply to it. Leave such playback
+    /// alone. Non-Bluetooth outputs always pass.
+    nonisolated static func shouldTapBluetoothOutput(outputIsBluetooth: Bool, outputIsRunning: Bool) -> Bool {
+        !outputIsBluetooth || outputIsRunning
+    }
+
     /// Keep a chain warm whenever an output is present.
     var warmWanted = false {
         didSet { if warmWanted { prewarmIfNeeded() } }
@@ -136,6 +158,13 @@ final class SystemMuffle {
         }
         guard let output = Self.defaultOutput() else {
             muffleNote("no output device; leaving playback alone")
+            return false
+        }
+        // An idle Bluetooth output plays on another device. Do not steal
+        // the headset to muffle sound this Mac never hears.
+        guard Self.shouldTapBluetoothOutput(outputIsBluetooth: output.isBluetooth,
+                                            outputIsRunning: output.isRunning) else {
+            muffleNote("Bluetooth output idle; leaving playback alone")
             return false
         }
         // First-ever tap creation raises the system-audio TCC prompt. Never
@@ -178,6 +207,7 @@ final class SystemMuffle {
         guard !PermissionsManager.isRunningTests else { return }
         guard warmWanted, phase == .off,
               let output = Self.defaultOutput(),
+              Self.shouldKeepChainWarm(outputIsBluetooth: output.isBluetooth),
               ensureChain(output: output) else { return }
         processor.depth = 0
         phase = .warm(until: nil)
@@ -186,10 +216,25 @@ final class SystemMuffle {
 
     /// Build the tap chain at a calm moment (onboarding finish, a dictation
     /// end) so the system-audio TCC prompt is spent there, not over the
-    /// recording panel. Keep the chain warm from then on. No-ops mid-dictation.
+    /// recording panel. Keep the chain warm from then on non-Bluetooth only.
+    /// No-ops mid-dictation.
     func primeIfNeeded() {
         guard !dictationActive else { return }
-        warmWanted = true
+        warmWanted = true   // the setter prewarms at once on a non-Bluetooth output
+        // On Bluetooth the setter stays idle. Build once here anyway. The
+        // build spends the system-audio prompt at this calm moment. Then
+        // tear the chain down. The headset stays free for other devices.
+        // Build only while this Mac already runs the output. An idle
+        // output plays elsewhere. A build then steals the headset for
+        // nothing. Leave it unprimed until Mac playback runs it.
+        guard phase == .off, !hasPrimedChain, !PermissionsManager.isRunningTests,
+              let output = Self.defaultOutput(),
+              !Self.shouldKeepChainWarm(outputIsBluetooth: output.isBluetooth),
+              Self.shouldTapBluetoothOutput(outputIsBluetooth: output.isBluetooth,
+                                            outputIsRunning: output.isRunning),
+              ensureChain(output: output) else { return }
+        teardown()
+        muffleNote("chain primed on \(output.name); released at idle")
     }
 
     /// End-of-dictation hook: release an engaged muffle, or prime the chain
@@ -231,7 +276,11 @@ final class SystemMuffle {
         guard let chain else {
             if warmWanted, phase == .off,
                Self.shouldCreateTapNow(chainExists: false, hasPrimedChain: hasPrimedChain, dictationActive: dictationActive) {
-                prewarmIfNeeded()
+                // Prime, not only prewarm. On Bluetooth, prewarm stays
+                // idle. Prime builds once when Mac playback runs the
+                // output. A later dictation then engages at once. The
+                // setter inside prime still prewarms non-Bluetooth.
+                primeIfNeeded()
             }
             return
         }
@@ -263,6 +312,14 @@ final class SystemMuffle {
     /// Swap the chain when the route flips or the IO cycle dies: the flip kills
     /// the aggregate built on the old format. Build the new chain first.
     private func tickRoute(output: OutputInfo, chain: Chain) {
+        // A warm chain never holds a Bluetooth output. The route can flip
+        // to Bluetooth while warm (the headset reconnects). Free it at once.
+        // An engaged chain stays: a live dictation owns the route then.
+        if isWarm, !Self.shouldKeepChainWarm(outputIsBluetooth: output.isBluetooth) {
+            teardown()
+            muffleNote("warm chain released: Bluetooth output \(output.name)")
+            return
+        }
         let now = Self.routeKey(output)
         let stalled = Date().timeIntervalSince(health.lastAt) > 1.0
         guard now != chain.route || stalled else { return }
@@ -325,6 +382,14 @@ final class SystemMuffle {
 
     private func finishRelease() {
         releaseState = nil
+        // On Bluetooth, release frees the output device. Do not stay warm.
+        // A warm chain pins a multipoint headset to this Mac at idle.
+        if let output = Self.defaultOutput(),
+           !Self.shouldKeepChainWarm(outputIsBluetooth: output.isBluetooth) {
+            teardown()
+            yapdiag("muffle: released (Bluetooth output freed)")
+            return
+        }
         phase = .warm(until: warmWanted ? nil : Date().addingTimeInterval(300))
         yapdiag("muffle: released (chain warm)")
     }

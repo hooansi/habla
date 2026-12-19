@@ -140,6 +140,20 @@ final class MuffleTests: XCTestCase {
         XCTAssertFalse(SystemMuffle.isMusicLink(rate: 24000, channels: 2))
     }
 
+    func testWarmChainStaysOnlyOffBluetooth() {
+        XCTAssertFalse(SystemMuffle.shouldKeepChainWarm(outputIsBluetooth: true),
+                       "A warm chain on Bluetooth holds the output open and pins a multipoint headset to this Mac")
+        XCTAssertTrue(SystemMuffle.shouldKeepChainWarm(outputIsBluetooth: false))
+    }
+
+    func testBluetoothTapOnlyWhenMacRunsTheOutput() {
+        XCTAssertFalse(SystemMuffle.shouldTapBluetoothOutput(outputIsBluetooth: true, outputIsRunning: false),
+                       "An idle Bluetooth output plays on another device; tapping it steals the headset and pauses that playback")
+        XCTAssertTrue(SystemMuffle.shouldTapBluetoothOutput(outputIsBluetooth: true, outputIsRunning: true))
+        XCTAssertTrue(SystemMuffle.shouldTapBluetoothOutput(outputIsBluetooth: false, outputIsRunning: false))
+        XCTAssertTrue(SystemMuffle.shouldTapBluetoothOutput(outputIsBluetooth: false, outputIsRunning: true))
+    }
+
     func testRouteSignatureTracksProfileFlip() {
         func output(rate: Double, channels: Int) -> SystemMuffle.OutputInfo {
             SystemMuffle.OutputInfo(uid: "buds", name: "Buds", isBluetooth: true,
