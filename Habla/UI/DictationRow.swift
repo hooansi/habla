@@ -7,20 +7,24 @@ import UniformTypeIdentifiers
 /// and Insert. Details hide the raw transcript and the deep actions until
 /// wanted: Edit, Regenerate, playback where audio was kept, Copy cleaned.
 /// Home shows the newest rows.
-/// Where a row sits. Home rows stay lean (today only, no delete). History
-/// rows carry the full meta, export, delete, and the expand hook.
+/// Where a row sits. Home rows show the time only. History rows carry
+/// the full meta, export, and the expand hook. Both contexts delete:
+/// hover or focus shows a close control at the top right, and the owner
+/// confirms before it removes the record.
 enum RowContext {
-    case home
+    case home(onDelete: () -> Void)
     case history(onDelete: () -> Void, expanded: Bool)
 }
 
 struct DictationRow: View {
     var record: DictationRecord
-    var context: RowContext = .home
+    var context: RowContext
 
     private var onDelete: (() -> Void)? {
-        if case .history(let delete, _) = context { return delete }
-        return nil
+        switch context {
+        case .home(let delete): return delete
+        case .history(let delete, _): return delete
+        }
     }
     private var showsExport: Bool {
         if case .history = context { return true }
@@ -64,6 +68,7 @@ struct DictationRow: View {
             .strokeBorder(justUpdated ? NothingColor.ready
                         : (hovering || focused ? NothingColor.line : NothingColor.lineSoft), lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
+        .overlay(alignment: .topTrailing) { quickDeleteButton }
         .focusable()
         .focused($focused)
         // Debug screenshot hook (yap.debug.historyexpand): open the first row.
@@ -89,6 +94,31 @@ struct DictationRow: View {
         .accessibilityAction(named: String(localized: "Copy")) { copy() }
         .accessibilityAction(named: String(localized: "Insert")) {
             insert()
+        }
+        .accessibilityAction(named: String(localized: "Delete")) { onDelete?() }
+    }
+
+    /// The hover delete control at the top right of the card. Show it
+    /// only while the pointer or the keyboard focus sits on the row.
+    /// The tap asks the owner to confirm the delete.
+    @ViewBuilder private var quickDeleteButton: some View {
+        if let onDelete {
+            Button(action: onDelete) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(NothingColor.soft)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(NothingColor.cardAlt))
+                    .overlay(Circle().strokeBorder(NothingColor.line, lineWidth: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(8)
+            .opacity(hovering || focused ? 1 : 0)
+            .allowsHitTesting(hovering || focused)
+            .accessibilityHidden(!(hovering || focused))
+            .help(String(localized: "Delete this dictation"))
+            .accessibilityLabel(String(localized: "Delete this dictation"))
         }
     }
 

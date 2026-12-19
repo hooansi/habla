@@ -76,7 +76,7 @@ struct HistorySettingsView: View {
             Button("Delete", role: .destructive) { delete(record) }
             Button("Cancel", role: .cancel) {}
         } message: { record in
-            Text(Self.deleteConfirmationMessage(preview: previewText(record)))
+            Text(Self.deleteConfirmationMessage(preview: Self.previewText(for: record)))
         }
         .confirmationDialog("Clear all history?", isPresented: $confirmClearAll, titleVisibility: .visible) {
             Button("Clear All", role: .destructive) { clearAllConfirmed() }
@@ -101,7 +101,7 @@ struct HistorySettingsView: View {
     }
 
     /// Short preview of one record for the delete dialog, capped at 80 characters.
-    private func previewText(_ record: DictationRecord) -> String {
+    static func previewText(for record: DictationRecord) -> String {
         let text = record.finalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count > 80 else { return text }
         return String(text.prefix(80)) + "\u{2026}"
