@@ -128,10 +128,14 @@ struct ContentView: View {
         // never sets the dictation phase, so the header word must come
         // from the store, passed down like phase.
         let utilityBusyWord = state.utility.headerBusyWord
+        // Read the Modes back title here too. It is a value input like
+        // phase, so each push and pop re-renders the status bar and
+        // the bar can animate the back row in and out.
+        let modeBackTitle = Self.modeBackTitle(destination: destination, modePathIsEmpty: modePath.isEmpty)
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord)
+                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord, modeBackTitle: modeBackTitle, onModeBack: { modePath.removeLast() })
                 // No scroll-fade mask. The status bar caps the pane now,
                 // so content cuts clean at its hairline.
                 detail
@@ -247,6 +251,13 @@ struct ContentView: View {
     /// Pages with no rail item live elsewhere now: Dictation folds into
     /// General, Quick Edit into Advanced, Models and Energy are tabs, and
     /// AI Actions and Voice Commands link from the mode editor.
+
+    /// The status bar back button title. Show the button only on the
+    /// Modes page with a pushed mode editor. Hide it on the Modes list
+    /// and on every other page.
+    static func modeBackTitle(destination: AppDestination, modePathIsEmpty: Bool) -> String? {
+        destination == .modes && !modePathIsEmpty ? AppDestination.modes.label : nil
+    }
 
     /// The rail item that owns a page. Every page lights exactly one rail
     /// item: its own, or the rail page that leads to it. Sub-pages keep
