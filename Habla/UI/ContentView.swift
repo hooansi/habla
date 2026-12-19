@@ -110,11 +110,7 @@ struct ContentView: View {
         Binding(get: { settingsTab }, set: { settingsTab = $0 })
     }
     // History search opens from the rail box. The full palette is a later diff.
-    /// Set by the rail search control or Cmd-K. History uses the
-    /// flag as its cue to focus the search field, then clears it.
-    /// A plain History visit leaves the flag clear, so the field
-    /// does not grab focus on every visit.
-    @State private var historySearchFocusRequested = false
+    @FocusState private var historySearchFocused: Bool
     @State private var showWhatsNew = false
     @State private var hoveredRail: AppDestination?
     var body: some View {
@@ -298,7 +294,7 @@ struct ContentView: View {
             Spacer(minLength: 12)
 
             // Open History search. Build the full palette in a later diff.
-            Button { openHistorySearch() } label: {
+            Button { destination = .history; historySearchFocused = true } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 12))
                     Text("Search history").font(NothingFont.ui(12.5)).lineLimit(1)
@@ -447,7 +443,7 @@ struct ContentView: View {
         case .commands:
             CommandsView()
         case .history:
-            HistorySettingsView(focusSearchRequested: $historySearchFocusRequested)
+            HistorySettingsView(searchFocus: $historySearchFocused)
         case .stats:
             StatsView(standalone: true)
         case .settings:
@@ -456,12 +452,6 @@ struct ContentView: View {
     }
 
     // MARK: Actions
-
-    /// Open History and ask it to focus the search field.
-    private func openHistorySearch() {
-        historySearchFocusRequested = true
-        destination = .history
-    }
 
     private func newMode() {
         let mode = Mode(name: String(localized: "New Mode"), iconSystemName: "wand.and.stars",
