@@ -12,6 +12,9 @@ struct RecordingPanelView: View {
     let settings: AppSettings
     var width: CGFloat = 336
     var margin: CGFloat = 20
+    /// Top inset. Nil uses `margin` on all sides. The in-page preview
+    /// passes a smaller value. Its card then sits closer to the title.
+    var topMargin: CGFloat? = nil
     /// Reports the card's rendered size so RecordingPanel can size the SEPARATE glass chrome
     /// graph underneath (see PanelChrome). Plain callback, not SwiftUI state - the two graphs
     /// must stay independent.
@@ -33,7 +36,9 @@ struct RecordingPanelView: View {
             // Fill the fixed-size window and pin the card to its anchored edge, so as the card
             // springs between forms it grows/shrinks IN PLACE. `margin` leaves room for its shadow.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cardAlignment)
-            .padding(margin)
+            .padding(.horizontal, margin)
+            .padding(.top, topMargin ?? margin)
+            .padding(.bottom, margin)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Habla dictation, mode \(controller.activeMode.name)")
             .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.phase.userFacingLabel)
