@@ -425,23 +425,19 @@ struct MenuBarView: View {
     private var footer: some View {
         VStack(spacing: 12) {
             hairline
-            HStack(spacing: 18) {
-                footerButton(String(localized: "Open window")) { openMainWindow(destination: .yapShowHome) }
-                footerButton(String(localized: "Settings")) { openMainWindow(destination: .yapShowSettings) }
+            HStack(spacing: 4) {
+                footerButton(String(localized: "Open"), icon: "arrow.up.forward.app", iconTrailing: true) { openMainWindow(destination: .yapShowHome) }
                 Spacer()
-                footerButton(String(localized: "Quit Habla")) { NSApplication.shared.terminate(nil) }
+                HStack(spacing: 12) {
+                    footerButton(String(localized: "Settings"), icon: "gearshape") { openMainWindow(destination: .yapShowSettings) }
+                    footerButton(String(localized: "Quit Habla"), icon: "power") { NSApplication.shared.terminate(nil) }
+                }
             }
         }
     }
 
-    private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(NothingFont.ui(13))
-                .foregroundStyle(NothingColor.ink)
-        }
-        .buttonStyle(.plain)
-        .help(title)
+    private func footerButton(_ title: String, icon: String, iconTrailing: Bool = false, action: @escaping () -> Void) -> some View {
+        FooterLink(title: title, icon: icon, iconTrailing: iconTrailing, action: action)
     }
 
     // MARK: Helpers
@@ -451,5 +447,65 @@ struct MenuBarView: View {
     /// owns the closed-window case (recreate, then navigate); see `showMainWindow`.
     private func openMainWindow(destination: Notification.Name) {
         AppDelegate.shared?.showMainWindow(destination: destination)
+    }
+}
+
+private struct FooterLink: View {
+    let title: String
+    let icon: String
+    var iconTrailing: Bool = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    private var symbol: some View {
+        Image(systemName: icon)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(NothingColor.ink)
+    }
+
+    private var label: some View {
+        Text(title)
+            .font(NothingFont.ui(13))
+            .foregroundStyle(NothingColor.ink)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if iconTrailing {
+                    label
+                    symbol
+                } else {
+                    symbol
+                    label
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(hovering ? NothingColor.cardHover : Color.clear)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            hovering = inside
+            if inside {
+                NSCursor.pointingHand.push()
+            } else {
+                NSCursor.pop()
+            }
+        }
+        .onDisappear {
+            if hovering {
+                hovering = false
+                NSCursor.pop()
+            }
+        }
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
