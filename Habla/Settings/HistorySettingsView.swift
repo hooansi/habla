@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// until the undo window closes.
 struct HistorySettingsView: View {
     @Environment(AppState.self) private var state
+    var searchFocus: FocusState<Bool>.Binding
     @State private var query = ""
     @State private var dateFilter: DateFilter = .all
     @State private var modeFilter: String?
@@ -161,6 +162,7 @@ struct HistorySettingsView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(NothingColor.soft)
                 TextField("Search text, mode, or app", text: $query)
+                    .focused(searchFocus)
                     .textFieldStyle(.plain)
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
