@@ -138,4 +138,16 @@ final class QA12PolishTests: XCTestCase {
         XCTAssertEqual(Source.count("resetPreviewElapsed()", in: Source.popupPreviews), 1,
                        "the pop-up preview reuse path must reset the clock")
     }
+
+    /// The in-page pop-up preview must use the reduced top inset. The
+    /// card then sits closer to the card title. A fixed box must keep
+    /// the full shadow margin on all sides.
+    func testInPagePreviewUsesReducedTopMargin() {
+        XCTAssertTrue(Source.popupPreviews.contains("boxHeight == nil ? 10 : RecordingPanel.shadowMargin"),
+                      "the in-page preview must reduce its top inset to 10pt")
+        XCTAssertTrue(Source.popupPreviews.contains("cardSize.height + topMargin + RecordingPanel.shadowMargin"),
+                      "the hug box must add the top inset and the bottom margin only once each")
+        XCTAssertTrue(Source.popupPreviews.contains("topMargin: topMargin"),
+                      "the chrome and the panel view must share the reduced top inset")
+    }
 }
