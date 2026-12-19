@@ -482,6 +482,7 @@ struct AddReplacementRow: View {
                 from = ""; to = ""
                 heardInvalid = false
                 replacementInvalid = false
+                heardFocusToken += 1
             }
         }
     }

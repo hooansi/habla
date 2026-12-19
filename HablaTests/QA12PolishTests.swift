@@ -135,6 +135,8 @@ final class QA12PolishTests: XCTestCase {
                        "Return in either draft field must run the add action")
         XCTAssertEqual(Source.count("NSSound.beep()", in: Source.vocabularySettings), 1,
                        "a missing draft field must play the macOS alert sound")
+        XCTAssertEqual(Source.count("heardFocusToken += 1", in: Source.vocabularySettings), 2,
+                       "a missing Heard field and a successful add both return focus to Heard")
         XCTAssertEqual(Source.count("controlTextDidChange", in: Source.vocabularySettings), 1,
                        "keystrokes must commit through the text-change delegate")
         XCTAssertEqual(Source.count("@objc(setAccessibilityValue:)", in: Source.vocabularySettings), 1,

@@ -5,7 +5,7 @@ entries are the upstream history of the original app by Ryleigh Newman.
 
 ## Unreleased
 
-- Return in the Words draft fields adds the substitution. A missing Replace with field beeps and marks that field
+- Return in the Words draft fields adds the substitution. A missing Replace with field beeps and marks that field. After a successful add, focus returns to Heard
 
 ## Fork v0.1.2
 
