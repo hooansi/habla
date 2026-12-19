@@ -426,10 +426,12 @@ struct MenuBarView: View {
         VStack(spacing: 12) {
             hairline
             HStack(spacing: 4) {
-                footerButton(String(localized: "Open window"), icon: "arrow.up.forward.app", iconTrailing: true) { openMainWindow(destination: .yapShowHome) }
-                footerButton(String(localized: "Settings"), icon: "gearshape") { openMainWindow(destination: .yapShowSettings) }
+                footerButton(String(localized: "Open"), icon: "arrow.up.forward.app", iconTrailing: true) { openMainWindow(destination: .yapShowHome) }
                 Spacer()
-                footerButton(String(localized: "Quit Habla"), icon: "power") { NSApplication.shared.terminate(nil) }
+                HStack(spacing: 12) {
+                    footerButton(String(localized: "Settings"), icon: "gearshape") { openMainWindow(destination: .yapShowSettings) }
+                    footerButton(String(localized: "Quit Habla"), icon: "power") { NSApplication.shared.terminate(nil) }
+                }
             }
         }
     }
