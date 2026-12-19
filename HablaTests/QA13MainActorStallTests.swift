@@ -3,8 +3,7 @@ import XCTest
 
 /// QA13 MainActor stall. A parked llama generation must never park a
 /// main-actor entry with it: toggle, start, stop, cancel, and status
-/// answer with honest busy/wedged state, the Auto classification that
-/// gates the stop path runs inside a budget, and the delivery-time
+/// answer with honest busy/wedged state, and the delivery-time
 /// surround pre-read wait is bounded. The parked decode itself may
 /// keep burning CPU; the app stays responsive around it.
 final class QA13MainActorStallTests: XCTestCase {
@@ -80,20 +79,13 @@ final class QA13MainActorStallTests: XCTestCase {
         }
     }
 
-    /// classifyForAutoMode gates the stop path (directly and through the
-    /// early-verdict task). It must run inside the classify budget with
-    /// the interactive hard cap, never as an unbounded await.
-    func testClassifyRunsInsideBudget() {
-        XCTAssertEqual(Source.count("static let classifyBudgetSeconds", in: Source.controller), 1,
-                       "the classify budget is defined once")
-        XCTAssertEqual(Source.count("Self.budgetedOutcome(seconds: Self.classifyBudgetSeconds",
-                                    in: Source.controller), 1,
-                       "classify must race its transform against the classify budget")
-        XCTAssertEqual(Source.count("auto: classify did not answer in budget", in: Source.controller), 1,
-                       "a classify timeout must log and degrade to Clean Up")
-        XCTAssertEqual(Source.count("try? await transformer.transform(sample, mode: probe, context: TransformContext())",
-                                    in: Source.controller), 0,
-                       "the unbounded classify await must be gone")
+    /// No classification stage may gate the stop path: Auto mode is
+    /// gone, so the controller holds no classifier or verdict code.
+    func testNoClassifierGatesStopPath() {
+        XCTAssertEqual(Source.count("classifyForAutoMode", in: Source.controller), 0,
+                       "the Auto classifier must be gone")
+        XCTAssertEqual(Source.count("AutoContext", in: Source.controller), 0,
+                       "Auto routing must be gone from the controller")
     }
 
     /// The delivery-time pre-read wait in finish() must be budgeted: a

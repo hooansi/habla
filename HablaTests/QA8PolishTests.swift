@@ -53,16 +53,16 @@ final class QA8PolishTests: XCTestCase {
     // MARK: L2 - Transform picker contents
 
     func testTransformPickerListsAIOnlyAndFilePickerIncludesRaw() {
-        let switchable = [BuiltInModes.auto] + BuiltInModes.all
+        let switchable = BuiltInModes.all
         let transformModes = UtilityView.pickerModes(switchable: switchable, includeRaw: false)
-        XCTAssertEqual(transformModes.count, 6)
+        XCTAssertEqual(transformModes.count, 4)
         XCTAssertFalse(transformModes.contains { $0.id == BuiltInModes.rawTranscriptionID },
                        "Raw has no AI step, so Transform must not list it as an AI mode")
         XCTAssertTrue(transformModes.allSatisfy(\.usesAI))
         let fileModes = UtilityView.pickerModes(switchable: switchable, includeRaw: true)
-        XCTAssertEqual(fileModes.count, 7)
-        XCTAssertEqual(fileModes[1].id, BuiltInModes.rawTranscriptionID,
-                       "Raw stays second in the file picker, as on the recording chips")
+        XCTAssertEqual(fileModes.count, 5)
+        XCTAssertEqual(fileModes[0].id, BuiltInModes.rawTranscriptionID,
+                       "Raw leads the file picker, as on the recording chips")
     }
 
     // MARK: L3 - Escape arms for a picker file job

@@ -3,6 +3,12 @@
 Newest first. Fork releases use a `v0.x.y` tag on GitHub. The 1.x
 entries are the upstream history of the original app by Ryleigh Newman.
 
+## Unreleased
+
+- Auto mode is gone. Pick a mode; the app uses that mode for each dictation
+- The Email mode is gone
+- The Your name setting is gone. The app signs no text with your name
+
 ## Fork v0.1.2
 
 - Third release of this fork on GitHub

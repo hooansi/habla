@@ -5,15 +5,12 @@ import Foundation
 enum BuiltInModes {
     static let rawTranscriptionID = UUID(uuidString: "11111111-0000-0000-0000-000000000001")!
 
-    /// VIRTUAL mode representing Auto mode in every mode list. Not stored and never runs
-    /// directly - selecting it turns Auto routing on, and the routed-to real mode does the work.
-    static let auto = Mode(
-        id: UUID(uuidString: "11111111-0000-0000-0000-0000000000AA")!,
-        name: String(localized: "Auto"),
-        iconSystemName: "wand.and.sparkles",
-        summary: String(localized: "Reads each dictation and picks the right mode by itself."),
-        usesAI: true,
-        isBuiltIn: true)
+    /// Modes that shipped before and no longer exist. Stored copies with
+    /// these IDs load as unknown customs unless the store drops them.
+    static let removedIDs: Set<UUID> = [
+        UUID(uuidString: "11111111-0000-0000-0000-0000000000AA")!,   // Auto (virtual, stored after an edit)
+        UUID(uuidString: "11111111-0000-0000-0000-000000000004")!,   // Email
+    ]
 
     static let raw = Mode(
         id: rawTranscriptionID,
@@ -61,25 +58,6 @@ enum BuiltInModes {
         """,
         isBuiltIn: true)
 
-    static let email = Mode(
-        id: UUID(uuidString: "11111111-0000-0000-0000-000000000004")!,
-        name: String(localized: "Email"),
-        iconSystemName: "envelope",
-        summary: String(localized: "Formats dictation as a polished email while keeping your voice."),
-        usesAI: true,
-        instructions: """
-        Rewrite the user's dictation as a clear, well-formatted email using ONLY what they said.
-        - Output the email BODY only. Never write a "Subject:" line.
-        - Fix grammar, punctuation, and flow into short paragraphs. Keep the user's natural voice, intent, and language.
-        - Add a greeting only if the dictation names or clearly implies a recipient (e.g. "hi Jessica"). Otherwise start with the message.
-        - If the dictation ends with the speaker's own name, that is the sign-off: put it on its own line at the end, never inside a sentence.
-        - Add a closing/sign-off only if one fits naturally. Do NOT invent pleasantries the speaker didn't say (no "I hope this email finds you well").
-        - Never write placeholder text like [Your Name]. If no name is available for a sign-off, leave the sign-off out.
-        - Do not add facts that were not spoken. Output ONLY the email body.
-        """,
-        isBuiltIn: true,
-        includeAppContext: true)
-
     static let message = Mode(
         id: UUID(uuidString: "11111111-0000-0000-0000-000000000005")!,
         name: String(localized: "Message"),
@@ -108,15 +86,7 @@ enum BuiltInModes {
         """,
         isBuiltIn: true)
 
-    static let all: [Mode] = [raw, clean, note, email, message, code]   // Raw leads: it is the default
+    static let all: [Mode] = [raw, clean, note, message, code]   // Raw leads: it is the default
 
     static func isBuiltIn(_ id: UUID) -> Bool { all.contains { $0.id == id } }
-
-    /// The mode ID that is current right now. With Auto routing on, the
-    /// stored selection is dormant and Auto itself is current, so no real
-    /// mode may wear the Current badge. Mirrors the controller rule in
-    /// `refreshActiveMode`.
-    static func effectiveModeID(activeID: UUID, autoContextMode: Bool) -> UUID {
-        autoContextMode ? auto.id : activeID
-    }
 }

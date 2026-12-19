@@ -89,24 +89,6 @@ struct GeneralSettingsView: View {
                 }
             }
 
-            CardSection("Auto mode") {
-                Toggle("Adapt to what you're saying", isOn: $settings.autoContextMode)
-                    .toggleStyle(.switch).controlSize(.small)
-                if settings.autoContextMode, settings.userName.trimmingCharacters(in: .whitespaces).isEmpty {
-                    SubOptions {
-                        Text("One thing Auto mode needs: your name, so emails are signed by you and never with a made-up placeholder.")
-                            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
-                            .fixedSize(horizontal: false, vertical: true)
-                        NameCaptureField()
-                    }
-                }
-                Caption("Each dictation gets the right treatment on its own: emails become emails, chat stays as spoken. End with \u{201C}make that formal\u{201D} to steer it, or select text first for a fitting reply.")
-                Button("Edit it here") {
-                    NotificationCenter.default.post(name: .yapShowMode, object: BuiltInModes.auto.id)
-                }
-                .buttonStyle(FlatSmallButtonStyle())
-            }
-
             CardSection("Microphone") {
                 Picker("Input source", selection: $settings.inputDeviceUID) {
                     Text("System default").tag(String?.none)

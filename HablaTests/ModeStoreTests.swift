@@ -64,11 +64,22 @@ final class ModeStoreTests: XCTestCase {
 
     func testDuplicateMakesEditableCopy() {
         let store = ModeStore()
-        let copy = store.duplicate(BuiltInModes.email)
-        XCTAssertNotEqual(copy.id, BuiltInModes.email.id)
-        XCTAssertEqual(copy.name, BuiltInModes.email.name + " Copy")
+        let copy = store.duplicate(BuiltInModes.clean)
+        XCTAssertNotEqual(copy.id, BuiltInModes.clean.id)
+        XCTAssertEqual(copy.name, BuiltInModes.clean.name + " Copy")
         XCTAssertFalse(copy.isBuiltIn)
         XCTAssertNotNil(store.mode(withID: copy.id))
+    }
+
+    func testStoredRemovedModesAreDroppedOnLoad() {
+        // A modes.json from before Auto and Email were removed holds both
+        // IDs. Neither may come back as a custom mode.
+        for id in BuiltInModes.removedIDs {
+            Persistence.save([Mode(id: id, name: "Removed", usesAI: true, isBuiltIn: true)], to: "modes.json")
+            let store = ModeStore()
+            XCTAssertNil(store.mode(withID: id))
+            XCTAssertEqual(store.modes.map(\.id), BuiltInModes.all.map(\.id))
+        }
     }
 
     func testRestoreBuiltInsResetsEditsAndKeepsCustoms() {
@@ -97,8 +108,8 @@ final class ModeStoreTests: XCTestCase {
         XCTAssertEqual(overridden.id, custom.id)
 
         // No override: the active mode.
-        let active = store.resolvedMode(activeID: BuiltInModes.email.id, appBundleID: "com.apple.mail", overrides: [:])
-        XCTAssertEqual(active.id, BuiltInModes.email.id)
+        let active = store.resolvedMode(activeID: BuiltInModes.clean.id, appBundleID: "com.apple.mail", overrides: [:])
+        XCTAssertEqual(active.id, BuiltInModes.clean.id)
 
         // Unknown active id: falls back to the first mode rather than crashing.
         let fallback = store.resolvedMode(activeID: UUID(), appBundleID: nil, overrides: [:])

@@ -130,19 +130,9 @@ enum HelpContent {
             title: "Modes",
             summary: "The same words, shaped for where they are going.",
             blocks: [
-                .paragraph("Raw Transcription types exactly what you said and never touches an AI model. Clean Up drops the ums and false starts and tidies the grammar. Note, Email, Message, and Code shape your words for that kind of writing."),
+                .paragraph("Raw Transcription types exactly what you said and never touches an AI model. Clean Up drops the ums and false starts and tidies the grammar. Note, Message, and Code shape your words for that kind of writing."),
                 .paragraph("Press 1 to 9 while dictating to pick a mode for that one dictation, in the order of your Modes list."),
                 .paragraph("Every mode is editable, including the built-in ones. Rewrite its instructions in plain language and the AI follows them. You can also give each app its own default mode."),
-            ]),
-
-        HelpArticle(
-            id: "automode", section: "Writing", icon: "wand.and.sparkles",
-            title: "Auto mode",
-            summary: "Say it, and the app works out what it is.",
-            blocks: [
-                .paragraph("A letter with a greeting and sign-off becomes a formatted email, chat stays as spoken, notes read like notes, and everything else gets the standard cleanup. The app you are dictating into counts too: Mail leans email, Messages leans casual."),
-                .paragraph("End a dictation with an instruction and it is followed instead of typed: \u{201C}\u{2026} make that formal\u{201D}, \u{201C}\u{2026} as a bullet list\u{201D}."),
-                .paragraph("Replying to something? Select it before you start, and your reply is written to fit."),
             ]),
 
         HelpArticle(

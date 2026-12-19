@@ -116,7 +116,6 @@ final class QA3OnboardingTests: XCTestCase {
         // Write a snapshot with no onboarding-progress keys, as an older
         // version saved it. Other settings must survive the load.
         let settings = AppSettings(defaults: defaults)
-        settings.userName = "Ada"
         settings.onboardingStepRawValue = 5
         let data = try JSONEncoder().encode(settings.snapshot())
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -125,11 +124,14 @@ final class QA3OnboardingTests: XCTestCase {
                     "onboardingEscCancel"] {
             object.removeValue(forKey: key)
         }
+        // Keys from removed features stay in old files. The load must
+        // ignore them, not fail.
+        object["userName"] = "Ada"
+        object["autoContextMode"] = true
         let legacy = try JSONSerialization.data(withJSONObject: object)
         defaults.set(legacy, forKey: "com.whoansi.habla.settings")
 
         let reloaded = AppSettings(defaults: defaults)
-        XCTAssertEqual(reloaded.userName, "Ada")
         XCTAssertEqual(reloaded.onboardingStepRawValue, 0)
         XCTAssertFalse(reloaded.onboardingPushToTalk)
         XCTAssertFalse(reloaded.onboardingUseCustomDictation)
