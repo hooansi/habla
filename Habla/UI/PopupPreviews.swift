@@ -245,6 +245,7 @@ extension DictationPopupPreview {
 struct QuickEditPopupPreview: View {
     @Environment(AppState.self) private var state
     let settings: AppSettings
+    var frameHeight: CGFloat = 150
     @State private var model = QuickEditWindow.Model()
     @State private var fake = AudioVisualData(bands: 26)
     @State private var driver: Task<Void, Never>?
@@ -254,7 +255,7 @@ struct QuickEditPopupPreview: View {
     var body: some View {
         QuickEditPopupView(model: model, controller: state.controller, settings: settings, previewData: fake)
             .allowsHitTesting(false)
-            .frame(height: 150)
+            .frame(height: frameHeight, alignment: .top)
             .frame(maxWidth: .infinity)
             .accessibilityHidden(true)
             .onAppear { start() }

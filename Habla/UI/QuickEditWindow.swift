@@ -426,7 +426,7 @@ struct QuickEditPopupView: View {
         .symbolRenderingMode(.hierarchical)
         // ONE card that morphs: every stage change crossfades in place - never a box swap.
         .animation(.easeInOut(duration: 0.22), value: model.stage)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: previewData != nil ? .top : .center)
     }
 
     private var title: String {
