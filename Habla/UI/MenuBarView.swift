@@ -426,7 +426,7 @@ struct MenuBarView: View {
         VStack(spacing: 12) {
             hairline
             HStack(spacing: 4) {
-                footerButton(String(localized: "Open window"), icon: "arrow.up.forward.app") { openMainWindow(destination: .yapShowHome) }
+                footerButton(String(localized: "Open window"), icon: "arrow.up.forward.app", iconTrailing: true) { openMainWindow(destination: .yapShowHome) }
                 footerButton(String(localized: "Settings"), icon: "gearshape") { openMainWindow(destination: .yapShowSettings) }
                 Spacer()
                 footerButton(String(localized: "Quit Habla"), icon: "power") { NSApplication.shared.terminate(nil) }
@@ -434,8 +434,8 @@ struct MenuBarView: View {
         }
     }
 
-    private func footerButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        FooterLink(title: title, icon: icon, action: action)
+    private func footerButton(_ title: String, icon: String, iconTrailing: Bool = false, action: @escaping () -> Void) -> some View {
+        FooterLink(title: title, icon: icon, iconTrailing: iconTrailing, action: action)
     }
 
     // MARK: Helpers
@@ -451,20 +451,34 @@ struct MenuBarView: View {
 private struct FooterLink: View {
     let title: String
     let icon: String
+    var iconTrailing: Bool = false
     let action: () -> Void
     @State private var hovering = false
+
+    private var symbol: some View {
+        Image(systemName: icon)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(NothingColor.ink)
+    }
+
+    private var label: some View {
+        Text(title)
+            .font(NothingFont.ui(13))
+            .foregroundStyle(NothingColor.ink)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(NothingColor.ink)
-                Text(title)
-                    .font(NothingFont.ui(13))
-                    .foregroundStyle(NothingColor.ink)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                if iconTrailing {
+                    label
+                    symbol
+                } else {
+                    symbol
+                    label
+                }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
