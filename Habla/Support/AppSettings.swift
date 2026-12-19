@@ -164,12 +164,14 @@ enum WaveColorStyle: String, Codable, CaseIterable, Identifiable {
 /// Two ordinary keys are not a shortcut.
 enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     case rightCommand
+    case leftCommand
     case rightControl
     case leftControl
     case fnGlobe
     case rightOption
     case leftOption
     case rightShift
+    case leftShift
     case capsLock
     /// ANY other physical key - a letter, F-key, number pad key, whatever. Watched by a
     /// swallowing CGEvent tap, so the key stops typing and becomes the trigger.
@@ -180,20 +182,22 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     /// The bare-modifier keys the flagsChanged monitor can watch (custom keys ride the
     /// event tap instead, so they don't belong in this list).
     static var allCases: [PrimaryTriggerKey] {
-        [.rightCommand, .rightControl, .leftControl, .fnGlobe,
-         .rightOption, .leftOption, .rightShift, .capsLock]
+        [.rightCommand, .leftCommand, .rightControl, .leftControl, .fnGlobe,
+         .rightOption, .leftOption, .rightShift, .leftShift, .capsLock]
     }
 
     var id: String { rawValue }
     var rawValue: String {
         switch self {
         case .rightCommand: return "rightCommand"
+        case .leftCommand: return "leftCommand"
         case .rightControl: return "rightControl"
         case .leftControl: return "leftControl"
         case .fnGlobe: return "fnGlobe"
         case .rightOption: return "rightOption"
         case .leftOption: return "leftOption"
         case .rightShift: return "rightShift"
+        case .leftShift: return "leftShift"
         case .capsLock: return "capsLock"
         case .custom(let code): return "custom:\(code)"
         case .chord(let code, let mods): return "chord:\(mods):\(code)"
@@ -202,12 +206,14 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     init?(rawValue: String) {
         switch rawValue {
         case "rightCommand": self = .rightCommand
+        case "leftCommand": self = .leftCommand
         case "rightControl": self = .rightControl
         case "leftControl": self = .leftControl
         case "fnGlobe": self = .fnGlobe
         case "rightOption": self = .rightOption
         case "leftOption": self = .leftOption
         case "rightShift": self = .rightShift
+        case "leftShift": self = .leftShift
         case "capsLock": self = .capsLock
         default:
             if rawValue.hasPrefix("custom:") {
@@ -239,12 +245,14 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     var label: String {
         switch self {
         case .rightCommand: return String(localized: "Right \u{2318}")
+        case .leftCommand: return String(localized: "Left \u{2318}")
         case .rightControl: return String(localized: "Right \u{2303}")
         case .leftControl: return String(localized: "Left \u{2303}")
         case .fnGlobe: return String(localized: "Fn \u{1F310}")
         case .rightOption: return String(localized: "Right \u{2325}")
         case .leftOption: return String(localized: "Left \u{2325}")
         case .rightShift: return String(localized: "Right \u{21E7}")
+        case .leftShift: return String(localized: "Left \u{21E7}")
         case .capsLock: return String(localized: "\u{21EA} Caps Lock")
         case .custom(let code): return Self.keyName(code)
         case .chord(let code, let mods):
@@ -254,12 +262,14 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     var keyCode: UInt16 {
         switch self {
         case .rightCommand: return 54
+        case .leftCommand: return 55
         case .rightControl: return 62
         case .leftControl: return 59
         case .fnGlobe: return 63
         case .rightOption: return 61
         case .leftOption: return 58
         case .rightShift: return 60
+        case .leftShift: return 56
         case .capsLock: return 57
         case .custom(let code): return code
         case .chord(let code, _): return code
@@ -267,11 +277,11 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     }
     var flag: NSEvent.ModifierFlags {
         switch self {
-        case .rightCommand: return .command
+        case .rightCommand, .leftCommand: return .command
         case .rightControl, .leftControl: return .control
         case .fnGlobe: return .function
         case .rightOption, .leftOption: return .option
-        case .rightShift: return .shift
+        case .rightShift, .leftShift: return .shift
         case .capsLock: return .capsLock
         case .custom: return []
         case .chord(_, let mods): return Self.nsFlags(from: mods)
@@ -279,11 +289,11 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     }
     var cgFlag: CGEventFlags {
         switch self {
-        case .rightCommand: return .maskCommand
+        case .rightCommand, .leftCommand: return .maskCommand
         case .rightControl, .leftControl: return .maskControl
         case .fnGlobe: return .maskSecondaryFn
         case .rightOption, .leftOption: return .maskAlternate
-        case .rightShift: return .maskShift
+        case .rightShift, .leftShift: return .maskShift
         case .capsLock: return .maskAlphaShift
         case .custom: return []
         case .chord(_, let mods): return Self.cgFlags(from: mods)
@@ -330,11 +340,11 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     /// Carbon bit for a bare modifier. Zero when the key is not a modifier.
     static func carbonBit(for key: PrimaryTriggerKey) -> UInt32 {
         switch key {
-        case .rightCommand: return KeyCombo.cmd
+        case .rightCommand, .leftCommand: return KeyCombo.cmd
         case .rightControl, .leftControl: return KeyCombo.control
         case .fnGlobe: return KeyCombo.fn
         case .rightOption, .leftOption: return KeyCombo.option
-        case .rightShift: return KeyCombo.shift
+        case .rightShift, .leftShift: return KeyCombo.shift
         case .capsLock, .custom, .chord: return 0
         }
     }

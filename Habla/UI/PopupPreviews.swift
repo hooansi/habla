@@ -35,6 +35,8 @@ struct PreviewChrome: View {
     var size: CGSize
     var alignment: Alignment
     var margin: CGFloat
+    /// Top inset. Nil uses `margin` on all sides.
+    var topMargin: CGFloat? = nil
     var tint: Color?
     var tintStrength: Double
 
@@ -55,7 +57,9 @@ struct PreviewChrome: View {
             .shadow(color: .black.opacity(0.16), radius: 9, y: 3)
             .frame(width: size.width, height: size.height)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-            .padding(margin)
+            .padding(.horizontal, margin)
+            .padding(.top, topMargin ?? margin)
+            .padding(.bottom, margin)
     }
 }
 
@@ -87,7 +91,13 @@ struct DictationPopupPreview: View {
         _cardSize = State(initialValue: CGSize(width: RecordingPanel.panelWidth, height: height))
     }
 
-    private var resolvedBoxHeight: CGFloat { boxHeight ?? (cardSize.height + 2 * RecordingPanel.shadowMargin) }
+    /// Top inset for the in-page copy. The card shadow falls down. The
+    /// top therefore needs less room than the bottom. The title-to-card
+    /// gap then reads the same as the card-to-next-row gap. A fixed box
+    /// keeps the full margin on all sides.
+    private var topMargin: CGFloat { boxHeight == nil ? 10 : RecordingPanel.shadowMargin }
+
+    private var resolvedBoxHeight: CGFloat { boxHeight ?? (cardSize.height + topMargin + RecordingPanel.shadowMargin) }
     @State private var preview: DictationController?
     @State private var driver: Task<Void, Never>?
     @State private var cardSize: CGSize
@@ -114,9 +124,9 @@ struct DictationPopupPreview: View {
             if let preview, demoPhase != .idle {
                 ZStack {
                     PreviewChrome(size: cardSize, alignment: settings.panelPosition.cardAlignment,
-                                  margin: RecordingPanel.shadowMargin, tint: tint, tintStrength: settings.panelTintStrength)
+                                  margin: RecordingPanel.shadowMargin, topMargin: topMargin, tint: tint, tintStrength: settings.panelTintStrength)
                     RecordingPanelView(controller: preview, settings: settings,
-                                       width: RecordingPanel.panelWidth, margin: RecordingPanel.shadowMargin,
+                                       width: RecordingPanel.panelWidth, margin: RecordingPanel.shadowMargin, topMargin: topMargin,
                                        onCardSize: { size in
                                            // The panel spring. Chrome, box, and rows move as one.
                                            if size.width > 1, size.height > 1 {
@@ -150,9 +160,9 @@ struct DictationPopupPreview: View {
         let margin = RecordingPanel.shadowMargin
         let cardTop: CGFloat
         switch settings.panelPosition.cardAlignment.vertical {
-        case .top: cardTop = margin
+        case .top: cardTop = topMargin
         case .bottom: cardTop = boxHeight - margin - cardSize.height
-        default: cardTop = (boxHeight - cardSize.height) / 2
+        default: cardTop = topMargin + (boxHeight - topMargin - margin - cardSize.height) / 2
         }
         let ringY = cardTop + 11 * (RecordingPanel.panelWidth / 380) + 18
         return UnitPoint(x: 0.5, y: min(max(ringY / boxHeight, 0), 1))

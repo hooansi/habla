@@ -72,12 +72,18 @@ final class TriggerChordCaptureTests: XCTestCase {
         XCTAssertEqual(capture.handleKeyDown(keyCode: 53, carbonModifiers: KeyCombo.option), .cancel)
     }
 
-    func testLeftCommandAloneDoesNotCommit() {
+    func testBareLeftCommandCommitsOnRelease() {
         var capture = TriggerChordCapture()
-        let held = capture.handleFlags(keyCode: 55, modifierDown: false, carbonModifiers: KeyCombo.cmd)
-        XCTAssertEqual(held, .preview("\u{2318}\u{2026}"))
+        _ = capture.handleFlags(keyCode: 55, modifierDown: true, carbonModifiers: KeyCombo.cmd)
         let released = capture.handleFlags(keyCode: 55, modifierDown: false, carbonModifiers: 0)
-        XCTAssertEqual(released, .flash(TriggerChordCapture.hint))
+        XCTAssertEqual(released, .commit(.leftCommand))
+    }
+
+    func testBareLeftShiftCommitsOnRelease() {
+        var capture = TriggerChordCapture()
+        _ = capture.handleFlags(keyCode: 56, modifierDown: true, carbonModifiers: KeyCombo.shift)
+        let released = capture.handleFlags(keyCode: 56, modifierDown: false, carbonModifiers: 0)
+        XCTAssertEqual(released, .commit(.leftShift))
     }
 
     func testCapsLockCommitsImmediately() {

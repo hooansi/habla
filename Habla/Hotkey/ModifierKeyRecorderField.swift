@@ -54,7 +54,6 @@ struct TriggerChordCapture {
             }
             return .preview(Self.previewText(lone: lone, modifiers: carbonModifiers))
         }
-        // Left Command, Left Shift, and the other keys this app cannot watch alone.
         if carbonModifiers != 0 {
             mixed = true
             lone = nil
