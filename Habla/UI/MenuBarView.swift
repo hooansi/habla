@@ -426,7 +426,7 @@ struct MenuBarView: View {
         VStack(spacing: 12) {
             hairline
             HStack(spacing: 4) {
-                footerButton(String(localized: "Open window"), icon: "macwindow") { openMainWindow(destination: .yapShowHome) }
+                footerButton(String(localized: "Open window"), icon: "arrow.up.forward.app") { openMainWindow(destination: .yapShowHome) }
                 footerButton(String(localized: "Settings"), icon: "gearshape") { openMainWindow(destination: .yapShowSettings) }
                 Spacer()
                 footerButton(String(localized: "Quit Habla"), icon: "power") { NSApplication.shared.terminate(nil) }
@@ -459,7 +459,7 @@ private struct FooterLink: View {
             HStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(hovering ? NothingColor.ink : NothingColor.soft)
+                    .foregroundStyle(NothingColor.ink)
                 Text(title)
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
