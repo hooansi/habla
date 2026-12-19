@@ -54,7 +54,6 @@ struct TriggerChordCapture {
             }
             return .preview(Self.previewText(lone: lone, modifiers: carbonModifiers))
         }
-        // Left Command, Left Shift, and the other keys this app cannot watch alone.
         if carbonModifiers != 0 {
             mixed = true
             lone = nil
@@ -84,7 +83,7 @@ struct TriggerChordCapture {
         return prefix + "\u{2026}"
     }
 
-    static let hint = String(localized: "Hold it and press a key, or tap Right \u{2318}, Fn, or Caps Lock")
+    static let hint = String(localized: "Press one key, or a shortcut")
 }
 
 /// THE RECORDING SESSION LIVES HERE, NOT IN THE VIEW. SwiftUI freely destroys and
