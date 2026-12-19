@@ -6,6 +6,7 @@ entries are the upstream history of the original app by Ryleigh Newman.
 ## Unreleased
 
 - The dictation key and the Quick Edit key can be one key, such as Left Command or Left Shift. A combination still works
+- Return in the Words draft fields adds the substitution. A missing Replace with field beeps and marks that field. After a successful add, focus returns to Heard
 
 ## Fork v0.1.2
 

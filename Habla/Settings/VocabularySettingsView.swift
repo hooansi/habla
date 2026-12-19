@@ -415,6 +415,9 @@ struct AddReplacementRow: View {
     @State private var to = ""
     @State private var wholeWord = true
     @State private var caseSensitive = false
+    @State private var invalid: DraftField?
+    @State private var focusField: DraftField?
+    @State private var focusSeq = 0
 
     /// True when the committed Heard text holds a non-space word.
     /// The Add button and the add action read this one predicate.
@@ -422,28 +425,63 @@ struct AddReplacementRow: View {
         !heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    enum DraftField: Equatable { case heard, replacement }
+
+    enum DraftSubmit: Equatable {
+        case add(heard: String, replacement: String)
+        case missing(DraftField)
+    }
+
+    static func draftSubmit(heard: String, replacement: String) -> DraftSubmit {
+        let heard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replacement = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !canAdd(heard: heard) { return .missing(.heard) }
+        if replacement.isEmpty { return .missing(.replacement) }
+        return .add(heard: heard, replacement: replacement)
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            CommittingField(text: $from, prompt: String(localized: "Heard"))
+            CommittingField(text: $from, prompt: String(localized: "Heard"),
+                            onSubmit: submit, focusID: focusField == .heard ? focusSeq : 0)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
+                .overlay(invalidStroke(.heard))
             Image(systemName: "arrow.right").foregroundStyle(NothingColor.faint).font(.system(size: 10))
-            CommittingField(text: $to, prompt: String(localized: "Replace with"))
+            CommittingField(text: $to, prompt: String(localized: "Replace with"),
+                            onSubmit: submit, focusID: focusField == .replacement ? focusSeq : 0)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .innerWell(radius: 7)
+                .overlay(invalidStroke(.replacement))
             Toggle("Whole word", isOn: $wholeWord).toggleStyle(.checkbox).controlSize(.small)
             Toggle("Case", isOn: $caseSensitive).toggleStyle(.checkbox).controlSize(.small)
-            Button("Add") {
-                let f = from.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard Self.canAdd(heard: f) else { return }
-                if onAdd(Replacement(from: f, to: to, caseSensitive: caseSensitive, wholeWord: wholeWord)) {
-                    from = ""; to = ""
-                }
-            }
-            .buttonStyle(FlatSmallButtonStyle())
-            .disabled(!Self.canAdd(heard: from))
+            Button("Add", action: submit)
+                .buttonStyle(FlatSmallButtonStyle())
+                .disabled(!Self.canAdd(heard: from))
         }
         .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+        .onChange(of: from) { _, _ in invalid = nil }
+        .onChange(of: to) { _, _ in invalid = nil }
+    }
+
+    private func invalidStroke(_ field: DraftField) -> some View {
+        let marked = invalid == field
+        return RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(marked ? NothingColor.alert : Color.clear, lineWidth: marked ? 1.5 : 0)
+    }
+
+    private func submit() {
+        switch Self.draftSubmit(heard: from, replacement: to) {
+        case .missing(let field):
+            NSSound.beep()
+            invalid = field
+            focusField = field; focusSeq += 1
+        case .add(let heard, let replacement):
+            if onAdd(Replacement(from: heard, to: replacement, caseSensitive: caseSensitive, wholeWord: wholeWord)) {
+                from = ""; to = ""; invalid = nil
+                focusField = .heard; focusSeq += 1
+            }
+        }
     }
 }
 
@@ -455,6 +493,7 @@ struct CommittingField: NSViewRepresentable {
     @Binding var text: String
     var prompt: String
     var onSubmit: (() -> Void)?
+    var focusID: Int = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -480,10 +519,24 @@ struct CommittingField: NSViewRepresentable {
     func updateNSView(_ nsView: CommittingTextField, context: Context) {
         context.coordinator.parent = self
         if nsView.stringValue != text { nsView.stringValue = text }
+        nsView.placeholderString = prompt
+        if onSubmit != nil {
+            nsView.target = context.coordinator
+            nsView.action = #selector(Coordinator.submit(_:))
+        }
+        if focusID != context.coordinator.lastFocusID {
+            context.coordinator.lastFocusID = focusID
+            if focusID > 0 {
+                DispatchQueue.main.async {
+                    nsView.window?.makeFirstResponder(nsView)
+                }
+            }
+        }
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: CommittingField
+        var lastFocusID = 0
 
         init(_ parent: CommittingField) { self.parent = parent }
 

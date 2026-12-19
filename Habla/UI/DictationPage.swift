@@ -8,7 +8,7 @@ struct DictationSections: View {
 
     var body: some View {
         @Bindable var settings = state.settings
-        VStack(alignment: .leading, spacing: Space.l) {
+        LazyVStack(alignment: .leading, spacing: Space.l) {
                 CardSection("Keys") {
                     AdaptiveRow {
                         HStack(spacing: 8) {

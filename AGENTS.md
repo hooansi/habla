@@ -37,6 +37,15 @@ Why: `FORK.md`, section "Why the permission prompts repeat".
   guard `HablaTests/ModelCatalogTests.swift`. Read the code for the
   values. Do not copy values into docs.
 
+## Visual changes: no tests
+
+Do not add tests for changes that only move pixels: spacing, margins,
+padding, alignment, colors, and other look-and-feel values. A source
+pin only reads the constant back. It proves nothing about the look.
+The only real test is a screenshot test, and this repo does not use
+screenshot tests. Verify a visual change with before and after
+screenshots in the VM instead. See "PR screenshots" below.
+
 ## PR screenshots: attach, never commit
 
 Save each shot to `/tmp`. Attach with `gh --attach`. Delete the

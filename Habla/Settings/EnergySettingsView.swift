@@ -10,7 +10,7 @@ struct EnergySettingsView: View {
     var body: some View {
         @Bindable var settings = state.settings
         ScrollView {
-            VStack(alignment: .leading, spacing: Metrics.gap) {
+            LazyVStack(alignment: .leading, spacing: Metrics.gap) {
                 CardSection("This Mac") {
                     HStack(alignment: .top, spacing: 10) {
                         specColumn

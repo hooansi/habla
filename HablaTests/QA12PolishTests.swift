@@ -43,6 +43,17 @@ final class QA12PolishTests: XCTestCase {
         XCTAssertTrue(AddReplacementRow.canAdd(heard: "0"))
     }
 
+    /// Return and Add need both draft fields. A filled Heard field
+    /// with a blank Replace with field is the missing-replacement case.
+    func testDraftSubmitRequiresHeardAndReplacement() {
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "", replacement: ""), .missing(.heard))
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "   ", replacement: "Hair"), .missing(.heard))
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "hair", replacement: ""), .missing(.replacement))
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "hair", replacement: "   "), .missing(.replacement))
+        XCTAssertEqual(AddReplacementRow.draftSubmit(heard: "  hair  ", replacement: "  Hair  "),
+                       .add(heard: "hair", replacement: "Hair"))
+    }
+
     /// An accessibility value write on the draft field must commit
     /// the same value a keystroke commits. The bridge writes through
     /// the accessibility value setter, so the field hook receives it.

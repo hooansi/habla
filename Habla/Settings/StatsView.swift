@@ -18,7 +18,7 @@ struct StatsView: View {
             header(stats)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: Metrics.gap) {
+                LazyVStack(alignment: .leading, spacing: Metrics.gap) {
                     tiles(stats)
                     EnergyCard(state: state)
                     if stats.count > 0 {

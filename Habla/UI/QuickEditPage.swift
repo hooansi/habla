@@ -9,7 +9,7 @@ struct QuickEditSections: View {
 
     var body: some View {
         @Bindable var settings = state.settings
-        VStack(alignment: .leading, spacing: Space.l) {
+        LazyVStack(alignment: .leading, spacing: Space.l) {
                 CardSection("How it works", subtitle: "Select text anywhere, press your Quick Edit key, and say the change.") {
                     QuickEditTutorial.QuickEditDemo()
                     Caption("Works with rewrites (\u{201C}make this formal\u{201D}), fixes (\u{201C}capitalize this\u{201D}), and \u{201C}add this to my dictionary\u{201D} to teach spellings forever.")

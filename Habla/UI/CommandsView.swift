@@ -122,7 +122,7 @@ struct CommandsView: View {
         let all = state.commands.commands(in: category)
         let query = searchText.trimmingCharacters(in: .whitespaces)
         let items = Self.filteredCommands(all, query: query)
-        return VStack(alignment: .leading, spacing: 8) {
+        return LazyVStack(alignment: .leading, spacing: 8) {
             if items.isEmpty {
                 Caption(query.isEmpty
                         ? "No \(category.label.lowercased()) commands yet. Add one below."
