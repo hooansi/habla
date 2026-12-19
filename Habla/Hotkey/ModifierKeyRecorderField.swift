@@ -83,7 +83,7 @@ struct TriggerChordCapture {
         return prefix + "\u{2026}"
     }
 
-    static let hint = String(localized: "Press one key, or a shortcut")
+    static let hint = String(localized: "One key, or a shortcut")
 }
 
 /// THE RECORDING SESSION LIVES HERE, NOT IN THE VIEW. SwiftUI freely destroys and
@@ -254,6 +254,14 @@ struct ModifierKeyRecorderField: NSViewRepresentable {
         nsView.onTurnOff = onTurnOff
         nsView.updateAppearance()
     }
+
+    // Take the size SwiftUI gives. Do not report the text width. A long armed
+    // or flash text once grew the field past the card and the window edge.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ModifierRecorderNSView, context: Context) -> CGSize? {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 156
+        let height = proposal.height.flatMap { $0.isFinite ? $0 : nil } ?? 24
+        return CGSize(width: width, height: height)
+    }
 }
 
 final class ModifierRecorderNSView: NSView {
@@ -271,6 +279,9 @@ final class ModifierRecorderNSView: NSView {
         label.alignment = .center
         label.font = .systemFont(ofSize: 12, weight: .medium)
         label.lineBreakMode = .byTruncatingTail
+        // Truncate a long text in place. Do not push the field wider.
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([
