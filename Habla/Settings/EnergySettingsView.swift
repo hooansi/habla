@@ -9,51 +9,56 @@ struct EnergySettingsView: View {
 
     var body: some View {
         @Bindable var settings = state.settings
-        SettingsPage {
-            CardSection("This Mac") {
-                HStack(alignment: .top, spacing: 10) {
-                    specColumn
-                    Spacer(minLength: 12)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Metrics.gap) {
+                CardSection("This Mac") {
+                    HStack(alignment: .top, spacing: 10) {
+                        specColumn
+                        Spacer(minLength: 12)
+                    }
+                    .padding(10)
+                    .innerWell(radius: Metrics.innerRadius)
                 }
-                .padding(10)
-                .innerWell(radius: Metrics.innerRadius)
-            }
 
-            CardSection("Memory") {
-                Picker("Keep models in memory", selection: $settings.modelCooldownSeconds) {
-                    Text("Only while dictating").tag(0)
-                    Text("10 seconds after use").tag(10)
-                    Text("30 seconds after use").tag(30)
-                    Text("2 minutes after use").tag(120)
-                    Text("15 minutes after use").tag(900)
-                    Text("Until quit").tag(-1)
+                CardSection("Memory") {
+                    Picker("Keep models in memory", selection: $settings.modelCooldownSeconds) {
+                        Text("Only while dictating").tag(0)
+                        Text("10 seconds after use").tag(10)
+                        Text("30 seconds after use").tag(30)
+                        Text("2 minutes after use").tag(120)
+                        Text("15 minutes after use").tag(900)
+                        Text("Until quit").tag(-1)
+                    }
+                    Caption("Loaded speech and AI models answer instantly but hold memory. Unloading sooner saves energy and memory; the next dictation after an unload takes a few extra seconds while the model reloads. \u{201C}Only while dictating\u{201D} is the deepest saver.")
                 }
-                Caption("Loaded speech and AI models answer instantly but hold memory. Unloading sooner saves energy and memory; the next dictation after an unload takes a few extra seconds while the model reloads. \u{201C}Only while dictating\u{201D} is the deepest saver.")
-            }
 
-            CardSection("Adaptive models",
-                        subtitle: "Run different models depending on whether this Mac is plugged in") {
-                Toggle("Switch models with the power source", isOn: $settings.energyAdaptive)
-                    .toggleStyle(.switch).controlSize(.small)
-                    .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
-                if settings.energyAdaptive {
-                    adaptiveGroup(title: String(localized: "Dictation model"),
-                                  subtitle: String(localized: "Turns your voice into words"),
-                                  options: speechOptions,
-                                  plugged: $settings.speechModelPluggedID,
-                                  battery: $settings.speechModelBatteryID)
+                CardSection("Adaptive models",
+                            subtitle: "Run different models depending on whether this Mac is plugged in") {
+                    Toggle("Switch models with the power source", isOn: $settings.energyAdaptive)
+                        .toggleStyle(.switch).controlSize(.small)
+                        .font(NothingFont.ui(13.5, weight: .medium)).foregroundStyle(NothingColor.ink)
+                    if settings.energyAdaptive {
+                        adaptiveGroup(title: String(localized: "Dictation model"),
+                                      subtitle: String(localized: "Turns your voice into words"),
+                                      options: speechOptions,
+                                      plugged: $settings.speechModelPluggedID,
+                                      battery: $settings.speechModelBatteryID)
 
-                    FlatHairline().padding(.vertical, 2)
+                        FlatHairline().padding(.vertical, 2)
 
-                    adaptiveGroup(title: String(localized: "Cleanup model"),
-                                  subtitle: String(localized: "Turns those words into finished text"),
-                                  options: cleanupOptions,
-                                  plugged: $settings.languageModelPluggedID,
-                                  battery: $settings.languageModelBatteryID)
+                        adaptiveGroup(title: String(localized: "Cleanup model"),
+                                      subtitle: String(localized: "Turns those words into finished text"),
+                                      options: cleanupOptions,
+                                      plugged: $settings.languageModelPluggedID,
+                                      battery: $settings.languageModelBatteryID)
 
-                    Caption("Each mode can also carry its own models in its editor - a mode's choice wins over these defaults.")
+                        Caption("Each mode can also carry its own models in its editor - a mode's choice wins over these defaults.")
+                    }
                 }
             }
+            .padding(20)
+            .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
     }
 
