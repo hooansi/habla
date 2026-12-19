@@ -179,8 +179,10 @@ struct SettingsPage<Content: View>: View {
         // rest, washing the mode editor title, subtitle, and Use This Mode
         // button to near-invisible (QA3 048/071). Content cuts clean at the
         // pane top, like every other page.
+        // Lazy stack: build each card only as it nears the view. A plain
+        // stack builds each card at once, and the General tab holds ten.
         ScrollView {
-            VStack(alignment: .leading, spacing: Metrics.gap) { content() }
+            LazyVStack(alignment: .leading, spacing: Metrics.gap) { content() }
                 .padding(20)
                 .frame(maxWidth: Metrics.pageWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
