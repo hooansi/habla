@@ -117,9 +117,7 @@ struct MenuBarView: View {
                     let switchable = controller.switchableModes
                     Section("Press its number while dictating:") {
                         ForEach(Array(switchable.prefix(9).enumerated()), id: \.element.id) { index, mode in
-                            let isAuto = mode.id == BuiltInModes.auto.id
-                            let isCurrent = isAuto ? state.settings.autoContextMode
-                                                   : (!state.settings.autoContextMode && mode.id == state.settings.activeModeID)
+                            let isCurrent = mode.id == state.settings.activeModeID
                             Button {
                                 controller.selectMode(mode)
                             } label: {

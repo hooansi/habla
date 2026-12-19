@@ -124,11 +124,6 @@ final class DictationController {
     private(set) var statusDetail: String?
     /// True while recording is held (phase stays `.recording`, but audio is dropped).
     private(set) var isPaused = false
-    /// Auto mode: a mid-dictation digit pick suspends auto routing for THIS session only.
-    private var sessionAutoSuspended = false
-    /// True when the frontmost app has an explicit mode binding: the binding wins
-    /// over Auto routing for this session (QA4 M3).
-    private var sessionAppBindingWins = false
     /// Live typing (experimental): when this session qualifies, newly FINALIZED words are typed
     /// at the cursor while dictation continues. `liveTypedText` is everything already typed, so
     /// finish() can deliver only the remainder and can never duplicate what's on screen.
@@ -203,7 +198,6 @@ final class DictationController {
     private var sessionWhisperSeconds: Double?
     private var sessionCleanupSeconds: Double?
     private var sessionDeliverySeconds: Double?
-    private var sessionAutoVerdict: String?
     /// True when the dictation began with Habla itself frontmost - delivery falls back to the
     /// clipboard (see beginRecording for the crash rationale).
     private var sessionStartedFromSelf = false
@@ -309,7 +303,7 @@ final class DictationController {
         self.permissions = permissions
         self.models = models
         let mode = modeStore.mode(withID: settings.activeModeID) ?? BuiltInModes.raw
-        self.activeMode = Self.restingMode(autoContextMode: settings.autoContextMode, stored: mode)
+        self.activeMode = mode
         self.sessionMode = mode
     }
 
@@ -370,46 +364,30 @@ final class DictationController {
 
     // MARK: Mode selection
 
-    /// The mode every surface names at rest. With Auto routing on, "Auto" IS
-    /// the active mode as far as the UI is concerned; the stored
-    /// activeModeID keeps the user's last real mode for when Auto turns off.
-    /// A running session may name its resolved mode instead (per-app
+    /// The mode every surface names at rest: the stored active mode. A
+    /// running session may name its resolved mode instead (per-app
     /// override, one-off switch); idle always returns here, so the header,
     /// panel, and popover agree at rest and after relaunch.
-    static func restingMode(autoContextMode: Bool, stored: Mode) -> Mode {
-        autoContextMode ? BuiltInModes.auto : stored
-    }
-
     private func restoreRestingMode() {
-        activeMode = Self.restingMode(
-            autoContextMode: settings.autoContextMode,
-            stored: modeStore.mode(withID: settings.activeModeID) ?? BuiltInModes.raw)
+        activeMode = modeStore.mode(withID: settings.activeModeID) ?? BuiltInModes.raw
     }
 
     func refreshActiveMode() {
         restoreRestingMode()
-        if !settings.autoContextMode, settings.aiCleanupEnabled, activeMode.usesAI {
+        if settings.aiCleanupEnabled, activeMode.usesAI {
             aiTransformer.prewarm(instructions: activeMode.instructions)
         }
     }
 
-    /// Deliberate selection (menus, panel): picking Auto turns Auto routing on; picking any real
-    /// mode is an explicit manual choice, so Auto routing turns off.
+    /// Deliberate selection (menus, panel).
     func selectMode(_ mode: Mode) {
-        if mode.id == BuiltInModes.auto.id {
-            settings.autoContextMode = true
-        } else {
-            settings.autoContextMode = false
-            settings.activeModeID = mode.id
-        }
+        settings.activeModeID = mode.id
         refreshActiveMode()
     }
 
-    /// Modes offered by the panel / switcher (engaged only). When Auto mode is enabled it takes
-    /// slot 1 everywhere (digit keys, menu bar numbering); everything else shifts down. When it's
-    /// off it disappears from switchers but stays available on the Modes page and in Settings.
+    /// Modes offered by the panel / switcher (engaged only).
     var switchableModes: [Mode] {
-        (settings.autoContextMode ? [BuiltInModes.auto] : []) + modeStore.allModes.filter(\.isEngaged)
+        modeStore.allModes.filter(\.isEngaged)
     }
 
     /// Switch modes from the floating panel, mid-dictation included: the in-flight session
@@ -417,19 +395,6 @@ final class DictationController {
     /// and language can't change mid-session; they apply from the next dictation.)
     func switchMode(_ mode: Mode) {
         guard !isPreviewInstance else { return }   // preview panels are inert
-        // Mid-dictation, with Auto on, a digit pick is a ONE-OFF override: this session uses the
-        // chosen mode, Auto stays on for the next dictation. Digit 1 (Auto) restores routing.
-        if isBusy, settings.autoContextMode {
-            if mode.id == BuiltInModes.auto.id {
-                sessionAutoSuspended = false
-                activeMode = BuiltInModes.auto
-            } else {
-                sessionAutoSuspended = true
-                sessionMode = mode
-                activeMode = mode
-            }
-            return
-        }
         selectMode(mode)
         if isBusy { sessionMode = mode }
     }
@@ -540,11 +505,7 @@ final class DictationController {
                                           appBundleID: bundleID,
                                           overrides: settings.perAppModeOverrides)
         sessionMode = mode
-        sessionAutoSuspended = false
-        sessionAppBindingWins = !modeStore.autoRoutingApplies(autoContextMode: settings.autoContextMode,
-                                                              appBundleID: bundleID,
-                                                              overrides: settings.perAppModeOverrides)
-        // Live typing now arms for EVERY insert-at-cursor session, including AI and Auto modes
+        // Live typing now arms for EVERY insert-at-cursor session, including AI modes
         // (the old raw-only gate made the toggle appear to do nothing for anyone using Auto).
         // For AI sessions the stream is typed live and finish() reconciles: when cleanup changed
         // the text, the typed stream is backspaced away and the final version delivered.
@@ -552,24 +513,20 @@ final class DictationController {
         sessionLiveTyping = settings.liveTyping && settings.autoInsert
             && mode.outputTarget == .insertAtCursor
             && !sessionStartedFromSelf && AXIsProcessTrusted()
-        if sessionLiveTyping { yapdiag("live typing: armed for this session (AI=\(mode.usesAI || settings.autoContextMode))") }
-        // With Auto routing on, the UI keeps saying "Auto"; sessionMode stays the resolved real
-        // mode as the routing fallback. An explicit app binding wins over Auto, so the
-        // UI names the bound mode instead.
-        activeMode = (settings.autoContextMode && !sessionAppBindingWins) ? BuiltInModes.auto : mode
+        if sessionLiveTyping { yapdiag("live typing: armed for this session (AI=\(mode.usesAI))") }
+        activeMode = mode
         sessionBundleID = bundleID
         // Selected-text is a synchronous Accessibility IPC that can stall on a busy target
         // app; read it off the main actor so it never delays the start of recording.
         context = TransformContext(
             appName: appName,
             selectedText: nil,
-            clipboard: mode.includeClipboard ? NSPasteboard.general.string(forType: .string) : nil,
-            userName: settings.userName)
+            clipboard: mode.includeClipboard ? NSPasteboard.general.string(forType: .string) : nil)
 
         // If this session's cleanup runs on a GGUF, start loading it NOW, in parallel with the
         // recording, so the model is warm by the time transcription finishes. Loading at app
         // launch instead kept ~2GB resident for users who never touch an AI mode.
-        if settings.aiCleanupEnabled, mode.usesAI || settings.autoContextMode {
+        if settings.aiCleanupEnabled, mode.usesAI {
             let cleanupID = resolvedLanguageModelID(for: mode)
             if cleanupID != "apple", let cleanupModel = models.model(id: cleanupID),
                cleanupModel.runtime == .llamaCpp,
@@ -649,7 +606,6 @@ final class DictationController {
         sessionWhisperSeconds = nil
         sessionCleanupSeconds = nil
         sessionDeliverySeconds = nil
-        sessionAutoVerdict = nil
         Phase.sessionSeed &+= 1   // fresh fun-label variation each dictation
         // Muffle always, with one exception: a live call. It applies on
         // any output and with any mic, Mac mic included. Playback never
@@ -692,7 +648,7 @@ final class DictationController {
             onPresentPanel?()
         }
 
-        if mode.includeSelectedText || settings.autoContextMode {
+        if mode.includeSelectedText {
             let sid = sessionID
             Task.detached(priority: .userInitiated) { [weak self] in
                 let selected = AccessibilityReader.focusedSelectedText()
@@ -1040,11 +996,6 @@ final class DictationController {
             // If the speech model still has to load (cold Whisper context), say so - a slow first
             // transcribe used to look frozen. An engine with nothing to load reports nil.
             statusDetail = engine.modelLoadingDetail
-            // OVERLAP: classify the committed prefix beside the tail decode (see
-            // startEarlyVerdict). The verdict point below re-runs the deterministic
-            // stages on the FULL text and only consumes this task when they still
-            // don't settle it - a trailing directive or sign-off still wins.
-            let earlyVerdict = startEarlyVerdict(engine: engine)
             do {
                 // STAGE STOPWATCH: one line per stage so "where did the time go" is
                 // answerable from the diagnostics alone.
@@ -1070,7 +1021,6 @@ final class DictationController {
                     yapdiag(String(format: "silence gate: no raw voice evidence (peak %.4f floor %.4f peak92 %.4f active %.1fs duration %.1fs densest %.2fs); transcription skipped",
                                      rawStats.peak, rawStats.floor, rawStats.peak92, rawStats.activeSeconds,
                                      rawStats.durationSeconds, rawStats.densestWindowActiveSeconds))
-                    earlyVerdict?.cancel()
                     // Detached, never awaited (QA5 B1): preview teardown can
                     // stall for minutes behind a slow decode in a VM, and
                     // the gated finish below must still run - it records
@@ -1098,14 +1048,12 @@ final class DictationController {
                     case .timedOut:
                         yapdiag(String(format: "stage: whisper TIMED OUT after %.0fs on a %.1fs clip; transcription abandoned, decode aborted", budget, clipSeconds))
                         transcriptionAbandoned = true
-                        earlyVerdict?.cancel()
-                        Task { await engine.cancel() }
+                            Task { await engine.cancel() }
                         raw = ""
                     case .cancelled:
                         yapdiag("stage: whisper cancelled by caller; transcription abandoned, decode aborted")
                         transcriptionAbandoned = true
-                        earlyVerdict?.cancel()
-                        Task { await engine.cancel() }
+                            Task { await engine.cancel() }
                         raw = ""
                     case .failed(let error):
                         throw error
@@ -1123,102 +1071,11 @@ final class DictationController {
                 // them, so a verification code lands in its field cleanly.
                 if let code = SpokenDigits.collapse(raw) {
                     yapdiag("digits: \(code.count) spoken digits -> \(code)")
-                    earlyVerdict?.cancel()
-                    sessionAutoVerdict = nil
                     await finish(sid: sid, raw: raw, final: code)
                     return
                 }
 
-                // AUTO MODE: pick the post-processor from what was said, where it's going, and
-                // how the user asked. Signals, cheapest first: trailing spoken directive ->
-                // heuristic text screen -> destination-app bias -> one-word AI tiebreak.
-                var source = raw
-                // Post-transcription analysis (the whole mode/AI system) is the master switch.
-                // OFF = extremely rapid transcription: no Auto routing, no cleanup, raw verbatim.
-                if settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended,
-                   !sessionAppBindingWins,
-                   !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    var extras: [String] = []
-
-                    // Trailing spoken directive ("... make that formal") is a command, not content.
-                    if let (stripped, directive) = AutoContext.extractDirective(source) {
-                        source = stripped
-                        extras.append(directive)
-                        yapdiag("auto: directive=\(directive)")
-                    }
-
-                    let verdict: AutoContext.Verdict
-                    if let quick = AutoContext.screen(source) {
-                        verdict = quick
-                    } else if let bias = AutoContext.destinationBias(bundleID: sessionBundleID) {
-                        verdict = bias
-                        yapdiag("auto: destination bias from \(sessionBundleID ?? "?")")
-                    } else {
-                        setPhase(.transforming)
-                        statusDetail = String(localized: "Reading the room…")
-                        // The early task (started before the tail decode) classified the
-                        // same first 400 characters this call would read; take its answer.
-                        if let earlyVerdict {
-                            verdict = await earlyVerdict.value
-                            yapdiag("auto: verdict from early classify")
-                        } else {
-                            verdict = await classifyForAutoMode(source)
-                        }
-                        statusDetail = nil
-                    }
-                    guard sid == sessionID else { return }
-
-                    var chosen: Mode
-                    switch verdict {
-                    case .email:   chosen = modeStore.mode(withID: BuiltInModes.email.id) ?? BuiltInModes.email
-                    case .message: chosen = modeStore.mode(withID: BuiltInModes.rawTranscriptionID) ?? BuiltInModes.raw
-                    case .note:    chosen = modeStore.mode(withID: BuiltInModes.note.id) ?? BuiltInModes.note
-                    case .code:    chosen = modeStore.mode(withID: BuiltInModes.code.id) ?? BuiltInModes.code
-                    case .cleanup:
-                        // Auto's default pass repairs the transcript, it does NOT edit the user's
-                        // voice: Clean Up's rewrite instructions are replaced with a conservative
-                        // fix-what-was-misheard prompt.
-                        chosen = modeStore.mode(withID: BuiltInModes.clean.id) ?? BuiltInModes.clean
-                        chosen.instructions = AutoContext.conservativeCleanup
-                    }
-                    // The thinking pipeline, narrated: the pop-up says WHAT Auto detected and
-                    // what it's doing about it, instead of a generic "cleaning up".
-                    switch verdict {
-                    case .email:   statusDetail = String(localized: "Email detected - formatting and signing\u{2026}")
-                    case .message: statusDetail = String(localized: "Casual message detected - keeping it as spoken\u{2026}")
-                    case .note:    statusDetail = String(localized: "Note detected - structuring it\u{2026}")
-                    case .code:    statusDetail = String(localized: "Code comment detected - formatting for code\u{2026}")
-                    case .cleanup: statusDetail = String(localized: "Cleaning up what was misheard - nothing rewritten\u{2026}")
-                    }
-
-                    // Formatting verdicts may change LAYOUT, never the user's wording or tone -
-                    // unless the user explicitly spoke a directive, which takes precedence.
-                    if verdict != .message, extras.isEmpty {
-                        extras.append(AutoContext.preserveGuard)
-                    }
-
-                    // Letter-shaped text: carry the recipient into the formatting.
-                    if verdict == .email, let name = AutoContext.recipient(in: source) {
-                        extras.append("The recipient's name is \(name). Address them naturally.")
-                    }
-                    // A directive forces an AI pass even when the base verdict keeps words as spoken.
-                    if !extras.isEmpty, !chosen.usesAI {
-                        chosen = modeStore.mode(withID: BuiltInModes.clean.id) ?? BuiltInModes.clean
-                    }
-                    if chosen.usesAI {
-                        chosen.includeSelectedText = true   // reply context captured at record start
-                        extras.append("Write in the same language the user dictated. Do not translate.")
-                        if context.selectedText?.isEmpty == false {
-                            extras.append("The user is replying to the text they had selected (provided as reference). Write their message accordingly; output ONLY their message.")
-                        }
-                        chosen.instructions += "\n" + extras.map { "- " + $0 }.joined(separator: "\n")
-                    }
-                    sessionAutoVerdict = verdict.rawValue
-                    yapdiag("auto: verdict=\(verdict.rawValue) mode=\(chosen.name) extras=\(extras.count) replyCtx=\(context.selectedText?.count ?? 0)")
-                    sessionMode = chosen
-                }
-
-                var text = vocabulary.apply(to: source, dictionaryIDs: sessionMode.dictionaryIDs)
+                var text = vocabulary.apply(to: raw, dictionaryIDs: sessionMode.dictionaryIDs)
                 // Spoken punctuation resolves BEFORE cleanup: the model sees "working now?"
                 // rather than the words "question mark", which it treated as filler and
                 // deleted (the "?" then never appeared). Everything else runs after.
@@ -1255,7 +1112,6 @@ final class DictationController {
                 await finish(sid: sid, raw: raw, final: text, silenceGateTripped: silenceGateTripped,
                              transcriptionAbandoned: transcriptionAbandoned)
             } catch {
-                earlyVerdict?.cancel()
                 yapdiag("stop: THREW \(error)")
                 guard sid == sessionID else { return }
                 self.engine = nil
@@ -1719,10 +1575,6 @@ final class DictationController {
 
     private func finish(sid: Int, raw: String, final text: String, silenceGateTripped: Bool = false,
                         transcriptionAbandoned: Bool = false) async {
-        // The user's own name, spelled the way they gave it, wins over the recognizer's guess
-        // in a sign-off - in every mode, including raw transcription.
-        let text = settings.userName.trimmingCharacters(in: .whitespaces).isEmpty
-            ? text : Self.fixSignOffName(in: text, userName: settings.userName)
         yapdiag("finish: text.len=\(text.count) autoInsert=\(settings.autoInsert)")
         guard sid == sessionID else { return }   // cancelled: do not insert or record
         // No Inserting stage: delivery prep keeps the transcribing/cleaning
@@ -1799,7 +1651,6 @@ final class DictationController {
                         whisperSeconds: sessionWhisperSeconds,
                         cleanupSeconds: sessionCleanupSeconds,
                         deliverySeconds: nil,
-                        autoVerdict: sessionAutoVerdict,
                         deliveredAt: Date())
                     : nil
                 presentReview(text, target: target, record: reviewRecord)
@@ -2087,7 +1938,6 @@ final class DictationController {
                 whisperSeconds: sessionWhisperSeconds,
                 cleanupSeconds: sessionCleanupSeconds,
                 deliverySeconds: sessionDeliverySeconds,
-                autoVerdict: sessionAutoVerdict,
                 deliveredAt: Date()))
             if !keepSessionAudio { AudioStore.delete(sessionAudioFileName) }   // recovery-only file
         case .onReviewCommit:
@@ -2122,8 +1972,7 @@ final class DictationController {
                     cleanupModel: sessionCleanupModel,
                     whisperSeconds: sessionWhisperSeconds,
                     cleanupSeconds: sessionCleanupSeconds,
-                    deliverySeconds: sessionDeliverySeconds,
-                    autoVerdict: sessionAutoVerdict))
+                    deliverySeconds: sessionDeliverySeconds))
                 if !keepSessionAudio { AudioStore.delete(sessionAudioFileName) }
             } else {
                 AudioStore.delete(sessionAudioFileName)   // no record kept: don't orphan the audio
@@ -2889,7 +2738,7 @@ final class DictationController {
             defer { regeneratingIDs.remove(record.id) }
             do {
                 let punctuated = commands.apply(to: record.rawText, only: .punctuation)
-                let cleaned = await runCleanup(punctuated, mode: mode, context: TransformContext(userName: promptUserName(for: mode)))
+                let cleaned = await runCleanup(punctuated, mode: mode, context: TransformContext())
                 var text = cleaned
                 text = vocabulary.apply(to: text, dictionaryIDs: mode.dictionaryIDs)
                 text = commands.apply(to: text)
@@ -3005,7 +2854,7 @@ final class DictationController {
             if cleanupAvailable(for: mode) {
                 // A preview is work the user starts by hand. It runs on
                 // the interactive budget, not the dictation budget (QA9 L2).
-                let cleaned = await runCleanup(out, mode: mode, context: TransformContext(userName: promptUserName(for: mode)), interactive: true)
+                let cleaned = await runCleanup(out, mode: mode, context: TransformContext(), interactive: true)
                 if sessionCleanupApplied {
                     if cleaned != out {
                         out = vocabulary.apply(to: cleaned, dictionaryIDs: mode.dictionaryIDs)
@@ -3023,81 +2872,12 @@ final class DictationController {
         return PreviewOutcome(text: out, rawFallbackReason: rawFallbackReason)
     }
 
-    /// Start Auto classification on the committed prefix, to run beside the tail
-    /// decode. Returns nil when Auto is off/suspended, the prefix is under 500
-    /// characters (the classifier reads 400; the margin keeps a trailing
-    /// directive, stripped later, from pulling different words into them), or
-    /// a deterministic stage already settles the prefix.
-    private func startEarlyVerdict(engine: WhisperEngine) -> Task<AutoContext.Verdict, Never>? {
-        guard settings.aiCleanupEnabled, settings.autoContextMode, !sessionAutoSuspended,
-              !sessionAppBindingWins else { return nil }
-        let prefix = engine.committedTextSnapshot
-        guard prefix.count >= 500, AutoContext.screen(prefix) == nil,
-              AutoContext.destinationBias(bundleID: sessionBundleID) == nil else { return nil }
-        yapdiag("auto: early classify started on \(prefix.count) committed chars")
-        return Task { await classifyForAutoMode(prefix) }
-    }
-
-    /// One-word AI classification for Auto mode's ambiguous cases. Any failure or absence of an
-    /// engine degrades safely to Clean Up.
-    private func classifyForAutoMode(_ text: String) async -> AutoContext.Verdict {
-        let probe = Mode(name: "Classifier", usesAI: true, instructions: AutoContext.aiPrompt)
-        guard let transformer = cleanupTransformer(for: probe) else { return .cleanup }
-        // Fast path while wedged (QA13): never queue behind the parked
-        // decode. The snapshot never blocks the main actor.
-        if let reason = LlamaEngine.healthSnapshotNonBlocking().wedgedReason {
-            yapdiag("auto: classify skipped; engine wedged (\(reason))")
-            return .cleanup
-        }
-        let sample = String(text.prefix(400))
-        let progressCounter = ProgressCounter()
-        // BOUNDED (QA13): this verdict gates the stop path, directly and
-        // through the early-verdict task. An unbounded await here parked
-        // the finishing task behind a generation that never answered, so
-        // stop, toggle, and the Quick Edit sink never resolved. The
-        // budget cancels the work at the deadline; token progress
-        // extends it to the interactive hard cap.
-        switch await Self.budgetedOutcome(seconds: Self.classifyBudgetSeconds,
-                                          hardCapSeconds: Self.interactiveHardCapSeconds,
-                                          progress: { progressCounter.value },
-                                          work: {
-            try await transformer.transform(sample, mode: probe, context: TransformContext(),
-                                            onProgress: { progressCounter.record($0) })
-        }) {
-        case .value(let reply):
-            return AutoContext.verdict(fromAI: reply)
-        case .timedOut, .cancelled:
-            yapdiag("auto: classify did not answer in budget; defaulting to Clean Up")
-            return .cleanup
-        case .failed(let error):
-            if let llamaError = error as? LlamaEngine.LlamaError, case .wedged(let reason) = llamaError {
-                yapdiag("auto: classify skipped; engine wedged (\(reason))")
-            } else {
-                yapdiag("auto: classify failed (\(error.localizedDescription)); defaulting to Clean Up")
-            }
-            return .cleanup
-        }
-    }
-
     // MARK: Cleanup engine routing
 
     /// The cleanup transformer to use: a downloaded GGUF (per-mode override, else the global
     /// selection) when its file is on disk; otherwise Apple's Foundation model; nil if neither
     /// is usable (caller inserts the raw transcript).
-    /// The user's name is AMMUNITION for signing - small local models sign with any name
-    /// they're given regardless of instructions (the recurring "- R" on plain cleanups).
-    /// So the prompt only ever CONTAINS the name when the mode's job includes a sign-off:
-    /// the Email mode, or custom instructions that mention signing. Everywhere else the
-    /// no-name prompt branch applies, which explicitly forbids invented signatures.
-    /// The name as it should be written: a name typed all in lowercase ("ryleigh") is
-    /// capitalized; anything with its own casing ("McKay", "deVries") is kept exactly.
-    nonisolated static func displayName(_ raw: String) -> String {
-        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name == name.lowercased() else { return name }
-        return name.split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-    }
-
-    /// Consonant skeleton for "sounds like the user's name": vowels, h, y, and a silent gh
+    /// Consonant skeleton for sound-alike matching: vowels, h, y, and a silent gh
     /// dropped, doubles collapsed. Riley, Rylee, Reilly, and Ryleigh all become "rl".
     static func nameSkeleton(_ word: String) -> String {
         var s = word.lowercased().replacingOccurrences(of: "gh", with: "")
@@ -3105,46 +2885,6 @@ final class DictationController {
         var out = ""
         for c in s where out.last != c { out.append(c) }
         return out
-    }
-
-    /// A sign-off the recognizer misspelled ("Thank you, Riley.") becomes the name the user
-    /// gave the app. Only the final word counts, only when it sits in sign-off position (after
-    /// a comma or on its own line), only when it is capitalized like a name, and only when it
-    /// sounds like the configured name. "Thanks, really." stays as spoken.
-    static func fixSignOffName(in text: String, userName: String) -> String {
-        let name = displayName(userName)
-        guard name.count >= 3, !name.contains(" ") else { return text }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let re = try? NSRegularExpression(pattern: #"(?:,[ \t]*|\n[ \t]*)([A-Z][a-z]+)([.!]?)\s*$"#),
-              let m = re.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
-              let wordRange = Range(m.range(at: 1), in: trimmed) else { return text }
-        let word = String(trimmed[wordRange])
-        guard word != name, word.lowercased() != name.lowercased(),
-              nameSkeleton(word) == nameSkeleton(name), !nameSkeleton(word).isEmpty else { return text }
-        yapdiag("finish: sign-off \(word) -> \(name)")
-        let lead = text.prefix(while: { $0.isWhitespace })
-        let trail = String(text.reversed().prefix(while: { $0.isWhitespace }).reversed())
-        return lead + trimmed.replacingCharacters(in: wordRange, with: name) + trail
-    }
-
-    private func promptUserName(for mode: Mode) -> String? {
-        Self.signingName(for: mode, configuredName: settings.userName)
-    }
-
-    /// The name a cleanup prompt may carry, or nil. Nil (not "") when no name is
-    /// configured: an empty string is non-nil, so it used to skip the no-name
-    /// prompt branch's signature ban and disable the unauthorized-signoff strip,
-    /// letting the model invent a signer ("John") with nothing to stop it (QA4 M4).
-    nonisolated static func signingName(for mode: Mode, configuredName: String) -> String? {
-        // Match explicit signing LANGUAGE only. Loose words backfire: Clean Up's instructions
-        // mention "email addresses", and matching on "email" handed the name to Phi, which
-        // promptly signed a plain cleanup with it.
-        let signingWords = ["sign-off", "signoff", "signature", "sign as", "sign the", "sign it"]
-        let wantsSignature = mode.id == BuiltInModes.email.id
-            || signingWords.contains { mode.instructions.localizedCaseInsensitiveContains($0) }
-        guard wantsSignature else { return nil }
-        let name = displayName(configuredName)
-        return name.isEmpty ? nil : name
     }
 
     private func cleanupTransformer(for mode: Mode) -> (any TextTransformer)? {
@@ -3277,13 +3017,12 @@ final class DictationController {
         effectiveCleanupName(for: mode)
     }
 
-    /// Backstop for the recurring phantom "- R": when no signature was authorized for this
-    /// pass (context.userName is nil), a trailing line that is JUST the user's name (with an
-    /// optional dash) was invented by the model - drop it. Only fires when the raw dictation
-    /// didn't itself end with the name.
+    /// Backstop for the recurring phantom "- R": no signature is ever
+    /// authorized, so a trailing line that is JUST a name (with an optional
+    /// dash) was invented by the model - drop it. Only fires when the raw
+    /// dictation didn't itself end with the name.
     private func stripUnauthorizedSignoff(_ cleaned: String, raw: String) -> String {
-        let stripped = Self.stripUnauthorizedSignoff(cleaned, raw: raw,
-                                                     configuredName: settings.userName)
+        let stripped = Self.stripUnauthorizedSignoff(cleaned, raw: raw)
         if stripped != cleaned {
             yapdiag("cleanup: stripped unauthorized sign-off")
         }
@@ -3292,19 +3031,15 @@ final class DictationController {
 
     /// Pure form of the sign-off backstop. A trailing line that is ONLY a name
     /// (optional dash) is invented when the raw dictation did not end with that
-    /// name. With a configured name it must be that name; with NO name configured
-    /// any standalone capitalized name line goes (QA4 M4: the model signed
-    /// "John" and the old guard no-oped on the empty name). A bare closing line
+    /// name: any standalone capitalized name line goes. A bare closing line
     /// ("Best,") above a stripped name goes with it. Never empties the text.
-    nonisolated static func stripUnauthorizedSignoff(_ cleaned: String, raw: String, configuredName: String) -> String {
-        let configured = configuredName.trimmingCharacters(in: .whitespacesAndNewlines)
+    nonisolated static func stripUnauthorizedSignoff(_ cleaned: String, raw: String) -> String {
         var lines = cleaned.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         while let tail = lines.last, tail.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
         guard let last = lines.last?.trimmingCharacters(in: .whitespaces), !last.isEmpty else { return cleaned }
         let core = last.drop(while: { "-\u{2013}\u{2014} ".contains($0) })
         let namePattern = "^[A-Z][A-Za-z'-]{1,29}$"
         guard core.range(of: namePattern, options: .regularExpression) != nil else { return cleaned }
-        if !configured.isEmpty, core.caseInsensitiveCompare(configured) != .orderedSame { return cleaned }
         let rawTail = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !rawTail.hasSuffix(core.lowercased()) else { return cleaned }
         var cut = lines.count - 1
@@ -3452,12 +3187,6 @@ final class DictationController {
     /// Dictation cleanup keeps this fixed bound. Interactive work the
     /// user starts by hand uses the interactive budget below (QA9 L2).
     static let cleanupBudgetSeconds: Double = 30
-
-    /// Soft window for the Auto one-word classification. The verdict
-    /// gates the stop path, so it must never wait unbounded behind a
-    /// parked generation (QA13). Token progress extends the window to
-    /// the interactive hard cap, as for other interactive runs.
-    static let classifyBudgetSeconds: Double = 30
 
     /// Bound for the delivery-time wait on the surround pre-read. The
     /// read budgets itself in seconds; this cap only stops a wedged
@@ -3738,10 +3467,6 @@ final class DictationController {
             sessionCleanupFallbackReason = String(localized: "no cleanup model is available")
             return text
         }
-        // THE choke point for the name: whatever context a caller built (the live-session one
-        // includes the name unconditionally), the prompt only carries it if this mode signs.
-        var context = context
-        context.userName = promptUserName(for: mode)
         sessionCleanupModel = cleanupEngineName(for: mode)
         sessionCleanupApplied = false
         sessionCleanupFallbackReason = nil
@@ -3893,10 +3618,7 @@ final class DictationController {
             }
         }
         sessionCleanupApplied = true
-        if context.userName == nil {
-            return stripUnauthorizedSignoff(kept, raw: text)
-        }
-        return kept
+        return stripUnauthorizedSignoff(kept, raw: text)
     }
 
     // MARK: Transcribe a file
@@ -3978,7 +3700,7 @@ final class DictationController {
                 sessionCleanupModel = nil
                 sessionCleanupApplied = false
                 sessionCleanupFallbackReason = nil
-                let text = await polishOutcome(raw, mode: mode, context: TransformContext(userName: promptUserName(for: mode))).text
+                let text = await polishOutcome(raw, mode: mode, context: TransformContext()).text
                 guard Self.fileJobStillLive(fileSession: fileSession, currentSession: sessionID) else {
                     yapdiag("transcribeFile: cancelled during polish; nothing saved")
                     return
@@ -4096,7 +3818,6 @@ final class DictationController {
         // and shows the reason. Cancelling the caller's task stops the
         // run at once as `.cancelled`. A wedged engine fails fast inside
         // the budget and its reason passes through unchanged.
-        let userName = promptUserName(for: action)
         let progressCounter = ProgressCounter()
         let startedAt = Date()
         let rawOut: String
@@ -4105,7 +3826,7 @@ final class DictationController {
                                           progress: { progressCounter.value },
                                           work: {
             try await transformer.transform(text, mode: action,
-                                            context: TransformContext(userName: userName),
+                                            context: TransformContext(),
                                             onProgress: { progressCounter.record($0) })
         }) {
         case .value(let value):
@@ -4273,7 +3994,7 @@ final class DictationController {
         let polishClock = Date()
         let outcome: PreviewOutcome
         switch await Self.fileLoadOutcome(deadlineSeconds: nil, isLive: isLive, work: {
-            await self.polishOutcome(raw, mode: mode, context: TransformContext(userName: self.promptUserName(for: mode)), onStage: onStage)
+            await self.polishOutcome(raw, mode: mode, context: TransformContext(), onStage: onStage)
         }) {
         case .value(let result):
             outcome = result

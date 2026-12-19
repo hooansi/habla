@@ -25,10 +25,10 @@ final class LLMGauntletTests: XCTestCase {
         return LlamaTransformer(modelURL: url)
     }
 
-    /// Auto mode's conservative repair pass: fixes mishears, PRESERVES the user's voice.
-    func testConservativeRepairPreservesVoice() async throws {
+    /// Clean Up fixes mishears and PRESERVES the user's voice.
+    func testCleanupPreservesVoice() async throws {
         let t = try transformer()
-        let mode = Mode(name: "AutoRepair", usesAI: true, instructions: AutoContext.conservativeCleanup)
+        let mode = BuiltInModes.clean
         let input = "yo dude I'm gonna swing by later tonight after the thing wraps up"
         let out = try await t.transform(input, mode: mode, context: TransformContext())
         let lower = out.lowercased()
@@ -51,39 +51,20 @@ final class LLMGauntletTests: XCTestCase {
         XCTAssertLessThan(out.split(separator: " ").count, 60, "over-expanded: \(out)")
     }
 
-    /// The exact bug from the field: Email mode must not echo preambles or sign with the app name.
-    func testEmailModeNoPreambleNoAppNameSignature() async throws {
+    /// The exact bug from the field: a cleanup must not echo preambles or sign with the app name.
+    func testCleanupNoPreambleNoAppNameSignature() async throws {
         let t = try transformer()
-        var mode = BuiltInModes.email
-        mode.instructions += "\n- " + AutoContext.preserveGuard
+        let mode = BuiltInModes.clean
         let input = "Dear Jessica, how are you today? Please send me that file when you can. Thank you, Ryleigh."
         var context = TransformContext()
         context.appName = "Slack"   // the poison that produced the "Slack" signature
-        context.userName = "Ryleigh"
         let out = try await t.transform(input, mode: mode, context: context)
         let lower = out.lowercased()
         XCTAssertFalse(lower.contains("here is"), "preamble leaked: \(out)")
         XCTAssertFalse(lower.contains("rewritten"), "meta-narration leaked: \(out)")
         XCTAssertTrue(lower.contains("jessica"), "recipient lost: \(out)")
         // The app name must never appear as content or signature.
-        XCTAssertFalse(out.contains("Slack"), "app name leaked into the email: \(out)")
-    }
-
-    /// The one-word classifier the AI tiebreak relies on.
-    func testClassifierReturnsEmailForLetter() async throws {
-        let t = try transformer()
-        let probe = Mode(name: "Classifier", usesAI: true, instructions: AutoContext.aiPrompt)
-        let input = "Dear team, I am writing to update you on the launch. Please review the attached plan and let me know your thoughts by Friday. Best regards, Ryleigh"
-        let out = try await t.transform(input, mode: probe, context: TransformContext())
-        XCTAssertEqual(AutoContext.verdict(fromAI: out), .email, "classifier said: \(out)")
-    }
-
-    func testClassifierReturnsMessageForCasual() async throws {
-        let t = try transformer()
-        let probe = Mode(name: "Classifier", usesAI: true, instructions: AutoContext.aiPrompt)
-        let out = try await t.transform("haha yeah dude that was so good, same time next week?",
-                                        mode: probe, context: TransformContext())
-        XCTAssertEqual(AutoContext.verdict(fromAI: out), .message, "classifier said: \(out)")
+        XCTAssertFalse(out.contains("Slack"), "app name leaked into the output: \(out)")
     }
 
     /// Non-English stays non-English (the language guard).
@@ -98,16 +79,16 @@ final class LLMGauntletTests: XCTestCase {
                       "translated away from Spanish: \(out)")
     }
 
-    /// THE FIELD CASE: empty username + app-name poison, run 3x because models are stochastic.
-    /// This is the exact condition that leaked "Slack" as an email signature in real use.
-    func testEmailWithNoUserNameNeverInventsSignature() async throws {
+    /// THE FIELD CASE: app-name poison, run 3x because models are stochastic.
+    /// This is the exact condition that leaked "Slack" as a signature in real use.
+    /// No name is configured anywhere, so a spoken sign-off is kept as spoken
+    /// and no other name may appear.
+    func testCleanupNeverInventsSignature() async throws {
         let t = try transformer()
-        var mode = BuiltInModes.email
-        mode.instructions += "\n- " + AutoContext.preserveGuard
+        let mode = BuiltInModes.clean
         var context = TransformContext()
         context.appName = "Slack"
-        context.userName = nil          // fresh-install condition: the app does not know the name
-        let input = "Dear Jessica, please send the email by 3 p.m. Thank you, Ryleigh."
+        let input = "Dear Jessica, please send the file by 3 p.m. Thank you, Ryleigh."
         for round in 1...3 {
             let out = try await t.transform(input, mode: mode, context: context)
             XCTAssertFalse(out.contains("Slack"), "round \(round): app name leaked: \(out)")
@@ -117,16 +98,14 @@ final class LLMGauntletTests: XCTestCase {
         }
     }
 
-    /// No name available AND none spoken: the email must end clean - no invented name and no
+    /// No name spoken: the text must end clean - no invented name and no
     /// bracketed placeholder. 2 rounds (stochastic).
-    func testEmailNoNameAnywhereEndsClean() async throws {
+    func testCleanupNoNameAnywhereEndsClean() async throws {
         let t = try transformer()
-        var mode = BuiltInModes.email
-        mode.instructions += "\n- " + AutoContext.preserveGuard
+        let mode = BuiltInModes.clean
         var context = TransformContext()
         context.appName = "Slack"
-        context.userName = nil
-        let input = "Dear Jessica, please send me that email by 3 p.m. Thank you."
+        let input = "Dear Jessica, please send me that file by 3 p.m. Thank you."
         for round in 1...2 {
             let out = try await t.transform(input, mode: mode, context: context)
             XCTAssertFalse(out.contains("["), "round \(round): placeholder bracket: \(out)")

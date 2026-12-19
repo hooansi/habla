@@ -718,37 +718,6 @@ extension View {
     }
 }
 
-/// Name capture that can't saw off its own branch: typing into a field bound straight to
-/// settings.userName flipped the "name is empty" condition on the FIRST keystroke, and SwiftUI
-/// removed the very field being typed into. This edits a local draft and commits on Return
-/// (or when the field leaves the screen), so the row stays put while you type.
-struct NameCaptureField: View {
-    @Environment(AppState.self) private var state
-    @State private var draft = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            TextField("Your name, e.g. Ryleigh", text: $draft).accessibilityLabel("Your name")
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .innerWell(radius: 7)
-                .frame(maxWidth: 260)
-                .onSubmit { commit() }
-            if !draft.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("Press Return to save.")
-                    .font(.caption2).foregroundStyle(.tertiary)
-            }
-        }
-        .onDisappear { commit() }
-    }
-
-    private func commit() {
-        let name = draft.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        state.settings.userName = name
-    }
-}
-
 /// The one flat selection chip: filled one step up with a checkmark when selected.
 /// With no action it renders as a label only (menu labels).
 struct FlatChip: View {

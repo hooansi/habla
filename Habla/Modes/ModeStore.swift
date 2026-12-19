@@ -21,9 +21,10 @@ final class ModeStore {
         // Keep the user's edits (reuse each loaded built-in where present), but always list the
         // built-ins in canonical order, then customs in saved order. A new built-in shipped in
         // an app update slots into its canonical position instead of jumping to the top.
-        let byID = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let live = loaded.filter { !BuiltInModes.removedIDs.contains($0.id) }
+        let byID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let orderedBuiltIns = BuiltInModes.all.map { byID[$0.id] ?? $0 }
-        let customs = loaded.filter { !BuiltInModes.isBuiltIn($0.id) }
+        let customs = live.filter { !BuiltInModes.isBuiltIn($0.id) }
         modes = orderedBuiltIns + customs
         save()
     }
@@ -71,17 +72,6 @@ final class ModeStore {
 
     func mode(withID id: UUID) -> Mode? { modes.first { $0.id == id } }
 
-    /// Whether Auto routing may pick this session's mode. Precedence: an explicit
-    /// per-app binding for the frontmost app beats Auto; Auto beats the stored
-    /// active mode. A binding whose mode no longer exists does not count.
-    func autoRoutingApplies(autoContextMode: Bool, appBundleID: String?, overrides: [String: UUID]) -> Bool {
-        guard autoContextMode else { return false }
-        if let bundleID = appBundleID, let overrideID = overrides[bundleID], mode(withID: overrideID) != nil {
-            return false
-        }
-        return true
-    }
-
     /// Resolve the mode to use, honoring per-app overrides when present.
     func resolvedMode(activeID: UUID, appBundleID: String?, overrides: [String: UUID]) -> Mode {
         if let bundleID = appBundleID, let overrideID = overrides[bundleID], let m = mode(withID: overrideID) {
@@ -121,14 +111,7 @@ final class ModeStore {
             validationMessage = String(localized: "A mode named \u{201C}\(mode.name)\u{201D} already exists. Pick a different name.")
             return false
         }
-        guard let idx = modes.firstIndex(where: { $0.id == mode.id }) else {
-            // First edit of a virtual mode (Auto): adopt it into the store so the change persists.
-            rememberForUndo()
-            modes.insert(mode, at: 0)
-            validationMessage = nil
-            save()
-            return true
-        }
+        guard let idx = modes.firstIndex(where: { $0.id == mode.id }) else { return false }
         // Draft edits stream in per keystroke; snapshot only when a NEW edit burst begins
         // (>2s since the last), so Undo steps back a whole edit, not one character.
         if Date().timeIntervalSince(lastEditAt) > 2 { rememberForUndo() }

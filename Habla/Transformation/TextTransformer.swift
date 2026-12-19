@@ -5,8 +5,6 @@ struct TransformContext: Sendable {
     var appName: String?
     var selectedText: String?
     var clipboard: String?
-    /// The speaker's own name, so AI modes can sign off with it instead of a "[Your Name]" placeholder.
-    var userName: String?
 }
 
 /// Applies a mode's optional AI transformation to a raw transcript.
