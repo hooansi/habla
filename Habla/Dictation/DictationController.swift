@@ -587,14 +587,11 @@ final class DictationController {
         }
         // An explicit mic pick always wins over the Mac-mic rule (MicSubstitution).
         sessionPeakLevel = 0
-        switch MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth,
-                                         explicitPick: settings.inputDeviceUID) {
+        switch applyMicChoice() {
         case .normal:
             sessionHeadset = nil
-            recorder.preferredDeviceUID = settings.inputDeviceUID
-        case .macMic(let deviceUID, let headset):
+        case .macMic(_, let headset):
             sessionHeadset = headset
-            recorder.preferredDeviceUID = deviceUID
             yapdiag("mic: using Mac microphone instead of \(headset.name) (music link kept)")
         }
         recorder.inputGain = Float(settings.inputGain)
@@ -2729,11 +2726,32 @@ final class DictationController {
         autoStopMonitor = nil
     }
 
+    /// Set the recorder input choice from the live devices. The Mac-mic
+    /// rule applies at every warmth path too. Idle warmth must never open
+    /// a Bluetooth headset mic that a dictation would bypass. Opening it
+    /// drops the headset to the voice link. It also pins a multipoint
+    /// headset to this Mac. With the Mac mic chosen, the recorder engine
+    /// guard keeps the engine off the system default device.
+    @discardableResult
+    private func applyMicChoice() -> MicSubstitution.Decision {
+        let decision = MicSubstitution.decideNow(
+            enabled: settings.useMacMicOnBluetooth,
+            explicitPick: settings.inputDeviceUID)
+        switch decision {
+        case .normal:
+            recorder.preferredDeviceUID = settings.inputDeviceUID
+        case .macMic(let deviceUID, _):
+            recorder.preferredDeviceUID = deviceUID
+        }
+        return decision
+    }
+
     /// Warm the microphone route at launch (see AudioRecorder.prewarmRoute).
     /// Activity ping from AppDelegate's global input monitor: user is at the keyboard,
     /// keep the route hot for the next few moments.
     func holdMicWarmForActivity() {
         recorder.reduceNoise = settings.reduceBackgroundNoise
+        applyMicChoice()
         recorder.holdWarmForActivity()
     }
 
@@ -2745,6 +2763,10 @@ final class DictationController {
         // "app is deaf for 2 seconds after launch" bug (0 buffers for 1s, then a 1.6s fresh-
         // engine rebuild). Warm the route in its final configuration instead.
         recorder.reduceNoise = settings.reduceBackgroundNoise
+        // Set the input choice before any warmth can open a device. The
+        // Mac-mic rule counts here. A Bluetooth headset mic must stay
+        // closed at idle when a dictation would bypass it.
+        applyMicChoice()
         // Only pre-open the mic when the user opted into keep-warm. With it off (the
         // default), the mic opens when a dictation starts and never before: launch and
         // app-foreground must not flash the recording indicator.
