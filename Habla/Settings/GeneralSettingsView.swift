@@ -188,23 +188,12 @@ struct GeneralSettingsView: View {
                 if let message = launchAtLoginError {
                     Caption(verbatim: message).foregroundStyle(NothingColor.alert)
                 }
+                // Keep the icon choice out of Settings. The mark stays
+                // the Habla mark. Keep the stored style and the colored
+                // flag in AppSettings. No control in this card uses them.
                 Toggle("Menu bar icon", isOn: $settings.showMenuBarIcon)
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showMenuBarIcon) { AppDelegate.shared?.reloadStatusItem() }
-                if settings.showMenuBarIcon {
-                    Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
-                        ForEach(MenuBarIconStyle.selectableCases) { Text($0.label).tag($0) }
-                    }
-                    .onChange(of: settings.menuBarIconStyle) { AppDelegate.shared?.refreshStatusIcon() }
-                    Toggle("Colored status in the menu bar", isOn: $settings.menuBarColoredStatus)
-                        .toggleStyle(.switch).controlSize(.small)
-                        .onChange(of: settings.menuBarColoredStatus) { AppDelegate.shared?.refreshStatusIcon() }
-                    SubOptions {
-                        Caption(settings.menuBarColoredStatus
-                                ? "The icon tints with the dictation state: red while recording, green on insert. The Habla mark always stays plain."
-                                : "The icon stays monochrome in every state and adapts to the menu bar.")
-                    }
-                }
                 Toggle("Dock icon", isOn: $settings.showDockIcon)
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showDockIcon) { AppDelegate.shared?.reloadDockIcon() }
