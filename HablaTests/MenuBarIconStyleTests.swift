@@ -204,6 +204,28 @@ final class MenuBarIconStyleTests: XCTestCase {
                        "mark height must stay near 0.72 of the box, got \(height)")
     }
 
+    /// Settings > General > System keeps the show/hide toggle and
+    /// the Dock toggle. It does not expose the icon style or the
+    /// colored flag. Keep both stored values in the backend.
+    func testSystemCardDoesNotExposeIconStyleOrColoredStatus() {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let source = (try? String(contentsOf: root.appendingPathComponent("Habla/Settings/GeneralSettingsView.swift"),
+                                  encoding: .utf8)) ?? ""
+        XCTAssertFalse(source.contains("menuBarIconStyle"),
+                       "the System card must not expose the menu bar icon style")
+        XCTAssertFalse(source.contains("menuBarColoredStatus"),
+                       "the System card must not expose colored status in the menu bar")
+        XCTAssertFalse(source.contains("Colored status in the menu bar"),
+                       "the System card must not show the colored status toggle")
+        XCTAssertEqual(source.components(separatedBy: "showMenuBarIcon").count - 1, 2,
+                       "the System card must keep the menu bar icon show/hide toggle")
+        XCTAssertTrue(source.contains("showDockIcon"),
+                      "the System card must keep the Dock icon toggle")
+        XCTAssertEqual(MenuBarIconStyle.selectableCases, [.habla, .microphone, .bubble, .dot],
+                       "the backend icon styles must stay available")
+    }
+
     private static func opaquePixels(_ image: NSImage) -> Int {
         guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return 0 }
         var count = 0
