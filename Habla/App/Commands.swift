@@ -16,6 +16,7 @@ enum MenuShortcuts {
     static let newMode = Entry(id: "newMode", shortcut: KeyboardShortcut("n", modifiers: [.command, .shift]))
     static let settings = Entry(id: "settings", shortcut: KeyboardShortcut(",", modifiers: .command))
     static let help = Entry(id: "help", shortcut: KeyboardShortcut("?", modifiers: .command))
+    static let searchHistory = Entry(id: "searchHistory", shortcut: KeyboardShortcut("k", modifiers: .command))
 
     static let viewHome = Entry(id: "home", shortcut: KeyboardShortcut("0", modifiers: .command))
     static let viewHistory = Entry(id: "history", shortcut: KeyboardShortcut("y", modifiers: .command))
@@ -32,7 +33,7 @@ enum MenuShortcuts {
     static let regenerateLast = Entry(id: "regenerateLast", shortcut: KeyboardShortcut("r", modifiers: [.command, .shift]))
     static let dictation: [Entry] = [toggleDictation, pauseResume, cancelDictation, cycleMode, regenerateLast]
 
-    static var all: [Entry] { [newWindowSystem, newMode, settings, help] + view + dictation }
+    static var all: [Entry] { [newWindowSystem, newMode, settings, help, searchHistory] + view + dictation }
 }
 
 /// Menu bar commands for the main window. Actions that touch UI state go through

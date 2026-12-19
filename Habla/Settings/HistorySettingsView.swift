@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 /// until the undo window closes.
 struct HistorySettingsView: View {
     @Environment(AppState.self) private var state
+    /// Focus request from the rail search control or Cmd-K. History
+    /// clears the flag after use, so a plain visit does not focus
+    /// the search field.
+    @Binding var focusSearchRequested: Bool
+    @FocusState private var searchFocused: Bool
     @State private var query = ""
     @State private var dateFilter: DateFilter = .all
     @State private var modeFilter: String?
@@ -61,6 +66,8 @@ struct HistorySettingsView: View {
             actionBar(results: results)
         }
         .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
+        .onAppear { useFocusSearchRequestIfNew() }
+        .onChange(of: focusSearchRequested) { _, _ in useFocusSearchRequestIfNew() }
         .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
             expandTargetID = results.first?.id
         }
@@ -90,6 +97,16 @@ struct HistorySettingsView: View {
             Button("OK") { emptyExportMessage = nil }
         } message: {
             Text(emptyExportMessage ?? "")
+        }
+    }
+
+    /// Use a new focus request. Clear the request first. Set
+    /// focus on the next run loop turn, after the field exists.
+    private func useFocusSearchRequestIfNew() {
+        guard focusSearchRequested else { return }
+        DispatchQueue.main.async {
+            focusSearchRequested = false
+            searchFocused = true
         }
     }
 
@@ -161,6 +178,7 @@ struct HistorySettingsView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(NothingColor.soft)
                 TextField("Search text, mode, or app", text: $query)
+                    .focused($searchFocused)
                     .textFieldStyle(.plain)
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
