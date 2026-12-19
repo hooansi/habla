@@ -3,6 +3,10 @@
 Newest first. Fork releases use a `v0.x.y` tag on GitHub. The 1.x
 entries are the upstream history of the original app by Ryleigh Newman.
 
+## Unreleased
+
+- The dictation key and the Quick Edit key can be one key, such as Left Command or Left Shift. A combination still works
+
 ## Fork v0.1.2
 
 - Third release of this fork on GitHub
