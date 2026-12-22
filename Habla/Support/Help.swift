@@ -296,6 +296,7 @@ struct HelpView: View {
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary) }.accessibilityLabel("Clear search")
                         .buttonStyle(.plain)
+                        .clickableHover()
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -341,6 +342,7 @@ struct HelpView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .padding(.horizontal, 8)
     }
 

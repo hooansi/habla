@@ -152,6 +152,7 @@ struct HomeView: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
+        .pointerCursor()
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(String(localized: "Mode"))
@@ -235,6 +236,7 @@ struct HomeView: View {
                         .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
             }
             HStack(alignment: .top, spacing: 10) {
                 tile(label: String(localized: "Words today"),
@@ -422,6 +424,7 @@ struct HomeView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help(String(localized: "Dismiss"))
                 .accessibilityLabel(String(localized: "Dismiss notification"))
             }
@@ -715,6 +718,7 @@ private struct QuickActionCard: View {
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1)
         .onHover { hovering = $0 }

@@ -188,6 +188,7 @@ struct WelcomeView: View {
                             .foregroundStyle(NothingColor.ink)
                         }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .help(String(localized: "Back"))
                     }
                 }
@@ -205,6 +206,7 @@ struct WelcomeView: View {
                                 .foregroundStyle(NothingColor.ink)
                         }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .help(String(localized: "Skip setup"))
                     }
                 }
@@ -247,6 +249,7 @@ struct WelcomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.strip, style: .continuous))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .keyboardShortcut(.defaultAction)
     }
 
@@ -385,10 +388,11 @@ struct WelcomeView: View {
                         .font(NothingFont.ui(13, weight: .medium))
                         .foregroundStyle(NothingColor.ink)
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .innerWell(radius: NothingRadius.button)
+                        .hoverWell(radius: NothingRadius.button)
                         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .clickableHover()
                     .help(String(localized: "Recheck permissions"))
                     Spacer()
                 }
@@ -919,10 +923,11 @@ struct WelcomeView: View {
                         .font(NothingFont.ui(13, weight: .medium))
                         .foregroundStyle(NothingColor.ink)
                         .padding(.horizontal, 12).padding(.vertical, 7)
-                        .innerWell(radius: NothingRadius.button)
+                        .hoverWell(radius: NothingRadius.button)
                         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help(String(localized: "Grant access"))
             }
         }
@@ -1225,6 +1230,7 @@ private struct PipelineDemoView: View {
                     .animation(.spring(duration: 0.25), value: isPressed)
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
             }
             Spacer()
         }

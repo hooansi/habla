@@ -32,6 +32,7 @@ struct AboutView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .padding(Metrics.cardPad)
         .flatCardSurface()
         .popover(isPresented: $showChangelog, arrowEdge: .bottom) {

@@ -125,11 +125,13 @@ struct VocabularySettingsView: View {
                         }
                     } label: { Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(NothingColor.ink).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Add to your first dictionary").accessibilityLabel("Add to your first dictionary")
+                        .clickableHover()
                     Button {
                         SmartDictionary.dismiss(s)
                         suggestions.removeAll { $0.id == s.id }
                     } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("Don't suggest this again").accessibilityLabel("Don't suggest this again")
+                        .clickableHover()
                 }
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .transition(.opacity)
@@ -165,6 +167,7 @@ struct VocabularySettingsView: View {
                         .foregroundStyle(searchOpen.contains(dict.id) ? NothingColor.ink : NothingColor.faint)
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help("Search this dictionary")
                 Toggle("Enabled", isOn: enabledBinding(dict))
                     .toggleStyle(.switch).controlSize(.small).labelsHidden().help("Enable this dictionary")
@@ -177,6 +180,7 @@ struct VocabularySettingsView: View {
                     Button("Delete Dictionary", role: .destructive) { dictionaryToDelete = dict }
                 } label: { Image(systemName: "ellipsis.circle").font(.system(size: 13)).foregroundStyle(NothingColor.soft) }
                     .menuStyle(.borderlessButton).fixedSize()
+                    .pointerCursor()
             }
             FlatHairline()
             if searchOpen.contains(dict.id) {
@@ -266,11 +270,13 @@ struct VocabularySettingsView: View {
                 Image(systemName: "plus.square.on.square").foregroundStyle(NothingColor.soft)
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .help("Duplicate this substitution").accessibilityLabel("Duplicate this substitution")
             Button { replacementToDelete = PendingReplacementDelete(replacement: r, dictID: dict.id) } label: {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .help("Delete substitution \(r.from) to \(r.to)")
             .accessibilityLabel("Delete substitution \(r.from) to \(r.to)")
         }
@@ -306,6 +312,7 @@ struct VocabularySettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help(open ? "Hide the spellings" : "Show the spellings")
                 Spacer()
                 Button("Generate variations") { AppDelegate.shared?.expandSoundAlikes(for: target) }
@@ -317,6 +324,7 @@ struct VocabularySettingsView: View {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help("Delete every spelling that leads to \u{201C}\(target)\u{201D}").accessibilityLabel("Delete every spelling that leads to \u{201C}\(target)\u{201D}")
             }
             .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
@@ -332,6 +340,7 @@ struct VocabularySettingsView: View {
                                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.red).frame(width: 22, height: 22).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .clickableHover()
                             .help("Delete spelling \(r.from) for \(target)")
                             .accessibilityLabel("Delete spelling \(r.from) for \(target)")
                         }
@@ -631,6 +640,7 @@ struct FlowChips: View {
                     .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help("Add \"\(item.id)\" as a substitution")
             }
         }

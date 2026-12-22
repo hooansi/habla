@@ -108,6 +108,7 @@ struct EmojiPickerView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help(entry.name)
                 .accessibilityLabel(entry.name)
             }

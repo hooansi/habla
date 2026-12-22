@@ -277,11 +277,11 @@ struct ContentView: View {
                 .foregroundStyle(NothingColor.ink)
                 .padding(.horizontal, 8)
                 .frame(height: 28)
-                .background(RoundedRectangle(cornerRadius: NothingRadius.button).fill(NothingColor.cardAlt))
-                .overlay(RoundedRectangle(cornerRadius: NothingRadius.button).strokeBorder(NothingColor.line, lineWidth: 1))
+                .hoverWell(radius: NothingRadius.button)
                 .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
             }
             .buttonStyle(.plain)
+            .pointerCursor()
             .help(String(localized: "Back to Modes"))
             .accessibilityLabel(String(localized: "Back to Modes"))
             Spacer(minLength: 0)
@@ -356,6 +356,7 @@ struct ContentView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .keyboardShortcut(MenuShortcuts.searchHistory.shortcut)
             .accessibilityLabel("Search history")
 
@@ -429,6 +430,7 @@ struct ContentView: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .onHover { hoveredRail = $0 ? dest : nil }
         .accessibilityLabel(Self.railAccessibilityLabel(for: dest, count: count))
         // The History label already carries its count. A second

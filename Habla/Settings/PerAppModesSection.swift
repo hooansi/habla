@@ -70,6 +70,7 @@ struct PerAppModesSection: View {
                 Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .help("Remove this app")
             .accessibilityLabel("Remove \(AppCatalog.name(for: bundleID))")
         }
@@ -91,6 +92,7 @@ struct PerAppModesSection: View {
             Label("Add app", systemImage: "plus")
         }
         .menuStyle(.borderlessButton)
+        .pointerCursor()
         .fixedSize()
     }
 

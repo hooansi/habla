@@ -178,6 +178,7 @@ struct ModesView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .foregroundStyle(NothingColor.soft)
             .disabled(!state.modeStore.canUndo)
             .help("Undo the last mode change (rename, prompt edit, reorder, delete)")
@@ -193,6 +194,7 @@ struct ModesView: View {
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
+            .pointerCursor()
             .foregroundStyle(NothingColor.soft)
             .help("Add or restore modes")
         }
@@ -263,6 +265,7 @@ struct ModesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .tag(mode.id)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)

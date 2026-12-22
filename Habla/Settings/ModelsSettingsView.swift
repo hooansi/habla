@@ -187,6 +187,7 @@ struct ModelsSettingsView: View {
                     .foregroundStyle(selected ? NothingColor.ink : NothingColor.soft)
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .disabled(!state.models.isSelectable(model))
             .accessibilityLabel(model.displayName)
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -206,6 +207,7 @@ struct ModelsSettingsView: View {
                         stars(model.quality, lit: ratingsShown.contains(model.id))
                     }
                     .buttonStyle(.plain)
+                    .clickableHover()
                     .help("Show how this model rates")
                     .accessibilityLabel("\(model.quality) out of 5. Show ratings.")
                 }
@@ -320,6 +322,7 @@ struct ModelsSettingsView: View {
                 }
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .pointerCursor()
         } else {
             switch state.models.state(for: model) {
             case .installed:
@@ -332,11 +335,13 @@ struct ModelsSettingsView: View {
                     }
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .pointerCursor()
             case .downloading(let progress):
                 HStack(spacing: 6) {
                     ProgressView(value: progress).frame(width: 70)
                     Button { state.models.downloads.cancel(model) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                        .pointerCursor()
                 }
             case .failed(let message):
                 VStack(alignment: .trailing, spacing: 2) {

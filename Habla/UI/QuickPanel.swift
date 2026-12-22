@@ -204,5 +204,6 @@ private struct QuickPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
     }
 }
