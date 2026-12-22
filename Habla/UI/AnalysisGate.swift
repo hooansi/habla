@@ -20,6 +20,7 @@ struct AnalysisGate: ViewModifier {
                         .fill(.clear)
                         .contentShape(Rectangle())
                         .onTapGesture { state.requestAnalysisControl() }
+                        .pointerCursor()
                         .accessibilityLabel("Disabled - post-transcription analysis is off. Activate to turn it on.")
                         .accessibilityAddTraits(.isButton)
                         .accessibilityAction { state.requestAnalysisControl() }

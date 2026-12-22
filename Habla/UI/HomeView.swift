@@ -34,7 +34,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 if needsSetup { setupCard }
                 deliveryBanner
                 if let recovered = recoveredRecord { recoveredBanner(recovered) }
@@ -144,8 +144,7 @@ struct HomeView: View {
     private var modeSelection: Binding<UUID> {
         Binding(get: { controller.activeMode.id },
                 set: { id in
-                    if let mode = state.modeStore.allModes.first(where: { $0.id == id })
-                        ?? (id == BuiltInModes.auto.id ? BuiltInModes.auto : nil) {
+                    if let mode = state.modeStore.allModes.first(where: { $0.id == id }) {
                         // Mid-dictation this is a one-off override for this session;
                         // at rest it is the persistent choice. switchMode handles both.
                         controller.switchMode(mode)
@@ -153,11 +152,7 @@ struct HomeView: View {
                 })
     }
 
-    /// Auto always leads the menu: it is virtual, so switchableModes only
-    /// contains it while Auto routing is already on.
-    private var menuModes: [Mode] {
-        [BuiltInModes.auto] + controller.switchableModes.filter { $0.id != BuiltInModes.auto.id }
-    }
+    private var menuModes: [Mode] { controller.switchableModes }
 
     private var modeMenu: some View {
         Menu {
@@ -187,6 +182,7 @@ struct HomeView: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
+        .pointerCursor()
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel(String(localized: "Mode"))
@@ -270,6 +266,7 @@ struct HomeView: View {
                         .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
             }
             HStack(alignment: .top, spacing: 10) {
                 tile(label: String(localized: "Words today"),
@@ -464,6 +461,7 @@ struct HomeView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help(String(localized: "Dismiss"))
                 .accessibilityLabel(String(localized: "Dismiss notification"))
             }
@@ -757,6 +755,7 @@ private struct QuickActionCard: View {
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1)
         .onHover { hovering = $0 }

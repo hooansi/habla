@@ -8,6 +8,7 @@ struct AboutView: View {
         SettingsPage {
             hero
             changelogRow
+            fork
             story
             communityRow
             diagnosticsRow
@@ -31,6 +32,7 @@ struct AboutView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .padding(Metrics.cardPad)
         .flatCardSurface()
         .popover(isPresented: $showChangelog, arrowEdge: .bottom) {
@@ -68,10 +70,15 @@ struct AboutView: View {
             AboutHero()
             VStack(spacing: 4) {
                 Text("Habla").font(NothingFont.ui(28, weight: .semibold)).foregroundStyle(NothingColor.ink)
-                Text("Version \(version) (\(build))")
+                Text("Version \(Changelog.currentVersion)")
                     .font(NothingFont.mono(11)).foregroundStyle(NothingColor.faint).monospacedDigit()
+                if let gitNote = Changelog.gitBuildNote {
+                    Text(gitNote)
+                        .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.faint)
+                        .multilineTextAlignment(.center)
+                }
             }
-            Text("A free, open-source accessibility tool that runs entirely on your Mac.")
+            Text("Free, local, private dictation for Mac. Speech and cleanup run on your Mac.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.soft)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -80,20 +87,45 @@ struct AboutView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: Why did I build this?
+    // MARK: This fork
+
+    private var fork: some View {
+        CardSection("This fork") {
+            Text("Habla is a fork. Ryleigh Newman made the first version. This fork keeps the same dictation core. It changes the speed, the sound, and the defaults.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Text lands faster. The app transcribes finished chunks at your pauses. On a build with the bundled models, the speech encoder runs on the Neural Engine.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Music keeps playing. The app muffles other sound while you dictate. It does not pause the music.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("The defaults are simple. The app saves no audio on a fresh install. It keeps text history only. Model downloads have a fixed version and a checked hash.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("The app lives in the menu bar. Close the window and the Dock icon goes away. Speech and cleanup run on your Mac. The only download is a model download that you start.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Habla is free software under GPL-3.0. The source of this fork is at hooansi/habla on GitHub.")
+                .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: Why Habla exists
 
     private var story: some View {
-        CardSection("Why did I build this?") {
-            Text("I built Habla as an accessibility tool, simply because I needed one. My hands don't work that well, which makes typing extremely difficult, so I'm dependent on dictation apps.")
+        CardSection("Why Habla exists") {
+            Text("Ryleigh Newman built the first version of Habla as an accessibility tool. Newman depends on dictation apps because typing is extremely difficult. Dictation is a need, not a convenience.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
             Text("The existing apps out there were either expensive, missing important features, or not really built for the people using them.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("So I made the dictation app of my dreams: free, fully on device, and endlessly customizable. I hope it's helpful for you too. If you run into any problems, or have suggestions, please let me know.")
+            Text("The goal: a free dictation app that runs fully on device. This fork keeps that goal. Send problem reports and suggestions to the fork on GitHub: hooansi/habla.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Ryleigh Newman").font(NothingFont.ui(13, weight: .semibold)).foregroundStyle(NothingColor.ink)
+            Text("Ryleigh Newman, original author").font(NothingFont.ui(13, weight: .semibold)).foregroundStyle(NothingColor.ink)
                 .padding(.top, 4)
         }
     }
@@ -101,7 +133,7 @@ struct AboutView: View {
     private var communityRow: some View {
         HStack(spacing: Space.m) {
             Image(systemName: "person.2.fill").foregroundStyle(NothingColor.soft).frame(width: 22)
-            Text("To everyone who suggested features, tested rough builds, and told me exactly where it hurt: this app is shaped by you. Without this community, Habla wouldn't exist. Thank you.")
+            Text("To everyone who suggested features, tested rough builds, and said exactly where it hurt: this app is shaped by you. Without this community, Habla would not exist. Thank you.")
                 .font(NothingFont.ui(13)).foregroundStyle(NothingColor.ink).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
@@ -140,16 +172,6 @@ struct AboutView: View {
         }
         .padding(Metrics.cardPad)
         .flatCardSurface()
-    }
-
-    // MARK: Version helpers
-
-    private var version: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
-    }
-
-    private var build: String {
-        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
     }
 
 }

@@ -162,6 +162,15 @@ struct DictationRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { copy() }
+        .pointerCursor()
+    }
+
+    private var modeNamePill: some View {
+        Text(record.modeName)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, 8).padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
     }
 
     /// History spans days, so its meta carries the date; Home is today.
@@ -175,13 +184,14 @@ struct DictationRow: View {
     private var metaLine: some View {
         HStack(spacing: 8) {
             Text(dateText)
-            // Mode names are user text: cap the pill so a long one truncates
-            // instead of pushing the words, clock, and Copy/Insert out.
-            Text(record.modeName)
-                .lineLimit(1)
-                .frame(maxWidth: 160)
-                .padding(.horizontal, 8).padding(.vertical, 1)
-                .overlay(Capsule().strokeBorder(NothingColor.line, lineWidth: 1))
+            // Mode names are user text. The pill hugs the name. A long name
+            // truncates at 160 points so it does not push the words, clock,
+            // and Copy or Insert out.
+            ViewThatFits(in: .horizontal) {
+                modeNamePill
+                modeNamePill.frame(width: 160)
+            }
+            .frame(maxWidth: 160)
             Text(ShellStatusBar.wordsText(words))
             Text(ShellStatusBar.clock(record.durationSeconds))
             if showsFullMeta && record.usedAI { Text(String(localized: "AI")) }
@@ -245,6 +255,7 @@ struct DictationRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .accessibilityLabel(showDetails ? String(localized: "Hide details") : String(localized: "Show details"))
     }
 
@@ -292,6 +303,7 @@ struct DictationRow: View {
                 .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .help(String(localized: "Open audio saving in Settings"))
     }
 
@@ -403,6 +415,7 @@ struct DictationRow: View {
                 Image(systemName: "gobackward.5")
             }
             .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .clickableHover()
             .disabled(!current)
             .help(String(localized: "Back 5 seconds"))
             .accessibilityLabel(String(localized: "Back 5 seconds"))
@@ -412,6 +425,7 @@ struct DictationRow: View {
                     .foregroundStyle(NothingColor.ink)
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .accessibilityLabel(current && !player.isPaused ? String(localized: "Pause") : String(localized: "Play"))
             Text(current ? ShellStatusBar.clock(player.currentTime) : "0:00")
                 .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
@@ -426,6 +440,7 @@ struct DictationRow: View {
                 Image(systemName: "goforward.5")
             }
             .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .clickableHover()
             .disabled(!current)
             .help(String(localized: "Forward 5 seconds"))
             .accessibilityLabel(String(localized: "Forward 5 seconds"))
@@ -434,12 +449,14 @@ struct DictationRow: View {
                     NSWorkspace.shared.activateFileViewerSelecting([AudioStore.url(for: name)])
                 } label: { Image(systemName: "folder") }
                     .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                    .clickableHover()
                     .help(String(localized: "Show the recording in Finder"))
                     .accessibilityLabel(String(localized: "Show the recording in Finder"))
                 ShareLink(item: AudioStore.url(for: name)) {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                .clickableHover()
                 .help(String(localized: "Share the recording"))
                 .accessibilityLabel(String(localized: "Share the recording"))
             }
@@ -477,6 +494,7 @@ struct DictationRow: View {
                     .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .pointerCursor()
             .help(String(localized: "Export this dictation"))
             .accessibilityLabel(String(localized: "Export this dictation"))
         }
@@ -507,13 +525,10 @@ struct DictationRow: View {
         try? FileManager.default.copyItem(at: source, to: url)
     }
 
-    /// The deeper forensics, only when the record carries them: Auto verdict,
-    /// cleanup engine, and the per-stage latency split.
+    /// The deeper forensics, only when the record carries them: cleanup
+    /// engine and the per-stage latency split.
     private var extraFacts: String {
         var parts: [String] = []
-        if let verdict = record.autoVerdict {
-            parts.append(String(localized: "Auto: \(verdict)"))
-        }
         if let model = record.cleanupModel { parts.append(model) }
         var stages: [String] = []
         if let whisper = record.whisperSeconds {
@@ -728,6 +743,7 @@ struct DeleteUndoBanner: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                .clickableHover()
                 .help(String(localized: "Dismiss and delete now"))
                 .accessibilityLabel(String(localized: "Dismiss and delete now"))
             }
@@ -746,6 +762,20 @@ struct FlatSmallButtonStyle: ButtonStyle {
     var destructive = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
+        FlatSmallButtonLabel(configuration: configuration, destructive: destructive,
+                             isEnabled: isEnabled)
+    }
+}
+
+/// The rendered `FlatSmallButtonStyle` label. Keep hover state here.
+/// A `ButtonStyle` value can hold no state.
+private struct FlatSmallButtonLabel: View {
+    let configuration: ButtonStyle.Configuration
+    let destructive: Bool
+    let isEnabled: Bool
+    @State private var hovering = false
+
+    var body: some View {
         configuration.label
             .font(NothingFont.ui(12, weight: .medium))
             .foregroundStyle(destructive ? Color.red : NothingColor.ink)
@@ -756,8 +786,12 @@ struct FlatSmallButtonStyle: ButtonStyle {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: NothingRadius.button)
-                .fill(configuration.isPressed ? NothingColor.cardHover : NothingColor.cardAlt))
+                .fill(configuration.isPressed || (hovering && isEnabled)
+                      ? NothingColor.cardHover : NothingColor.cardAlt))
             .overlay(RoundedRectangle(cornerRadius: NothingRadius.button).strokeBorder(NothingColor.line, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .pointerCursor()
+            .onHover { hovering = $0 && isEnabled }
     }
 }

@@ -12,6 +12,9 @@ struct RecordingPanelView: View {
     let settings: AppSettings
     var width: CGFloat = 336
     var margin: CGFloat = 20
+    /// Top inset. Nil uses `margin` on all sides. The in-page preview
+    /// passes a smaller value. Its card then sits closer to the title.
+    var topMargin: CGFloat? = nil
     /// Reports the card's rendered size so RecordingPanel can size the SEPARATE glass chrome
     /// graph underneath (see PanelChrome). Plain callback, not SwiftUI state - the two graphs
     /// must stay independent.
@@ -33,7 +36,9 @@ struct RecordingPanelView: View {
             // Fill the fixed-size window and pin the card to its anchored edge, so as the card
             // springs between forms it grows/shrinks IN PLACE. `margin` leaves room for its shadow.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cardAlignment)
-            .padding(margin)
+            .padding(.horizontal, margin)
+            .padding(.top, topMargin ?? margin)
+            .padding(.bottom, margin)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Habla dictation, mode \(controller.activeMode.name)")
             .accessibilityValue(controller.isPaused ? String(localized: "Paused") : controller.phase.userFacingLabel)
@@ -364,6 +369,7 @@ struct RecordingPanelView: View {
                         .overlay(Capsule().stroke(isCurrent ? Color.clear : NothingColor.line, lineWidth: 1))
                         .contentShape(Capsule())
                         .onTapGesture { controller.switchMode(mode) }
+                        .pointerCursor()
                         .help("Press \(index + 1) while dictating")
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
@@ -884,6 +890,7 @@ struct RecordingPanelView: View {
             .foregroundStyle(NothingColor.soft)
         }
         .menuStyle(.borderlessButton)
+        .pointerCursor()
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Switch mode. Applies to this dictation")
@@ -910,6 +917,7 @@ struct RecordingPanelView: View {
             .frame(width: 18 * scale, height: 18 * scale)
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
+            .pointerCursor()
             .help(help)
             .accessibilityLabel(help)
             .accessibilityAddTraits(.isButton)
@@ -925,6 +933,7 @@ struct RecordingPanelView: View {
             .frame(width: 18 * scale, height: 18 * scale)
             .contentShape(Rectangle())
             .onTapGesture(perform: jumpToApp)
+            .pointerCursor()
             .help("Open \(controller.activeMode.name) in Habla")
             .accessibilityLabel("Open \(controller.activeMode.name) in Habla")
             .accessibilityAddTraits(.isButton)
@@ -981,6 +990,7 @@ struct RecordingPanelView: View {
             .overlay(Circle().strokeBorder(ring ? NothingColor.line : Color.clear, lineWidth: 1))
             .contentShape(Circle())
             .onTapGesture(perform: action)
+            .pointerCursor()
             .help(label)
             .accessibilityLabel(label)
             .accessibilityAddTraits(.isButton)

@@ -35,8 +35,6 @@ struct DictationRecord: Codable, Identifiable, Equatable, Hashable {
     var whisperSeconds: Double? = nil
     var cleanupSeconds: Double? = nil
     var deliverySeconds: Double? = nil
-    /// Auto mode's detected verdict (email / message / note / code / cleanup) - nil outside Auto.
-    var autoVerdict: String? = nil
     /// When the text landed. The status bar ending counts seven seconds from here.
     /// Nil on old records: callers fall back to date + duration + process time.
     var deliveredAt: Date? = nil

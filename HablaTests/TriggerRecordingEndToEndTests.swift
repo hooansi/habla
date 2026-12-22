@@ -101,6 +101,16 @@ final class TriggerRecordingEndToEndTests: XCTestCase {
         XCTAssertEqual(record(tap), .rightCommand)
     }
 
+    func testBareLeftCommandSaves() throws {
+        let tap = [
+            Press(kind: .flags, keyCode: 55, modifierDown: true, carbonModifiers: KeyCombo.cmd),
+            Press(kind: .flags, keyCode: 55, modifierDown: false, carbonModifiers: 0),
+        ]
+        XCTAssertEqual(record(tap), .leftCommand)
+        XCTAssertEqual(PrimaryTriggerKey.leftCommand.label, "Left \u{2318}")
+        XCTAssertNil(PrimaryTriggerKey.leftCommand.hotkeyCombo)
+    }
+
     func testChordRegistersBesideAnotherShortcut() {
         let optionSpace = KeyCombo(keyCode: 49, modifiers: KeyCombo.option)
         let longer = KeyCombo(keyCode: 80,

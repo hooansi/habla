@@ -1,6 +1,47 @@
 # Habla release history
 
-Newest first. The build number is in parentheses; the Mac App Store and Homebrew ship the same build.
+Newest first. Fork releases use a `v0.x.y` tag on GitHub. The 1.x
+entries are the upstream history of the original app by Ryleigh Newman.
+
+## Unreleased
+
+- The dictation key and the Quick Edit key can be one key, such as Left Command or Left Shift. A combination still works
+- Return in the Words draft fields adds the substitution. A missing Replace with field beeps and marks that field. After a successful add, focus returns to Heard
+- The dictation key field keeps its width. A long hint now truncates in the field. It does not push past the card
+- Auto mode is gone. Pick a mode; the app uses that mode for each dictation
+- The Email mode is gone
+- The Your name setting is gone. The app signs no text with your name
+
+## Fork v0.1.2
+
+- Third release of this fork on GitHub
+- Dictation muffles sound from other apps on every output. Playback stays on. The pause and muffle settings are gone
+- A dictation that starts during a call works again
+- The expanded dictation card fades the dot line with the card
+- The Modes tab shows its content
+- The settings pop-up preview box fits the card
+- The menu-bar glyph matches the app icon
+- Outside agents can add dictionary words through habla://dictionary/add
+- Dictation settings no longer show the broken Show pop-up button
+- Item lists animate when rows change
+- Settings > About names this fork, the original app, and the GPL-3.0 license. The app version comes from git tags
+- This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path
+
+## Fork v0.1.1
+
+- Second release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22)
+- The heartbeat loading pulse is smooth. The dots grow and fade in one motion
+- The compact clock and stop button fade at the lock
+- This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path
+
+## Fork v0.1.0
+
+- First release of this fork on GitHub. That release shipped with bundle version 1.5.4 (22). This fork is based on the app by Ryleigh Newman. The 1.x versions below are the upstream history of that app
+- Text lands faster. The app transcribes finished chunks at your pauses. On a build with the bundled models, the speech encoder runs on the Neural Engine
+- Music keeps playing, muffled, as if it plays in the next room. It returns to full quality when you finish the dictation
+- The defaults are simple. The app saves no audio on a fresh install. Model downloads have a fixed version and a checked hash. No tip jar, no sponsor links, no rating prompt
+- The app lives in the menu bar. Close the window and the Dock icon goes away
+- This release is a lite build. It has no AI models in the zip. It downloads the models on first use. It uses the standard encoder path
 
 ## 1.5.4
 

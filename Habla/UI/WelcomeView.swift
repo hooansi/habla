@@ -188,6 +188,7 @@ struct WelcomeView: View {
                             .foregroundStyle(NothingColor.ink)
                         }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .help(String(localized: "Back"))
                     }
                 }
@@ -205,6 +206,7 @@ struct WelcomeView: View {
                                 .foregroundStyle(NothingColor.ink)
                         }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .help(String(localized: "Skip setup"))
                     }
                 }
@@ -247,6 +249,7 @@ struct WelcomeView: View {
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.strip, style: .continuous))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .keyboardShortcut(.defaultAction)
     }
 
@@ -385,10 +388,11 @@ struct WelcomeView: View {
                         .font(NothingFont.ui(13, weight: .medium))
                         .foregroundStyle(NothingColor.ink)
                         .padding(.horizontal, 12).padding(.vertical, 6)
-                        .innerWell(radius: NothingRadius.button)
+                        .hoverWell(radius: NothingRadius.button)
                         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .clickableHover()
                     .help(String(localized: "Recheck permissions"))
                     Spacer()
                 }
@@ -443,16 +447,13 @@ struct WelcomeView: View {
             PipelineDemoView().frame(maxWidth: .infinity)
                 .opacity(state.settings.aiCleanupEnabled ? 1 : 0.4)
             analysisChoiceRow.frame(maxWidth: .infinity)
-            autoModeRow.frame(maxWidth: .infinity)
-                .opacity(state.settings.aiCleanupEnabled ? 1 : 0.4)
-                .disabled(!state.settings.aiCleanupEnabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// The master choice, presented right as modes are introduced: keep the analysis stage on
     /// (modes, formatting, cleanup) or turn it off for the fastest raw transcription. Default ON.
-    /// Turning it off here dims the mode demo and Auto row below, so the effect is visible.
+    /// Turning it off here dims the mode demo below, so the effect is visible.
     private var analysisChoiceRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "sparkles")
@@ -461,7 +462,7 @@ struct WelcomeView: View {
                 .frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Post-transcription analysis").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
-                Text("Runs the mode system after each dictation - formatting, cleanup, and Auto. Leave it on to use modes; turn it off any time for the fastest raw transcription.")
+                Text("Runs the mode system after each dictation - formatting and cleanup. Leave it on to use modes; turn it off any time for the fastest raw transcription.")
                     .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -472,43 +473,6 @@ struct WelcomeView: View {
         }
         .padding(13)
         .flatCardSurface()
-    }
-
-    /// Auto mode opt-in, right where modes are introduced: let the app pick the recipe itself.
-    /// When it's on and no name is set yet, ask for the name HERE - Auto mode signs emails, and
-    /// without a name the model has nothing truthful to sign with.
-    private var autoModeRow: some View {
-        VStack(spacing: 10) {
-            autoModeToggleLine
-            if state.settings.autoContextMode,
-               state.settings.userName.trimmingCharacters(in: .whitespaces).isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Sign emails as:").font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
-                    NameCaptureField()   // draft-commit field: typing can't dismiss its own row
-                }
-            }
-        }
-        .padding(13)
-        .flatCardSurface()
-    }
-
-    private var autoModeToggleLine: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "wand.and.sparkles")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(NothingColor.ink)
-                .frame(width: 26)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Auto mode").font(NothingFont.ui(13, weight: .medium)).foregroundStyle(NothingColor.ink)
-                Text("Let the app read each dictation and pick the right format by itself.")
-                    .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Toggle("Auto mode", isOn: Binding(get: { state.settings.autoContextMode },
-                                     set: { state.settings.autoContextMode = $0 }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.small)
-        }
     }
 
     // Page 3 - controls. The two options sit at the top, joined into one unit with a live demo of
@@ -775,14 +739,6 @@ struct WelcomeView: View {
                             rest: String(localized: ", dictate from day one, and learn the rest as you go."), compact: compact)
             }
             .frame(maxWidth: compact ? 720 : 440)
-            HStack(spacing: 14) {
-                Text("What should we call you?")
-                    .font(NothingFont.ui(14, weight: .semibold))
-                    .foregroundStyle(NothingColor.ink)
-                nameField(compact: compact)
-                    .frame(width: 300)
-            }
-            .accessibilityLabel("What should we call you? Optional: signs your emails")
         }
         // Grants flip in System Settings without a push. Re-read on entry
         // so the verdict matches the panes the user just left.
@@ -967,32 +923,14 @@ struct WelcomeView: View {
                         .font(NothingFont.ui(13, weight: .medium))
                         .foregroundStyle(NothingColor.ink)
                         .padding(.horizontal, 12).padding(.vertical, 7)
-                        .innerWell(radius: NothingRadius.button)
+                        .hoverWell(radius: NothingRadius.button)
                         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help(String(localized: "Grant access"))
             }
         }
-    }
-
-    /// A selectable glass option card (radio-style) for the start-dictation behavior. Stretches to
-    /// the tallest sibling (maxHeight: .infinity) so the two options are always equal height even
-    /// when their detail text wraps to different line counts.
-    /// Optional name captured up front so AI modes (like Email) can sign off with it instead of a
-    /// "[Your Name]" placeholder.
-    private func nameField(compact: Bool) -> some View {
-        // A visibly recessed text box so it clearly reads as "type here", not a label.
-        TextField(String(localized: "Optional: signs your emails"), text: Binding(
-            get: { state.settings.userName },
-            set: { state.settings.userName = $0 }))
-            .textFieldStyle(.plain)
-            .font(NothingFont.ui(14))
-            .foregroundStyle(NothingColor.ink)
-            .padding(.horizontal, 12)
-            .frame(height: compact ? 32 : 38)
-            .innerWell(radius: NothingRadius.button)
-            .accessibilityLabel(String(localized: "Your name, optional"))
     }
 
     private func customShortcut(isOn: Binding<Bool>, combo: Binding<KeyCombo?>, label: String) -> some View {
@@ -1194,7 +1132,7 @@ private struct PipelineDemoView: View {
     private static let spoken = String(localized: "hey um can you send over the q3 numbers before friday thanks")
     private static let processors: [Processor] = [
         Processor(name: String(localized: "Raw"), output: String(localized: "hey um can you send over the q3 numbers before friday thanks")),
-        Processor(name: String(localized: "Email"), output: String(localized: "Hi,\n\nCould you send over the Q3 numbers before Friday?\n\nThanks!")),
+        Processor(name: String(localized: "Clean Up"), output: String(localized: "Can you send over the Q3 numbers before Friday? Thanks.")),
         Processor(name: String(localized: "Note"), output: String(localized: "- Ask for Q3 numbers\n- Deadline: Friday"))
     ]
 
@@ -1292,6 +1230,7 @@ private struct PipelineDemoView: View {
                     .animation(.spring(duration: 0.25), value: isPressed)
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
             }
             Spacer()
         }

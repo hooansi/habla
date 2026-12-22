@@ -164,12 +164,14 @@ enum WaveColorStyle: String, Codable, CaseIterable, Identifiable {
 /// Two ordinary keys are not a shortcut.
 enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     case rightCommand
+    case leftCommand
     case rightControl
     case leftControl
     case fnGlobe
     case rightOption
     case leftOption
     case rightShift
+    case leftShift
     case capsLock
     /// ANY other physical key - a letter, F-key, number pad key, whatever. Watched by a
     /// swallowing CGEvent tap, so the key stops typing and becomes the trigger.
@@ -180,20 +182,22 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     /// The bare-modifier keys the flagsChanged monitor can watch (custom keys ride the
     /// event tap instead, so they don't belong in this list).
     static var allCases: [PrimaryTriggerKey] {
-        [.rightCommand, .rightControl, .leftControl, .fnGlobe,
-         .rightOption, .leftOption, .rightShift, .capsLock]
+        [.rightCommand, .leftCommand, .rightControl, .leftControl, .fnGlobe,
+         .rightOption, .leftOption, .rightShift, .leftShift, .capsLock]
     }
 
     var id: String { rawValue }
     var rawValue: String {
         switch self {
         case .rightCommand: return "rightCommand"
+        case .leftCommand: return "leftCommand"
         case .rightControl: return "rightControl"
         case .leftControl: return "leftControl"
         case .fnGlobe: return "fnGlobe"
         case .rightOption: return "rightOption"
         case .leftOption: return "leftOption"
         case .rightShift: return "rightShift"
+        case .leftShift: return "leftShift"
         case .capsLock: return "capsLock"
         case .custom(let code): return "custom:\(code)"
         case .chord(let code, let mods): return "chord:\(mods):\(code)"
@@ -202,12 +206,14 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     init?(rawValue: String) {
         switch rawValue {
         case "rightCommand": self = .rightCommand
+        case "leftCommand": self = .leftCommand
         case "rightControl": self = .rightControl
         case "leftControl": self = .leftControl
         case "fnGlobe": self = .fnGlobe
         case "rightOption": self = .rightOption
         case "leftOption": self = .leftOption
         case "rightShift": self = .rightShift
+        case "leftShift": self = .leftShift
         case "capsLock": self = .capsLock
         default:
             if rawValue.hasPrefix("custom:") {
@@ -239,12 +245,14 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     var label: String {
         switch self {
         case .rightCommand: return String(localized: "Right \u{2318}")
+        case .leftCommand: return String(localized: "Left \u{2318}")
         case .rightControl: return String(localized: "Right \u{2303}")
         case .leftControl: return String(localized: "Left \u{2303}")
         case .fnGlobe: return String(localized: "Fn \u{1F310}")
         case .rightOption: return String(localized: "Right \u{2325}")
         case .leftOption: return String(localized: "Left \u{2325}")
         case .rightShift: return String(localized: "Right \u{21E7}")
+        case .leftShift: return String(localized: "Left \u{21E7}")
         case .capsLock: return String(localized: "\u{21EA} Caps Lock")
         case .custom(let code): return Self.keyName(code)
         case .chord(let code, let mods):
@@ -254,12 +262,14 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     var keyCode: UInt16 {
         switch self {
         case .rightCommand: return 54
+        case .leftCommand: return 55
         case .rightControl: return 62
         case .leftControl: return 59
         case .fnGlobe: return 63
         case .rightOption: return 61
         case .leftOption: return 58
         case .rightShift: return 60
+        case .leftShift: return 56
         case .capsLock: return 57
         case .custom(let code): return code
         case .chord(let code, _): return code
@@ -267,11 +277,11 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     }
     var flag: NSEvent.ModifierFlags {
         switch self {
-        case .rightCommand: return .command
+        case .rightCommand, .leftCommand: return .command
         case .rightControl, .leftControl: return .control
         case .fnGlobe: return .function
         case .rightOption, .leftOption: return .option
-        case .rightShift: return .shift
+        case .rightShift, .leftShift: return .shift
         case .capsLock: return .capsLock
         case .custom: return []
         case .chord(_, let mods): return Self.nsFlags(from: mods)
@@ -279,11 +289,11 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     }
     var cgFlag: CGEventFlags {
         switch self {
-        case .rightCommand: return .maskCommand
+        case .rightCommand, .leftCommand: return .maskCommand
         case .rightControl, .leftControl: return .maskControl
         case .fnGlobe: return .maskSecondaryFn
         case .rightOption, .leftOption: return .maskAlternate
-        case .rightShift: return .maskShift
+        case .rightShift, .leftShift: return .maskShift
         case .capsLock: return .maskAlphaShift
         case .custom: return []
         case .chord(_, let mods): return Self.cgFlags(from: mods)
@@ -330,11 +340,11 @@ enum PrimaryTriggerKey: Codable, Identifiable, Equatable, Hashable {
     /// Carbon bit for a bare modifier. Zero when the key is not a modifier.
     static func carbonBit(for key: PrimaryTriggerKey) -> UInt32 {
         switch key {
-        case .rightCommand: return KeyCombo.cmd
+        case .rightCommand, .leftCommand: return KeyCombo.cmd
         case .rightControl, .leftControl: return KeyCombo.control
         case .fnGlobe: return KeyCombo.fn
         case .rightOption, .leftOption: return KeyCombo.option
-        case .rightShift: return KeyCombo.shift
+        case .rightShift, .leftShift: return KeyCombo.shift
         case .capsLock, .custom, .chord: return 0
         }
     }
@@ -475,9 +485,6 @@ final class AppSettings {
     var activeModeID: UUID { didSet { save() } }
     var perAppModeOverrides: [String: UUID] { didSet { save() } }
 
-    // You - fed to the AI so it can sign emails etc. with your real name instead of "[Your Name]".
-    var userName: String { didSet { save() } }
-
     // Output
     var autoInsert: Bool { didSet { save() } }
     /// Experimental: type finalized words at the cursor WHILE you speak (Raw-style sessions only;
@@ -560,9 +567,6 @@ final class AppSettings {
     /// 0 = right after each dictation (max energy saving), -1 = keep loaded (max speed).
     var modelCooldownSeconds: Int { didSet { save() } }
     var aiCleanupEnabled: Bool { didSet { save() } }   // master switch for the AI polish stage
-    /// Auto mode: read each dictation and pick the post-processor automatically
-    /// (email -> Email, casual chat -> as spoken, everything else -> Clean Up).
-    var autoContextMode: Bool { didSet { save() } }
     var inputGain: Double { didSet { save() } }            // manual mic boost, 1.0 = off
     var autoAmplifyInput: Bool { didSet { save() } }       // AGC: auto-boost quiet speech
     var reduceBackgroundNoise: Bool { didSet { save() } }  // software noise conditioning (AUVoiceIO is permanently off - it wrecked system playback)
@@ -679,7 +683,6 @@ final class AppSettings {
         var cancelOnDoubleEscape: Bool?
         var activeModeID: UUID
         var perAppModeOverrides: [String: UUID]
-        var userName: String?
         var autoInsert: Bool
         var liveTyping: Bool?
         var quickEditDetection: Bool?
@@ -714,7 +717,6 @@ final class AppSettings {
         var appendSpaceAfterInsert: Bool?
         var modelCooldownSeconds: Int?
         var aiCleanupEnabled: Bool?
-        var autoContextMode: Bool?
         var inputGain: Double?
         var autoAmplifyInput: Bool?
         var reduceBackgroundNoise: Bool?
@@ -806,7 +808,6 @@ final class AppSettings {
         cancelOnDoubleEscape = loaded?.cancelOnDoubleEscape ?? true   // Esc closes/cancels the panel by default
         activeModeID = loaded?.activeModeID ?? BuiltInModes.rawTranscriptionID   // Raw is the default: instant, and Whisper alone is already clean
         perAppModeOverrides = loaded?.perAppModeOverrides ?? [:]
-        userName = loaded?.userName ?? ""
         autoInsert = loaded?.autoInsert ?? true
         liveTyping = loaded?.liveTyping ?? false
         quickEditDetection = loaded?.quickEditDetection ?? true
@@ -842,7 +843,6 @@ final class AppSettings {
         appendSpaceAfterInsert = loaded?.appendSpaceAfterInsert ?? true
         modelCooldownSeconds = loaded?.modelCooldownSeconds ?? 120
         aiCleanupEnabled = loaded?.aiCleanupEnabled ?? true
-        autoContextMode = loaded?.autoContextMode ?? true   // the headline feature ships ON
         inputGain = loaded?.inputGain ?? 1.0
         autoAmplifyInput = loaded?.autoAmplifyInput ?? true
         reduceBackgroundNoise = loaded?.reduceBackgroundNoise ?? true
@@ -1150,9 +1150,9 @@ final class AppSettings {
             switcherHotkey: switcherHotkey, aiActionsHotkey: aiActionsHotkey,
             historyPaletteHotkey: historyPaletteHotkey, redoLastHotkey: redoLastHotkey, rightCommandTrigger: rightCommandTrigger, fnKeyTrigger: fnKeyTrigger, rightCommandSpaceSwitcher: rightCommandSpaceSwitcher,
             cancelOnDoubleEscape: cancelOnDoubleEscape,
-            activeModeID: activeModeID, perAppModeOverrides: perAppModeOverrides, userName: userName,
+            activeModeID: activeModeID, perAppModeOverrides: perAppModeOverrides,
             autoInsert: autoInsert, liveTyping: liveTyping, quickEditDetection: quickEditDetection, smartDictionary: smartDictionary, quickEditKeyEnabled: quickEditKeyEnabled, quickEditTrigger: quickEditTrigger, primaryTriggerKey: primaryTriggerKey, quickEditTriggerKey: quickEditTriggerKey, reviewBeforeInsert: reviewBeforeInsert, reviewLongTextOnly: reviewLongTextOnly, appInsertionOverrides: appInsertionOverrides, appAfterInsert: appAfterInsert, appAdaptOverrides: appAdaptOverrides, useMacMicOnBluetooth: useMacMicOnBluetooth, macMicDismissedHeadsetUID: macMicDismissedHeadsetUID, digitModeSwitching: digitModeSwitching, panelSnapsBack: panelSnapsBack, panelDraggedX: panelDraggedX, panelDraggedY: panelDraggedY, quickEditPosition: quickEditPosition, quickEditSnapsBack: quickEditSnapsBack, quickEditPreferredTrigger: quickEditPreferredTrigger, quickEditDraggedX: quickEditDraggedX, quickEditDraggedY: quickEditDraggedY, lastSeenWhatsNewVersion: lastSeenWhatsNewVersion, visualizerColorHex: visualizerColorHex, restoreClipboard: restoreClipboard, adaptToSurroundings: adaptToSurroundings, doubleEscapeToCancel: doubleEscapeToCancel, quickEditModelID: quickEditModelID, trimTrailingNewlines: trimTrailingNewlines,
-            appendSpaceAfterInsert: appendSpaceAfterInsert, modelCooldownSeconds: modelCooldownSeconds, aiCleanupEnabled: aiCleanupEnabled, autoContextMode: autoContextMode,
+            appendSpaceAfterInsert: appendSpaceAfterInsert, modelCooldownSeconds: modelCooldownSeconds, aiCleanupEnabled: aiCleanupEnabled,
             inputGain: inputGain, autoAmplifyInput: autoAmplifyInput, reduceBackgroundNoise: reduceBackgroundNoise, keepMicWarm: keepMicWarm, micWarmMinutes: micWarmMinutes,
             silenceTimeout: silenceTimeout, maxRecordingSeconds: maxRecordingSeconds,
             selectedSpeechModelID: selectedSpeechModelID,
@@ -1228,7 +1228,6 @@ final class AppSettings {
         if let v = s.cancelOnDoubleEscape { cancelOnDoubleEscape = v }
         activeModeID = s.activeModeID
         perAppModeOverrides = s.perAppModeOverrides
-        if let v = s.userName { userName = v }
         autoInsert = s.autoInsert
         if let v = s.liveTyping { liveTyping = v }
         if let v = s.quickEditDetection { quickEditDetection = v }
@@ -1263,7 +1262,6 @@ final class AppSettings {
         if let v = s.appendSpaceAfterInsert { appendSpaceAfterInsert = v }
         if let v = s.modelCooldownSeconds { modelCooldownSeconds = v }
         if let v = s.aiCleanupEnabled { aiCleanupEnabled = v }
-        if let v = s.autoContextMode { autoContextMode = v }
         if let v = s.inputGain { inputGain = v }
         if let v = s.autoAmplifyInput { autoAmplifyInput = v }
         if let v = s.reduceBackgroundNoise { reduceBackgroundNoise = v }
@@ -1358,7 +1356,7 @@ final class AppSettings {
             s.quickEditDraggedX = nil; s.quickEditDraggedY = nil
             s.showRecordingPanel = true; s.hasCompletedOnboarding = true
             s.lastSeenWhatsNewVersion = Changelog.whatsNewKey
-            s.userName = ""; s.menuBarIconStyle = .habla; s.showMenuBarIcon = true; s.showDockIcon = true
+            s.menuBarIconStyle = .habla; s.showMenuBarIcon = true; s.showDockIcon = true
             apply(s)
             yapdiag("settings: marketing look staged")
         } else {

@@ -37,12 +37,32 @@ Why: `FORK.md`, section "Why the permission prompts repeat".
   guard `HablaTests/ModelCatalogTests.swift`. Read the code for the
   values. Do not copy values into docs.
 
+## Visual changes: no tests
+
+Do not add tests for changes that only move pixels: spacing, margins,
+padding, alignment, colors, and other look-and-feel values. A source
+pin only reads the constant back. It proves nothing about the look.
+The only real test is a screenshot test, and this repo does not use
+screenshot tests. Verify a visual change with before and after
+screenshots in the VM instead. See "PR screenshots" below.
+
 ## PR screenshots: attach, never commit
 
 Save each shot to `/tmp`. Attach with `gh --attach`. Delete the
 local file. Check the frame first: no keys, tokens, passwords,
 customer data, or other projects. An upload has no delete API.
 Guard: `Scripts/check-no-screenshots.sh`. Steps: skill `pr`.
+
+## Tests
+
+Write a unit test for behavior: a store, a parser, a guard, or a
+decision. Do not write a unit test for layout, width, spacing,
+color, or other look. Check the look in the app.
+
+When you remove a control, a file, a row, or other code, delete it.
+Do not add a test that the removed thing is gone. Do not add a
+source-text test that only restates a SwiftUI modifier or a view
+string.
 
 ## Audio faults
 

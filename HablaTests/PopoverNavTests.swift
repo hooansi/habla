@@ -72,6 +72,13 @@ final class PopoverNavTests: XCTestCase {
         XCTAssertEqual(combos.count, Set(combos).count, "duplicate shortcuts: \(combos)")
     }
 
+    /// The rail Search history control shows Cmd-K. The app owns it.
+    func testSearchHistoryShortcutIsCommandK() {
+        XCTAssertEqual(MenuShortcuts.searchHistory.key, "k")
+        XCTAssertEqual(MenuShortcuts.searchHistory.modifiers, .command)
+        XCTAssertTrue(MenuShortcuts.all.contains(MenuShortcuts.searchHistory))
+    }
+
     func testNewModeDoesNotStealNewWindowShortcut() {
         let sameKey = MenuShortcuts.newMode.key == MenuShortcuts.newWindowSystem.key
         let sameModifiers = MenuShortcuts.newMode.modifiers == MenuShortcuts.newWindowSystem.modifiers

@@ -34,23 +34,20 @@ final class TormentHarnessTests: XCTestCase {
         func log(_ s: String) { handle.write((s + "\n").data(using: .utf8)!) }
 
         // Modes
-        var emailGuard = BuiltInModes.email
-        emailGuard.instructions += "\n- " + AutoContext.preserveGuard
-        let conservative = Mode(name: "AutoRepair", usesAI: true, instructions: AutoContext.conservativeCleanup)
         let modes: [(String, Mode)] = [
             ("clean", BuiltInModes.clean),
-            ("email+guard", emailGuard),
-            ("conservative", conservative),
+            ("message", BuiltInModes.message),
+            ("code", BuiltInModes.code),
             ("note", BuiltInModes.note),
         ]
 
         // Contexts
-        var ctxPoison = TransformContext(); ctxPoison.appName = "Slack"; ctxPoison.userName = nil
-        var ctxNamed = TransformContext(); ctxNamed.appName = "Mail"; ctxNamed.userName = "Ryleigh"
+        var ctxSlack = TransformContext(); ctxSlack.appName = "Slack"
+        var ctxMail = TransformContext(); ctxMail.appName = "Mail"
         let ctxEmpty = TransformContext()
         let contexts: [(String, TransformContext)] = [
-            ("appSlack/noName", ctxPoison),
-            ("appMail/Ryleigh", ctxNamed),
+            ("appSlack", ctxSlack),
+            ("appMail", ctxMail),
             ("empty", ctxEmpty),
         ]
 

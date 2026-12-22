@@ -26,7 +26,7 @@ final class ModesNavigationTests: XCTestCase {
 
     func testModeRowsAppendToStackPath() {
         XCTAssertEqual(File.modes.count("path.append(mode.id)"), 1)
-        XCTAssertEqual(File.modes.count("path.append(BuiltInModes.auto.id)"), 1)
+        XCTAssertEqual(File.modes.count("path.append(BuiltInModes.auto.id)"), 0)
         XCTAssertEqual(File.modes.count("NavigationLink(value:"), 0)
     }
 
@@ -57,10 +57,12 @@ final class ModesNavigationTests: XCTestCase {
         XCTAssertEqual(File.modes.count(".safeAreaInset(edge: .top"), 0)
     }
 
-    func testDetailReliesOnStackBackButton() {
-        // No in-content duplicate: the stack back button renders in the
-        // window toolbar whenever the editor is pushed.
-        XCTAssertEqual(File.detail.count("Back to modes"), 0)
+    func testDetailHidesStackBackButton() {
+        // The shell carries the back button in a row above the status
+        // bar now. Hide the system back button and its window toolbar.
+        // The toolbar changed height on each push and moved the sidebar.
+        XCTAssertEqual(File.detail.count("navigationBarBackButtonHidden(true)"), 1)
+        XCTAssertEqual(File.detail.count(".toolbar(.hidden, for: .windowToolbar)"), 1)
         XCTAssertEqual(File.detail.count("var onBack"), 0)
     }
 }

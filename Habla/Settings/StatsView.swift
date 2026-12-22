@@ -18,7 +18,7 @@ struct StatsView: View {
             header(stats)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: Metrics.gap) {
+                LazyVStack(alignment: .leading, spacing: Metrics.gap) {
                     tiles(stats)
                     EnergyCard(state: state)
                     if stats.count > 0 {
@@ -93,6 +93,7 @@ struct StatsView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .keyboardShortcut(.cancelAction)
         .accessibilityLabel("Close")
     }

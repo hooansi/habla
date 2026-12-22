@@ -18,11 +18,10 @@ final class QA4PolishTests: XCTestCase {
     }
 
     @MainActor
-    private func makeController(autoContextMode: Bool, activeModeID: UUID) -> DictationController {
+    private func makeController(activeModeID: UUID) -> DictationController {
         let defaults = UserDefaults(suiteName: "qa4polish-\(UUID().uuidString)")!
         let settings = AppSettings(defaults: defaults)
         settings.activeModeID = activeModeID
-        settings.autoContextMode = autoContextMode
         return DictationController(
             settings: settings, modeStore: ModeStore(), vocabulary: VocabularyStore(),
             commands: CommandStore(), history: HistoryStore(),
@@ -31,18 +30,10 @@ final class QA4PolishTests: XCTestCase {
 
     // MARK: Resting mode (finding 2)
 
-    /// At rest the header names Auto when Auto routing is on. The stored
-    /// mode stays the fallback for when Auto turns off.
+    /// At rest the header names the stored active mode.
     @MainActor
-    func testRestingModeIsAutoWhenAutoRoutingOn() {
-        let controller = makeController(autoContextMode: true, activeModeID: BuiltInModes.note.id)
-        XCTAssertEqual(controller.activeMode.id, BuiltInModes.auto.id)
-    }
-
-    /// With Auto off, the resting mode is the stored active mode.
-    @MainActor
-    func testRestingModeIsStoredModeWhenAutoRoutingOff() {
-        let controller = makeController(autoContextMode: false, activeModeID: BuiltInModes.note.id)
+    func testRestingModeIsStoredMode() {
+        let controller = makeController(activeModeID: BuiltInModes.note.id)
         XCTAssertEqual(controller.activeMode.id, BuiltInModes.note.id)
     }
 

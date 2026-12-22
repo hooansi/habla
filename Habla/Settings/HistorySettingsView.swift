@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// until the undo window closes.
 struct HistorySettingsView: View {
     @Environment(AppState.self) private var state
+    var searchFocus: FocusState<Bool>.Binding
     @State private var query = ""
     @State private var dateFilter: DateFilter = .all
     @State private var modeFilter: String?
@@ -120,6 +121,7 @@ struct HistorySettingsView: View {
                 // The label is a user mode name: cap it so a long one
                 // truncates instead of pushing the other chips out.
                 .menuStyle(.borderlessButton).fixedSize().frame(maxWidth: 200)
+                .pointerCursor()
                 .accessibilityLabel(String(localized: "Filter by mode"))
                 .accessibilityValue(modeFilter ?? String(localized: "All modes"))
 
@@ -130,6 +132,7 @@ struct HistorySettingsView: View {
                 if hasActiveFilters {
                     Button("Clear filters") { clearFilters() }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                 }
             }
@@ -143,6 +146,7 @@ struct HistorySettingsView: View {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(NothingColor.soft)
                 TextField("Search text, mode, or app", text: $query)
+                    .focused(searchFocus)
                     .textFieldStyle(.plain)
                     .font(NothingFont.ui(13))
                     .foregroundStyle(NothingColor.ink)
@@ -154,6 +158,7 @@ struct HistorySettingsView: View {
                             .contentShape(Rectangle())
                     }.accessibilityLabel("Clear search")
                         .buttonStyle(.plain)
+                        .clickableHover()
                 }
             }
             .padding(.horizontal, 10)

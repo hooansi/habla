@@ -89,24 +89,6 @@ struct GeneralSettingsView: View {
                 }
             }
 
-            CardSection("Auto mode") {
-                Toggle("Adapt to what you're saying", isOn: $settings.autoContextMode)
-                    .toggleStyle(.switch).controlSize(.small)
-                if settings.autoContextMode, settings.userName.trimmingCharacters(in: .whitespaces).isEmpty {
-                    SubOptions {
-                        Text("One thing Auto mode needs: your name, so emails are signed by you and never with a made-up placeholder.")
-                            .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
-                            .fixedSize(horizontal: false, vertical: true)
-                        NameCaptureField()
-                    }
-                }
-                Caption("Each dictation gets the right treatment on its own: emails become emails, chat stays as spoken. End with \u{201C}make that formal\u{201D} to steer it, or select text first for a fitting reply.")
-                Button("Edit it here") {
-                    NotificationCenter.default.post(name: .yapShowMode, object: BuiltInModes.auto.id)
-                }
-                .buttonStyle(FlatSmallButtonStyle())
-            }
-
             CardSection("Microphone") {
                 Picker("Input source", selection: $settings.inputDeviceUID) {
                     Text("System default").tag(String?.none)
@@ -188,23 +170,12 @@ struct GeneralSettingsView: View {
                 if let message = launchAtLoginError {
                     Caption(verbatim: message).foregroundStyle(NothingColor.alert)
                 }
+                // Keep the icon choice out of Settings. The mark stays
+                // the Habla mark. Keep the stored style and the colored
+                // flag in AppSettings. No control in this card uses them.
                 Toggle("Menu bar icon", isOn: $settings.showMenuBarIcon)
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showMenuBarIcon) { AppDelegate.shared?.reloadStatusItem() }
-                if settings.showMenuBarIcon {
-                    Picker("Menu bar icon", selection: $settings.menuBarIconStyle) {
-                        ForEach(MenuBarIconStyle.selectableCases) { Text($0.label).tag($0) }
-                    }
-                    .onChange(of: settings.menuBarIconStyle) { AppDelegate.shared?.refreshStatusIcon() }
-                    Toggle("Colored status in the menu bar", isOn: $settings.menuBarColoredStatus)
-                        .toggleStyle(.switch).controlSize(.small)
-                        .onChange(of: settings.menuBarColoredStatus) { AppDelegate.shared?.refreshStatusIcon() }
-                    SubOptions {
-                        Caption(settings.menuBarColoredStatus
-                                ? "The icon tints with the dictation state: red while recording, green on insert. The Habla mark always stays plain."
-                                : "The icon stays monochrome in every state and adapts to the menu bar.")
-                    }
-                }
                 Toggle("Dock icon", isOn: $settings.showDockIcon)
                     .toggleStyle(.switch).controlSize(.small)
                     .onChange(of: settings.showDockIcon) { AppDelegate.shared?.reloadDockIcon() }

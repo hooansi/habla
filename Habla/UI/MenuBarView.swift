@@ -117,9 +117,7 @@ struct MenuBarView: View {
                     let switchable = controller.switchableModes
                     Section("Press its number while dictating:") {
                         ForEach(Array(switchable.prefix(9).enumerated()), id: \.element.id) { index, mode in
-                            let isAuto = mode.id == BuiltInModes.auto.id
-                            let isCurrent = isAuto ? state.settings.autoContextMode
-                                                   : (!state.settings.autoContextMode && mode.id == state.settings.activeModeID)
+                            let isCurrent = mode.id == state.settings.activeModeID
                             Button {
                                 controller.selectMode(mode)
                             } label: {
@@ -147,6 +145,7 @@ struct MenuBarView: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
+                .pointerCursor()
                 .menuIndicator(.hidden)
                 .help("Switch how your words get formatted")
                 .accessibilityLabel("Mode: \(controller.activeMode.name)")
@@ -175,6 +174,7 @@ struct MenuBarView: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
+                .pointerCursor()
                 .menuIndicator(.hidden)
                 .help("Which microphone Habla listens to")
                 .accessibilityLabel("Microphone: \(currentInputName)")
@@ -207,7 +207,7 @@ struct MenuBarView: View {
         .padding(.horizontal, 10)
         .frame(height: 36)
         .frame(maxWidth: .infinity)
-        .innerWell(radius: 8)
+        .hoverWell(radius: 8)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -301,10 +301,11 @@ struct MenuBarView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 62)
-            .innerWell(radius: 10)
+            .hoverWell(radius: 10)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .clickableHover(cornerRadius: 10)
         .help(title)
     }
 
@@ -410,10 +411,11 @@ struct MenuBarView: View {
                     .foregroundStyle(NothingColor.ink)
                     .padding(.horizontal, 10)
                     .frame(height: 26)
-                    .innerWell(radius: 6)
+                    .hoverWell(radius: 6)
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
+            .clickableHover(cornerRadius: 6)
             .help(String(localized: "Copy"))
             .accessibilityLabel(String(localized: "Copy dictation"))
         }
@@ -425,23 +427,19 @@ struct MenuBarView: View {
     private var footer: some View {
         VStack(spacing: 12) {
             hairline
-            HStack(spacing: 18) {
-                footerButton(String(localized: "Open window")) { openMainWindow(destination: .yapShowHome) }
-                footerButton(String(localized: "Settings")) { openMainWindow(destination: .yapShowSettings) }
+            HStack(spacing: 4) {
+                footerButton(String(localized: "Open"), icon: "arrow.up.forward.app", iconTrailing: true) { openMainWindow(destination: .yapShowHome) }
                 Spacer()
-                footerButton(String(localized: "Quit Habla")) { NSApplication.shared.terminate(nil) }
+                HStack(spacing: 12) {
+                    footerButton(String(localized: "Settings"), icon: "gearshape") { openMainWindow(destination: .yapShowSettings) }
+                    footerButton(String(localized: "Quit Habla"), icon: "power") { NSApplication.shared.terminate(nil) }
+                }
             }
         }
     }
 
-    private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(NothingFont.ui(13))
-                .foregroundStyle(NothingColor.ink)
-        }
-        .buttonStyle(.plain)
-        .help(title)
+    private func footerButton(_ title: String, icon: String, iconTrailing: Bool = false, action: @escaping () -> Void) -> some View {
+        FooterLink(title: title, icon: icon, iconTrailing: iconTrailing, action: action)
     }
 
     // MARK: Helpers
@@ -451,5 +449,47 @@ struct MenuBarView: View {
     /// owns the closed-window case (recreate, then navigate); see `showMainWindow`.
     private func openMainWindow(destination: Notification.Name) {
         AppDelegate.shared?.showMainWindow(destination: destination)
+    }
+}
+
+private struct FooterLink: View {
+    let title: String
+    let icon: String
+    var iconTrailing: Bool = false
+    let action: () -> Void
+
+    private var symbol: some View {
+        Image(systemName: icon)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(NothingColor.ink)
+    }
+
+    private var label: some View {
+        Text(title)
+            .font(NothingFont.ui(13))
+            .foregroundStyle(NothingColor.ink)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if iconTrailing {
+                    label
+                    symbol
+                } else {
+                    symbol
+                    label
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 4)
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .clickableHover(cornerRadius: 6)
+        .help(title)
+        .accessibilityLabel(title)
     }
 }

@@ -65,7 +65,7 @@ struct ModesView: View {
                             .font(NothingFont.ui(13.5, weight: .medium))
                             .foregroundStyle(NothingColor.ink)
                         if settings.aiCleanupEnabled {
-                            Text("Modes, Auto, and AI cleanup run after each transcription.")
+                            Text("Modes and AI cleanup run after each transcription.")
                                 .font(NothingFont.ui(12)).foregroundStyle(NothingColor.faint)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
@@ -117,12 +117,6 @@ struct ModesView: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 2, leading: 12, bottom: 2, trailing: 12))
                 }
-                Section {
-                    autoModeRow
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
-                }
                 // ONE flat list, no categories: drag any mode anywhere; the switcher digits
                 // renumber automatically because they simply follow this order.
                 Section {
@@ -143,10 +137,6 @@ struct ModesView: View {
                 .navigationDestination(for: UUID.self) { id in
                 if let mode = state.modeStore.mode(withID: id) {
                     ModeDetailView(mode: mode, onSelect: { path = [$0] })
-                } else if id == BuiltInModes.auto.id {
-                    // Auto isn't stored until first edited; hand the editor the built-in
-                    // definition (ModeStore.update adopts it on the first change).
-                    ModeDetailView(mode: BuiltInModes.auto, onSelect: { path = [$0] })
                 } else {
                     // The path points at a mode that no longer exists (deleted elsewhere, or
                     // an undo removed it). Drop the dead entry and land back on the mode list;
@@ -188,6 +178,7 @@ struct ModesView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .foregroundStyle(NothingColor.soft)
             .disabled(!state.modeStore.canUndo)
             .help("Undo the last mode change (rename, prompt edit, reorder, delete)")
@@ -203,6 +194,7 @@ struct ModesView: View {
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
+            .pointerCursor()
             .foregroundStyle(NothingColor.soft)
             .help("Add or restore modes")
         }
@@ -214,47 +206,8 @@ struct ModesView: View {
         }
     }
 
-    /// Auto mode lives at the top of the mode list, whether it's on or off. Turning it on gives
-    /// it slot 1 in every switcher; turning it off removes it from switchers but never from here.
-    private var autoModeRow: some View {
-        @Bindable var settings = state.settings
-        // A plain button like every other mode row: Auto opens in the editor too. The toggle
-        // still flips it on/off without navigating. (Not NavigationLink: in this
-        // shell its tap never fires - the row only selects. The stack path is the
-        // one reliable route, and the action-bar New Mode push uses it too.)
-        return Button { path.append(BuiltInModes.auto.id) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "wand.and.sparkles")
-                    .font(.system(size: 15)).foregroundStyle(NothingColor.soft).frame(width: 22)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Auto")
-                        .font(NothingFont.ui(13.5, weight: .semibold))
-                        .foregroundStyle(NothingColor.ink)
-                    Text(settings.autoContextMode
-                         ? "On. It's slot 1 in the mode switcher; press 1 mid-dictation to use it, 2-9 to override once."
-                         : "Off. Turn it on to let the app read each dictation and pick the right mode by itself.")
-                        .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Toggle("Auto mode", isOn: $settings.autoContextMode)
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    .analysisGated(state)
-                    .onChange(of: settings.autoContextMode) { state.controller.refreshActiveMode() }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint)
-            }
-            .padding(10)
-            .flatCardSurface()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .tag(BuiltInModes.auto.id)
-    }
-
     private func modeRow(_ mode: Mode) -> some View {
-        let isActive = mode.id == BuiltInModes.effectiveModeID(
-            activeID: state.settings.activeModeID, autoContextMode: state.settings.autoContextMode)
+        let isActive = mode.id == state.settings.activeModeID
         // The digit this mode answers to while dictating (press 1-9 mid-sentence) - shown
         // right on the row so the numbering is never a mystery.
         let digit = state.settings.digitModeSwitching
@@ -312,6 +265,7 @@ struct ModesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .tag(mode.id)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)

@@ -239,6 +239,7 @@ struct ShellStatusBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .help(String(localized: "Open \(destination.label)"))
             .accessibilityLabel(String(localized: "\(live.word). Open \(destination.label)"))
         } else {
@@ -285,6 +286,7 @@ struct ShellStatusBar: View {
                 .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
         }
         .buttonStyle(.plain)
+        .clickableHover()
     }
 
     /// One state word for the bar and the strip. Keep the two in one voice.
@@ -445,6 +447,7 @@ struct DictateStrip: View {
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.strip))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .disabled(controller.isBusy && !controller.isRecording)
         .accessibilityLabel({
             if controller.isPaused { return String(localized: "Resume dictation") }
