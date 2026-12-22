@@ -456,6 +456,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("yap.debug.historyexpand"), object: nil, queue: .main) { _ in
             NotificationCenter.default.post(name: .init("yapDebugHistoryExpand"), object: nil)
         }
+        // Fake history for end-to-end checks: insert fixed records so
+        // the Home and History lists hold rows to act on. Object: the
+        // record count as text ("6"). No object, or text that is not a
+        // number, inserts six records. The seeder clamps the count to
+        // 0...50. History retention "off" drops every insert.
+        dnc.addObserver(forName: .init("yap.debug.seedhistory"), object: nil, queue: .main) { [weak self] note in
+            guard let self else { return }
+            let inserted = DebugHistorySeeder.seed(
+                count: DebugHistorySeeder.count(from: note.object as? String),
+                into: self.state.history)
+            yapdiag("seedhistory: inserted \(inserted), total \(self.state.history.records.count)")
+        }
+        // Remove every history record and all saved audio. Use this hook to reset a test run.
+        dnc.addObserver(forName: .init("yap.debug.clearhistory"), object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.state.history.clear()
+            yapdiag("clearhistory: history cleared")
+        }
         dnc.addObserver(forName: .init("yap.debug.relaunch"), object: nil, queue: .main) { _ in
             AppReset.relaunch()
         }

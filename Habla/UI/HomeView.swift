@@ -12,6 +12,14 @@ struct HomeView: View {
     /// The delivered banner hides for this record once Undo runs. The fresh
     /// window hides it on its own a breath later.
     @State private var bannerDismissedID = ""
+    /// The record that waits for delete confirmation, by id: the dialog
+    /// resolves it fresh from the store, so it never confirms stale text.
+    @State private var recordToDeleteID: UUID?
+    @State private var confirmClearAll = false
+
+    private var recordToDelete: DictationRecord? {
+        state.history.records.first { $0.id == recordToDeleteID }
+    }
 
     private var controller: DictationController { state.controller }
     private var needsSetup: Bool {
@@ -43,6 +51,28 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { state.permissions.refresh() }
+        // The undo banner pins to the bottom: a delete near the end of
+        // Recent keeps its Undo in view.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            DeleteUndoBanner(history: state.history)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+        }
+        .confirmationDialog("Delete this dictation?", isPresented: Binding(
+            get: { recordToDeleteID != nil },
+            set: { if !$0 { recordToDeleteID = nil } }),
+            titleVisibility: .visible, presenting: recordToDelete) { record in
+            Button("Delete", role: .destructive) { state.history.deleteWithUndo(record) }
+            Button("Cancel", role: .cancel) {}
+        } message: { record in
+            Text(record.deleteConfirmationMessage)
+        }
+        .confirmationDialog("Clear all history?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+            Button("Clear All", role: .destructive) { state.history.clear() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All \(state.history.records.count) dictations and their saved audio will be deleted. This cannot be undone.")
+        }
     }
 
     // MARK: Dictate card
@@ -314,10 +344,16 @@ struct HomeView: View {
                 Text(String(localized: "Recent"))
                     .font(NothingFont.ui(13, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
+                if state.history.records.count > 8 {
+                    Text("8 of \(state.history.records.count)")
+                        .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
+                }
                 Spacer()
                 // The quick actions below already offer Transcribe when empty;
                 // doubling them in the header crowds the empty state.
                 if !empty {
+                    Button(String(localized: "Clear all…")) { confirmClearAll = true }
+                        .buttonStyle(FlatSmallButtonStyle(destructive: true))
                     Button(String(localized: "Transcribe file…")) {
                         NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
                     }
@@ -335,7 +371,8 @@ struct HomeView: View {
                 let recent = Array(state.history.records.prefix(8))
                 VStack(spacing: 10) {
                     ForEach(recent) { record in
-                        DictationRow(record: record)
+                        DictationRow(record: record, context: .home,
+                                     onDelete: { recordToDeleteID = record.id })
                             .transition(.opacity)
                     }
                 }

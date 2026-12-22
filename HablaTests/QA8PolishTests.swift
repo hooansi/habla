@@ -91,9 +91,39 @@ final class QA8PolishTests: XCTestCase {
     // MARK: L4 - delete copy stays in the future tense
 
     func testDeleteConfirmationStatesTheOutcomeInTheFuture() {
-        let message = HistorySettingsView.deleteConfirmationMessage(preview: "QA8UNTRUST1")
+        let record = DictationRecord(date: Date(), rawText: "QA8UNTRUST1", finalText: "QA8UNTRUST1",
+                                     modeName: "Raw", durationSeconds: 1, appName: nil,
+                                     appBundleID: nil, localeIdentifier: "en_US", usedAI: false)
+        let message = record.deleteConfirmationMessage
         XCTAssertTrue(message.hasPrefix("“QA8UNTRUST1” will be deleted."), message)
         XCTAssertTrue(message.contains("after you confirm"), message)
         XCTAssertFalse(message.contains("” is deleted."), message)
+    }
+
+    func testDeletePreviewCapsAtEightyCharactersWithEllipsis() {
+        let record = DictationRecord(date: Date(), rawText: "", finalText: String(repeating: "a", count: 81),
+                                     modeName: "Raw", durationSeconds: 1, appName: nil,
+                                     appBundleID: nil, localeIdentifier: "en_US", usedAI: false)
+        XCTAssertEqual(record.deletePreview, String(repeating: "a", count: 80) + "…")
+    }
+
+    func testDeletePreviewKeepsEightyCharacterTextUnchanged() {
+        let text = String(repeating: "a", count: 80)
+        let record = DictationRecord(date: Date(), rawText: "", finalText: text,
+                                     modeName: "Raw", durationSeconds: 1, appName: nil,
+                                     appBundleID: nil, localeIdentifier: "en_US", usedAI: false)
+        XCTAssertEqual(record.deletePreview, text)
+    }
+
+    func testDeletePreviewTrimsWhitespaceAndNamesEmptyText() {
+        let padded = DictationRecord(date: Date(), rawText: "", finalText: "  hello  ",
+                                     modeName: "Raw", durationSeconds: 1, appName: nil,
+                                     appBundleID: nil, localeIdentifier: "en_US", usedAI: false)
+        XCTAssertEqual(padded.deletePreview, "hello")
+        let silent = DictationRecord(date: Date(), rawText: "", finalText: "   ",
+                                     modeName: "Raw", durationSeconds: 1, appName: nil,
+                                     appBundleID: nil, localeIdentifier: "en_US", usedAI: false)
+        XCTAssertEqual(silent.deletePreview, String(localized: "Nothing heard"))
+        XCTAssertTrue(silent.deleteConfirmationMessage.contains("Nothing heard"), silent.deleteConfirmationMessage)
     }
 }
