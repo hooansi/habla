@@ -12,11 +12,14 @@ struct HomeView: View {
     /// The delivered banner hides for this record once Undo runs. The fresh
     /// window hides it on its own a breath later.
     @State private var bannerDismissedID = ""
-    /// The record that waits for delete confirmation, with its text in the dialog.
-    @State private var recordToDelete: DictationRecord?
-    /// The record deleted most recently, held for Undo.
-    @State private var pendingDelete: DictationRecord?
-    @State private var deleteTask: Task<Void, Never>?
+    /// The record that waits for delete confirmation, by id: the dialog
+    /// resolves it fresh from the store, so it never confirms stale text.
+    @State private var recordToDeleteID: UUID?
+    @State private var confirmClearAll = false
+
+    private var recordToDelete: DictationRecord? {
+        state.history.records.first { $0.id == recordToDeleteID }
+    }
 
     private var controller: DictationController { state.controller }
     private var needsSetup: Bool {
@@ -40,7 +43,6 @@ struct HomeView: View {
                 }
                 dictateCard
                 todaySection
-                deleteBanner
                 recentSection
             }
             .padding(.horizontal, 20)
@@ -49,18 +51,27 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { state.permissions.refresh() }
-        // Leaving the page settles a pending delete: the banner goes away
-        // with this view, so Undo must not outlive it.
-        .onDisappear { commitPending() }
-        .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
+        // The undo banner pins to the bottom: a delete near the end of
+        // Recent keeps its Undo in view.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            DeleteUndoBanner(history: state.history)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
+        }
         .confirmationDialog("Delete this dictation?", isPresented: Binding(
-            get: { recordToDelete != nil },
-            set: { if !$0 { recordToDelete = nil } }),
+            get: { recordToDeleteID != nil },
+            set: { if !$0 { recordToDeleteID = nil } }),
             titleVisibility: .visible, presenting: recordToDelete) { record in
-            Button("Delete", role: .destructive) { delete(record) }
+            Button("Delete", role: .destructive) { state.history.deleteWithUndo(record) }
             Button("Cancel", role: .cancel) {}
         } message: { record in
-            Text(HistorySettingsView.deleteConfirmationMessage(preview: HistorySettingsView.previewText(for: record)))
+            Text(record.deleteConfirmationMessage)
+        }
+        .confirmationDialog("Clear all history?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+            Button("Clear All", role: .destructive) { state.history.clear() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("All \(state.history.records.count) dictations and their saved audio will be deleted. This cannot be undone.")
         }
     }
 
@@ -336,10 +347,16 @@ struct HomeView: View {
                 Text(String(localized: "Recent"))
                     .font(NothingFont.ui(13, weight: .semibold))
                     .foregroundStyle(NothingColor.ink)
+                if state.history.records.count > 8 {
+                    Text("8 of \(state.history.records.count)")
+                        .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
+                }
                 Spacer()
                 // The quick actions below already offer Transcribe when empty;
                 // doubling them in the header crowds the empty state.
                 if !empty {
+                    Button(String(localized: "Clear all…")) { confirmClearAll = true }
+                        .buttonStyle(FlatSmallButtonStyle(destructive: true))
                     Button(String(localized: "Transcribe file…")) {
                         NotificationCenter.default.post(name: .yapTranscribeFile, object: nil)
                     }
@@ -357,8 +374,8 @@ struct HomeView: View {
                 let recent = Array(state.history.records.prefix(8))
                 VStack(spacing: 10) {
                     ForEach(recent) { record in
-                        DictationRow(record: record,
-                                     context: .home(onDelete: { recordToDelete = record }))
+                        DictationRow(record: record, context: .home,
+                                     onDelete: { recordToDeleteID = record.id })
                             .transition(.opacity)
                     }
                 }
@@ -366,58 +383,6 @@ struct HomeView: View {
             }
             quickActions
         }
-    }
-
-    // MARK: Delete with Undo
-
-    @ViewBuilder private var deleteBanner: some View {
-        if pendingDelete != nil {
-            HStack(spacing: 10) {
-                Text(String(localized: "Dictation deleted"))
-                    .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
-                Spacer()
-                Button(String(localized: "Undo")) { undoDelete() }
-                    .buttonStyle(FlatSmallButtonStyle())
-                Button { commitPending() } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
-                }
-                .buttonStyle(.plain).foregroundStyle(NothingColor.faint)
-                .accessibilityLabel(String(localized: "Dismiss"))
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.cardAlt))
-            .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
-            .transition(.opacity)
-        }
-    }
-
-    private func delete(_ record: DictationRecord) {
-        // A second delete settles the first: only the newest waits for Undo.
-        commitPending()
-        if HistoryAudioPlayer.shared.playingID == record.id {
-            HistoryAudioPlayer.shared.stop()
-        }
-        guard let removed = state.history.removeKeepingAudio(record) else { return }
-        pendingDelete = removed
-        deleteTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 7_000_000_000)
-            guard !Task.isCancelled else { return }
-            commitPending()
-        }
-    }
-
-    private func undoDelete() {
-        deleteTask?.cancel(); deleteTask = nil
-        if let pending = pendingDelete {
-            state.history.restore(pending)
-        }
-        pendingDelete = nil
-    }
-
-    private func commitPending() {
-        deleteTask?.cancel(); deleteTask = nil
-        if let pending = pendingDelete { state.history.commitDelete(pending) }
-        pendingDelete = nil
     }
 
     /// Actions, not destinations: always under Recent, as in the mock.

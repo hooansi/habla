@@ -12,19 +12,21 @@ struct HistorySettingsView: View {
     @State private var modeFilter: String?
     @State private var aiOnly = false
     @State private var showStats = false
-    /// The record awaiting delete confirmation, with its text in the dialog.
-    @State private var recordToDelete: DictationRecord?
+    /// The record awaiting delete confirmation, by id: the dialog
+    /// resolves it fresh from the store, so it never confirms stale text.
+    @State private var recordToDeleteID: UUID?
     @State private var confirmClearAll = false
     /// Why Export cannot run right now, shown as an alert on click. The button
     /// stays enabled so the click explains instead of doing nothing.
     @State private var emptyExportMessage: String?
-    /// The record deleted most recently, held for Undo.
-    @State private var pendingDelete: DictationRecord?
-    @State private var deleteTask: Task<Void, Never>?
     /// Set by Undo: the list scrolls this record back into view.
     @State private var restoreTargetID: UUID?
     /// Debug-only: the row whose Details open on appear (marketing captures).
     @State private var expandTargetID: UUID?
+
+    private var recordToDelete: DictationRecord? {
+        state.history.records.first { $0.id == recordToDeleteID }
+    }
 
     enum DateFilter: String, CaseIterable, Identifiable {
         case all = "All", today = "Today", week = "7 days", month = "30 days"
@@ -60,23 +62,18 @@ struct HistorySettingsView: View {
             FlatHairline()
             actionBar(results: results)
         }
-        .animation(.easeOut(duration: 0.18), value: pendingDelete?.id)
         .onReceive(NotificationCenter.default.publisher(for: .init("yapDebugHistoryExpand"))) { _ in
             expandTargetID = results.first?.id
         }
-        // Leaving the page settles a pending delete: the banner goes away
-        // with this view, so Undo must not outlive it (and Clear All must
-        // never resurrect a record through it).
-        .onDisappear { commitPending() }
         .sheet(isPresented: $showStats) { StatsView().environment(state) }
         .confirmationDialog("Delete this dictation?", isPresented: Binding(
-            get: { recordToDelete != nil },
-            set: { if !$0 { recordToDelete = nil } }),
+            get: { recordToDeleteID != nil },
+            set: { if !$0 { recordToDeleteID = nil } }),
             titleVisibility: .visible, presenting: recordToDelete) { record in
-            Button("Delete", role: .destructive) { delete(record) }
+            Button("Delete", role: .destructive) { state.history.deleteWithUndo(record) }
             Button("Cancel", role: .cancel) {}
         } message: { record in
-            Text(Self.deleteConfirmationMessage(preview: Self.previewText(for: record)))
+            Text(record.deleteConfirmationMessage)
         }
         .confirmationDialog("Clear all history?", isPresented: $confirmClearAll, titleVisibility: .visible) {
             Button("Clear All", role: .destructive) { clearAllConfirmed() }
@@ -93,23 +90,8 @@ struct HistorySettingsView: View {
         }
     }
 
-    /// The delete dialog's outcome line. Future tense: the record
-    /// still exists while the dialog shows, and Undo opens only
-    /// after the destructive button runs (QA8 L4).
-    static func deleteConfirmationMessage(preview: String) -> String {
-        String(localized: "\u{201C}\(preview)\u{201D} will be deleted. You can undo for a few seconds after you confirm.")
-    }
-
-    /// Short preview of one record for the delete dialog, capped at 80 characters.
-    static func previewText(for record: DictationRecord) -> String {
-        let text = record.finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count > 80 else { return text }
-        return String(text.prefix(80)) + "\u{2026}"
-    }
-
     private func clearAllConfirmed() {
-        // Settle any pending delete first, or its Undo would resurrect one record right after the clear.
-        commitPending()
+        // The store settles any pending delete first, or its Undo would resurrect one record right after the clear.
         state.history.clear()
     }
 
@@ -213,8 +195,8 @@ struct HistorySettingsView: View {
                 List {
                     ForEach(results) { record in
                         DictationRow(record: record,
-                                     context: .history(onDelete: { recordToDelete = record },
-                                                       expanded: record.id == expandTargetID))
+                                     context: .history(expanded: record.id == expandTargetID),
+                                     onDelete: { recordToDeleteID = record.id })
                             .listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
                             .listRowBackground(Color.clear)
@@ -244,55 +226,12 @@ struct HistorySettingsView: View {
 
     // MARK: Delete with Undo
 
-    @ViewBuilder
     private var deleteBanner: some View {
-        if pendingDelete != nil {
-            HStack(spacing: 10) {
-                Text(String(localized: "Dictation deleted"))
-                    .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
-                Spacer()
-                Button(String(localized: "Undo")) { undoDelete() }
-                    .buttonStyle(FlatSmallButtonStyle())
-                Button { commitPending() } label: {
-                    Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
-                }
-                .buttonStyle(.plain).foregroundStyle(NothingColor.faint)
-                .accessibilityLabel(String(localized: "Dismiss"))
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(NothingColor.cardAlt)
-            .transition(.opacity)
+        DeleteUndoBanner(history: state.history) { restoredID in
+            if let restoredID { restoreTargetID = restoredID }
         }
-    }
-
-    private func delete(_ record: DictationRecord) {
-        // A second delete settles the first: only the newest waits for Undo.
-        commitPending()
-        if HistoryAudioPlayer.shared.playingID == record.id {
-            HistoryAudioPlayer.shared.stop()
-        }
-        guard let removed = state.history.removeKeepingAudio(record) else { return }
-        pendingDelete = removed
-        deleteTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 7_000_000_000)
-            guard !Task.isCancelled else { return }
-            commitPending()
-        }
-    }
-
-    private func undoDelete() {
-        deleteTask?.cancel(); deleteTask = nil
-        if let pending = pendingDelete {
-            state.history.restore(pending)
-            restoreTargetID = pending.id
-        }
-        pendingDelete = nil
-    }
-
-    private func commitPending() {
-        deleteTask?.cancel(); deleteTask = nil
-        if let pending = pendingDelete { state.history.commitDelete(pending) }
-        pendingDelete = nil
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     // MARK: Action bar

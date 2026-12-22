@@ -1,9 +1,14 @@
 import Foundation
 
+#if DEBUG
 /// Fake history for debug runs and end-to-end checks. The
 /// `yap.debug.seedhistory` hook inserts these records so the Home and
-/// History lists hold rows to act on. The records carry no audio files.
+/// History lists hold rows to act on. The records carry no audio files,
+/// so no run through them can reach the audio-kept-for-undo path.
 enum DebugHistorySeeder {
+    /// How many records the hook adds when no count arrives.
+    static let defaultCount = 6
+
     /// Texts for the fake records. The list repeats with a suffix when
     /// the caller asks for more records than texts.
     static let texts: [String] = [
@@ -14,13 +19,29 @@ enum DebugHistorySeeder {
         "Buy tickets for the train to the design workshop on Thursday.",
         "Summarize the call notes and share the action items with the group.",
         "Move the planning meeting to three o'clock and tell the whole team.",
-        "Write a short note about the battery test results from yesterday.",
+        "Write a short note about the battery test results from yesterday."
     ]
 
     private static let modeNames = ["Clean Up", "Raw Transcription", "Email", "Note"]
     private static let appNames: [String?] = ["Mail", "Notes", "Slack", nil]
 
-    /// Make fake records, newest first. Clamp the count to 0...50.
+    /// Read the record count from the hook object. No object, or text
+    /// that is not a number, gives `defaultCount`.
+    static func count(from object: String?) -> Int {
+        Int(object ?? "") ?? defaultCount
+    }
+
+    /// Insert fake records into a store, newest first. Returns how
+    /// many records landed (retention off lands none).
+    @discardableResult
+    static func seed(count: Int, into store: HistoryStore, now: Date = Date()) -> Int {
+        let before = store.records.count
+        // Newest first: add() puts each record at the front, so insert oldest first.
+        for record in makeRecords(count: count, now: now).reversed() { store.add(record) }
+        return store.records.count - before
+    }
+
+    /// Make fake records, newest first. The count stays in 0...50.
     static func makeRecords(count: Int, now: Date = Date()) -> [DictationRecord] {
         let clamped = min(max(count, 0), 50)
         return (0..<clamped).map { index in
@@ -40,3 +61,4 @@ enum DebugHistorySeeder {
         }
     }
 }
+#endif

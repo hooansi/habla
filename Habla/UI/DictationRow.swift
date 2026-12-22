@@ -4,28 +4,25 @@ import UniformTypeIdentifiers
 
 /// One dictation, as a flat card. The text and meta are the copy target;
 /// clicks inside Details never copy. Hover or keyboard focus adds Copy
-/// and Insert. Details hide the raw transcript and the deep actions until
-/// wanted: Edit, Regenerate, playback where audio was kept, Copy cleaned.
+/// and Insert on Home, and shows the delete control in both contexts.
+/// History rows always show Copy and Insert. Details hide the raw
+/// transcript and the deep actions until wanted: Edit, Regenerate,
+/// playback where audio was kept, Copy cleaned.
 /// Home shows the newest rows.
-/// Where a row sits. Home rows show the time only. History rows carry
-/// the full meta, export, and the expand hook. Both contexts delete:
-/// hover or focus shows a close control at the top right, and the owner
-/// confirms before it removes the record.
+/// Where a row sits. Home rows show the time of day. History rows show
+/// the date and time, and add the AI badge, export, and the expand
+/// hook. Both contexts delete: hover or focus shows a delete control
+/// at the top right, and the owner confirms before it removes the record.
 enum RowContext {
-    case home(onDelete: () -> Void)
-    case history(onDelete: () -> Void, expanded: Bool)
+    case home
+    case history(expanded: Bool)
 }
 
 struct DictationRow: View {
     var record: DictationRecord
     var context: RowContext
-
-    private var onDelete: (() -> Void)? {
-        switch context {
-        case .home(let delete): return delete
-        case .history(let delete, _): return delete
-        }
-    }
+    /// Ask the owner to confirm, then delete this record.
+    var onDelete: () -> Void
     private var showsExport: Bool {
         if case .history = context { return true }
         return false
@@ -35,12 +32,14 @@ struct DictationRow: View {
         return false
     }
     private var autoExpand: Bool {
-        if case .history(_, let expanded) = context { return expanded }
+        if case .history(let expanded) = context { return expanded }
         return false
     }
     @Environment(AppState.self) private var state
     @State private var hovering = false
     @FocusState private var focused: Bool
+    /// The delete control itself holds focus. It must stay visible then.
+    @FocusState private var deleteFocused: Bool
     @State private var showDetails = false
     @State private var copied = false
     /// Transient row-local feedback (why nothing copied or inserted, or
@@ -52,6 +51,13 @@ struct DictationRow: View {
 
     private var isRegenerating: Bool { state.controller.regeneratingIDs.contains(record.id) }
     private var justUpdated: Bool { state.controller.lastRegeneratedID == record.id }
+    private var deleteVisible: Bool { hovering || focused || deleteFocused }
+    private var borderColor: Color {
+        if justUpdated { return NothingColor.ready }
+        if focused && !hovering { return NothingColor.ink }
+        return hovering || focused ? NothingColor.line : NothingColor.lineSoft
+    }
+    private var borderWidth: CGFloat { focused && !hovering ? 2 : 1 }
     private var canRegenerate: Bool { state.controller.regenerationMode(for: record) != nil }
     private var words: Int { record.finalText.split(whereSeparator: \.isWhitespace).count }
 
@@ -65,8 +71,7 @@ struct DictationRow: View {
         .background(RoundedRectangle(cornerRadius: NothingRadius.card)
             .fill(hovering || focused ? NothingColor.cardHover : NothingColor.card))
         .overlay(RoundedRectangle(cornerRadius: NothingRadius.card)
-            .strokeBorder(justUpdated ? NothingColor.ready
-                        : (hovering || focused ? NothingColor.line : NothingColor.lineSoft), lineWidth: 1))
+            .strokeBorder(borderColor, lineWidth: borderWidth))
         .contentShape(RoundedRectangle(cornerRadius: NothingRadius.card))
         .overlay(alignment: .topTrailing) { quickDeleteButton }
         .focusable()
@@ -86,6 +91,7 @@ struct DictationRow: View {
         }
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(.easeOut(duration: 0.15), value: focused)
         .animation(.easeOut(duration: 0.18), value: showDetails)
         .animation(.easeInOut(duration: 0.3), value: justUpdated)
         .accessibilityElement(children: .contain)
@@ -95,31 +101,33 @@ struct DictationRow: View {
         .accessibilityAction(named: String(localized: "Insert")) {
             insert()
         }
-        .accessibilityAction(named: String(localized: "Delete")) { onDelete?() }
+        .accessibilityAction(named: String(localized: "Delete")) { onDelete() }
     }
 
     /// The hover delete control at the top right of the card. Show it
-    /// only while the pointer or the keyboard focus sits on the row.
-    /// The tap asks the owner to confirm the delete.
-    @ViewBuilder private var quickDeleteButton: some View {
-        if let onDelete {
-            Button(action: onDelete) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(NothingColor.soft)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(NothingColor.cardAlt))
-                    .overlay(Circle().strokeBorder(NothingColor.line, lineWidth: 1))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .padding(8)
-            .opacity(hovering || focused ? 1 : 0)
-            .allowsHitTesting(hovering || focused)
-            .accessibilityHidden(!(hovering || focused))
-            .help(String(localized: "Delete this dictation"))
-            .accessibilityLabel(String(localized: "Delete this dictation"))
+    /// while the pointer or the keyboard focus sits on the row, and
+    /// while the control itself holds focus. A click asks the owner
+    /// to confirm the delete.
+    private var quickDeleteButton: some View {
+        Button(action: onDelete) {
+            Image(systemName: "xmark")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(NothingColor.ink)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(NothingColor.panel))
+                .overlay(Circle().strokeBorder(deleteFocused ? NothingColor.ink : NothingColor.line,
+                                                lineWidth: deleteFocused ? 2 : 1))
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .focused($deleteFocused)
+        .padding(8)
+        .opacity(deleteVisible ? 1 : 0)
+        .allowsHitTesting(deleteVisible)
+        .animation(.easeOut(duration: 0.15), value: deleteVisible)
+        .help(String(localized: "Delete this dictation"))
+        .accessibilityLabel(String(localized: "Delete this dictation"))
     }
 
     // The copy target: text and meta. Details sit outside it, so
@@ -137,6 +145,9 @@ struct DictationRow: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Reserve the delete control's corner: text reflows
+                // clear of the overlay instead of running under it.
+                .padding(.trailing, 30)
             metaLine
             // Insert feedback gets its own line: the meta line is too crowded
             // to show the full sentence (QA4 M2 notice truncated there).
@@ -312,11 +323,9 @@ struct DictationRow: View {
             }
             exportMenu
             Spacer()
-            if let onDelete {
-                Button(String(localized: "Delete"), action: onDelete)
-                    .buttonStyle(FlatSmallButtonStyle(destructive: true))
-                    .help(String(localized: "Delete this dictation"))
-            }
+            Button(String(localized: "Delete"), action: onDelete)
+                .buttonStyle(FlatSmallButtonStyle(destructive: true))
+                .help(String(localized: "Delete this dictation"))
         }
     }
 
@@ -690,6 +699,43 @@ struct DictationRow: View {
             case .copied:
                 announce(String(localized: "Copied to clipboard"))
             }
+        }
+    }
+}
+
+/// The bar both history surfaces show while a delete can still be
+/// undone. `onUndo` receives the restored record's id (nil when the
+/// window already closed) so a list can scroll back to the row.
+struct DeleteUndoBanner: View {
+    var history: HistoryStore
+    var onUndo: ((UUID?) -> Void)?
+
+    var body: some View {
+        if history.pendingDelete != nil {
+            HStack(spacing: 10) {
+                Text(String(localized: "Dictation deleted"))
+                    .font(NothingFont.ui(12.5)).foregroundStyle(NothingColor.soft)
+                Spacer()
+                Button(String(localized: "Undo")) {
+                    let restored = history.undoPendingDelete()
+                    onUndo?(restored)
+                }
+                    .buttonStyle(FlatSmallButtonStyle())
+                Button { history.commitPendingDelete() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                .help(String(localized: "Dismiss and delete now"))
+                .accessibilityLabel(String(localized: "Dismiss and delete now"))
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: NothingRadius.card).fill(NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: NothingRadius.card).strokeBorder(NothingColor.lineSoft, lineWidth: 1))
+            .transition(.opacity)
+            .animatedListChanges(value: history.pendingDelete?.id)
         }
     }
 }

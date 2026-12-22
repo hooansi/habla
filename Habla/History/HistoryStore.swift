@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import AppKit
 
 /// One completed dictation. The audio recording is stored only when the user opts in.
 struct DictationRecord: Codable, Identifiable, Equatable, Hashable {
@@ -41,6 +42,24 @@ struct DictationRecord: Codable, Identifiable, Equatable, Hashable {
     var deliveredAt: Date? = nil
 
     var hasAudio: Bool { AudioStore.exists(audioFileName) }
+
+    /// Short preview of one record for the delete dialog, capped at 80 characters.
+    var deletePreview: String {
+        let text = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return String(localized: "Nothing heard") }
+        guard text.count > 80 else { return text }
+        return String(text.prefix(80)) + "\u{2026}"
+    }
+
+    /// The delete dialog's outcome line. Future tense: the record
+    /// still exists while the dialog shows, and Undo opens only
+    /// after the destructive button runs (QA8 L4).
+    var deleteConfirmationMessage: String {
+        if audioFileName != nil {
+            return String(localized: "\u{201C}\(deletePreview)\u{201D} and its saved audio will be deleted. You can undo for 7 seconds after you confirm.")
+        }
+        return String(localized: "\u{201C}\(deletePreview)\u{201D} will be deleted. You can undo for 7 seconds after you confirm.")
+    }
 }
 
 /// Local, searchable history of dictations, persisted as JSON. Capped so the file
@@ -48,6 +67,12 @@ struct DictationRecord: Codable, Identifiable, Equatable, Hashable {
 @Observable
 final class HistoryStore {
     private(set) var records: [DictationRecord]
+    /// The record deleted most recently, held for Undo. One slot for
+    /// both history surfaces, so a delete can only be undone once.
+    private(set) var pendingDelete: DictationRecord?
+    /// How long Undo stays open after a delete. Tests shorten it.
+    @ObservationIgnored var undoWindow: Duration = .seconds(7)
+    @ObservationIgnored private var pendingTask: Task<Void, Never>?
     @ObservationIgnored private(set) var retention: HistoryRetention = .all
 
     @ObservationIgnored private static let fileName = "history.json"
@@ -65,6 +90,7 @@ final class HistoryStore {
         self.retention = retention
         switch retention {
         case .off:
+            settlePending()
             // History off = the recordings go too. Leaving the .caf files behind while
             // the records vanish kept the user's voice on disk forever with nothing
             // pointing at it - the opposite of what "Off" promises.
@@ -216,9 +242,59 @@ final class HistoryStore {
     }
 
     func clear() {
+        // Settle the pending delete first, or its Undo would resurrect one record right after the clear.
+        settlePending()
         records.removeAll()
         AudioStore.deleteAll()
         save()
+    }
+
+    // MARK: Delete with Undo (one state machine for both history surfaces)
+
+    /// Delete a record and hold it for Undo. A second delete settles the
+    /// first. A failed delete (the record is already gone) changes nothing.
+    /// Returns true when a record was removed.
+    @MainActor
+    @discardableResult
+    func deleteWithUndo(_ record: DictationRecord) -> Bool {
+        guard let removed = removeKeepingAudio(record) else { return false }
+        settlePending()
+        if HistoryAudioPlayer.shared.playingID == removed.id {
+            HistoryAudioPlayer.shared.stop()
+        }
+        pendingDelete = removed
+        AccessibilityNotification.Announcement(String(localized: "Dictation deleted")).post()
+        let window = undoWindow
+        pendingTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: window)
+            guard !Task.isCancelled else { return }
+            self?.commitPendingDelete()
+        }
+        return true
+    }
+
+    /// Put the pending record back. Returns its id so a list can scroll to it.
+    @MainActor
+    @discardableResult
+    func undoPendingDelete() -> UUID? {
+        pendingTask?.cancel(); pendingTask = nil
+        guard let pending = pendingDelete else { return nil }
+        pendingDelete = nil
+        restore(pending)
+        return pending.id
+    }
+
+    /// End the undo window now: the pending record and its audio go.
+    @MainActor
+    func commitPendingDelete() {
+        settlePending()
+    }
+
+    private func settlePending() {
+        pendingTask?.cancel(); pendingTask = nil
+        guard let pending = pendingDelete else { return }
+        pendingDelete = nil
+        commitDelete(pending)
     }
 
     /// Case-insensitive substring search across the final and raw text, mode, and app.
