@@ -720,9 +720,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        // Corpus torment: run /tmp/yap-corpus.json (array of {input, modeHint}) through the REAL
-        // Auto pipeline - heuristic classify, live model transform, full sanitize - and write
-        // /tmp/yap-corpus-out.json. Drives the shipping model with no rebuild between cases.
+        // Corpus torment: run /tmp/yap-corpus.json (array of {input, modeHint}) through the
+        // Clean Up transform and write /tmp/yap-corpus-out.json. Drives the shipping model
+        // with no rebuild between cases.
         dnc.addObserver(forName: .init("yap.debug.corpus"), object: nil, queue: .main) { [weak self] _ in
             guard let self,
                   let phi = self.state.models.languageModels.first(where: { $0.runtime == .llamaCpp }),
@@ -736,24 +736,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 var results: [[String: String]] = []
                 for c in cases {
                     let input = c["input"] ?? ""
-                    // Mirror DictationController's Auto routing: strip a trailing directive, run the
-                    // instant heuristic screen; Clean Up is the conservative default when ambiguous.
-                    let directive = AutoContext.extractDirective(input)
-                    let base = directive?.text ?? input
-                    let verdict = AutoContext.screen(base)
-                    let mode: Mode
-                    switch verdict {
-                    case .some(.email): mode = BuiltInModes.email
-                    case .some(.note): mode = BuiltInModes.note
-                    case .some(.message): mode = BuiltInModes.raw
-                    case .some(.code): mode = BuiltInModes.code
-                    default: mode = BuiltInModes.clean
-                    }
+                    let base = input
+                    let mode = BuiltInModes.clean
                     var out = ""
                     do { out = try await transformer.transform(base, mode: mode, context: TransformContext()) }
                     catch { out = "ERROR: \(error)" }
                     results.append(["input": input,
-                                    "screen": verdict.map { "\($0)" } ?? "ai-would-decide",
+                                    "screen": "cleanup",
                                     "mode": mode.name,
                                     "output": out])
                     yapdiag("corpus[\(results.count)/\(cases.count)] \(mode.name): \(out.prefix(80))")

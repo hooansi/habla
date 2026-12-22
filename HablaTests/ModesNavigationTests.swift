@@ -26,7 +26,7 @@ final class ModesNavigationTests: XCTestCase {
 
     func testModeRowsAppendToStackPath() {
         XCTAssertEqual(File.modes.count("path.append(mode.id)"), 1)
-        XCTAssertEqual(File.modes.count("path.append(BuiltInModes.auto.id)"), 1)
+        XCTAssertEqual(File.modes.count("path.append(BuiltInModes.auto.id)"), 0)
         XCTAssertEqual(File.modes.count("NavigationLink(value:"), 0)
     }
 

@@ -6,20 +6,6 @@ import UniformTypeIdentifiers
 /// verified by VM captures and say so in the PR.
 final class QAPolishTests: XCTestCase {
 
-    // MARK: Item 3 — the Current badge follows the effective mode
-
-    func testEffectiveModeIsAutoWhileAutoRoutingIsOn() {
-        XCTAssertEqual(
-            BuiltInModes.effectiveModeID(activeID: BuiltInModes.rawTranscriptionID, autoContextMode: true),
-            BuiltInModes.auto.id)
-    }
-
-    func testEffectiveModeIsStoredSelectionWhileAutoRoutingIsOff() {
-        XCTAssertEqual(
-            BuiltInModes.effectiveModeID(activeID: BuiltInModes.rawTranscriptionID, autoContextMode: false),
-            BuiltInModes.rawTranscriptionID)
-    }
-
     // MARK: Item 4 — an empty rename reverts with feedback
 
     func testCommittedNameKeepsNonEmptyName() {

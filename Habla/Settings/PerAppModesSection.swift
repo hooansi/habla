@@ -3,7 +3,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// Maps apps to modes so dictation automatically uses the right mode wherever you're typing
-/// (e.g. Email in Mail, Code Comment in Xcode). Frontmost-app detection uses NSWorkspace, so
+/// (e.g. Message in Slack, Code Comment in Xcode). Frontmost-app detection uses NSWorkspace, so
 /// this needs NO Accessibility permission. The resolution itself lives in
 /// `ModeStore.resolvedMode` and runs when a dictation starts.
 struct PerAppModesSection: View {

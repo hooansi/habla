@@ -98,9 +98,8 @@ records the design and the measurements only.
    pieces at real pauses. At stop, only the last piece is open.
    Each next piece gets the end of the last text as a prompt. That
    keeps names and style across the cut.
-3. Overlap at stop. Stop kills the live preview decode at once.
-   Auto mode reads the first characters of the committed text at
-   stop. That read runs beside the last decode.
+3. Stop kills the live preview decode at once. Only the last
+   piece pays a decode at stop.
 
 Limits: the last piece always pays one encoder window (~200 ms with
 the Core ML encoder). AI cleanup still runs after the text is

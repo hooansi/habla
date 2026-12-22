@@ -184,7 +184,7 @@ struct ContentView: View {
             Button("Open Settings") { destination = .modes }
             Button("Not Now", role: .cancel) { }
         } message: {
-            Text("Modes, Auto formatting, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
+            Text("Modes, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
         }
         .onReceive(publisher(.yapShowWelcome)) { _ in
             state.welcomeOpenedIntentionally = true
