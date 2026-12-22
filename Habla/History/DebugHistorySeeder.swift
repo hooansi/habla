@@ -22,7 +22,7 @@ enum DebugHistorySeeder {
         "Write a short note about the battery test results from yesterday."
     ]
 
-    private static let modeNames = ["Clean Up", "Raw Transcription", "Email", "Note"]
+    private static let modeNames = ["Clean Up", "Raw Transcription", "Message", "Note"]
     private static let appNames: [String?] = ["Mail", "Notes", "Slack", nil]
 
     /// Read the record count from the hook object. No object, or text
