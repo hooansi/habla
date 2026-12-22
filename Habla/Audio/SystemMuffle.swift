@@ -26,7 +26,7 @@ func muffleHostSeconds() -> Double {
 /// the direct path, and plays a low, roomy copy to the output. On a Bluetooth
 /// headset it also covers the drop to the voice link: the dull copy has little
 /// left for that link to damage. A cold tap chain delivers ~0.3 s of silence while the HAL
-/// primes it, so the chain stays warm between dictations and engaging only moves the
+/// primes it, so the chain stays warm between dictations on non-Bluetooth only.
 ///
 /// The tap needs macOS 14.2 and the system audio recording permission. Every failure
 /// fails open: no muffle, no silence, no retry inside a session.
@@ -138,6 +138,11 @@ final class SystemMuffle {
             muffleNote("no output device; leaving playback alone")
             return false
         }
+        // Idle Bluetooth output plays elsewhere. Never steal the headset.
+        if case .bluetooth(running: false) = output.kind {
+            muffleNote("Bluetooth output idle; leaving playback alone")
+            return false
+        }
         // First-ever tap creation raises the system-audio TCC prompt. Never
         // spend it under the recording panel: fail open this session and let
         // dictationEnded() prime at the next calm moment.
@@ -177,7 +182,7 @@ final class SystemMuffle {
     func prewarmIfNeeded() {
         guard !PermissionsManager.isRunningTests else { return }
         guard warmWanted, phase == .off,
-              let output = Self.defaultOutput(),
+              let output = Self.defaultOutput(), case .other = output.kind,
               ensureChain(output: output) else { return }
         processor.depth = 0
         phase = .warm(until: nil)
@@ -186,10 +191,16 @@ final class SystemMuffle {
 
     /// Build the tap chain at a calm moment (onboarding finish, a dictation
     /// end) so the system-audio TCC prompt is spent there, not over the
-    /// recording panel. Keep the chain warm from then on. No-ops mid-dictation.
+    /// recording panel. Warm from then on, non-Bluetooth only. No-ops mid-dictation.
     func primeIfNeeded() {
         guard !dictationActive else { return }
-        warmWanted = true
+        warmWanted = true   // the setter prewarms at once on a non-Bluetooth output
+        // Bluetooth: prime once only while Mac runs the output. Then tear down.
+        guard phase == .off, !hasPrimedChain, !PermissionsManager.isRunningTests,
+              let output = Self.defaultOutput(), case .bluetooth(running: true) = output.kind,
+              ensureChain(output: output) else { return }
+        teardown()
+        muffleNote("chain primed on \(output.name); released at idle")
     }
 
     /// End-of-dictation hook: release an engaged muffle, or prime the chain
@@ -231,7 +242,7 @@ final class SystemMuffle {
         guard let chain else {
             if warmWanted, phase == .off,
                Self.shouldCreateTapNow(chainExists: false, hasPrimedChain: hasPrimedChain, dictationActive: dictationActive) {
-                prewarmIfNeeded()
+                primeIfNeeded()   // also prewarms non-Bluetooth via the setter
             }
             return
         }
@@ -263,6 +274,12 @@ final class SystemMuffle {
     /// Swap the chain when the route flips or the IO cycle dies: the flip kills
     /// the aggregate built on the old format. Build the new chain first.
     private func tickRoute(output: OutputInfo, chain: Chain) {
+        // Warm never holds Bluetooth. The route can flip to it while warm.
+        if isWarm, case .bluetooth = output.kind {
+            teardown()
+            muffleNote("warm chain released: Bluetooth output \(output.name)")
+            return
+        }
         let now = Self.routeKey(output)
         let stalled = Date().timeIntervalSince(health.lastAt) > 1.0
         guard now != chain.route || stalled else { return }
@@ -457,6 +474,10 @@ final class SystemMuffle {
 }
 
 extension SystemMuffle {
+    enum RouteKind: Equatable {
+        case bluetooth(running: Bool)
+        case other
+    }
     struct OutputInfo {
         var uid: String
         var name: String
@@ -465,6 +486,7 @@ extension SystemMuffle {
         var physicalRate: Double
         var channels: Int
         var isRunning: Bool
+        var kind: RouteKind { isBluetooth ? .bluetooth(running: isRunning) : .other }
     }
 
     nonisolated static func routeKey(_ output: OutputInfo) -> RouteKey {

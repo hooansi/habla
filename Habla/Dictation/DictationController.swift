@@ -2745,6 +2745,11 @@ final class DictationController {
         // "app is deaf for 2 seconds after launch" bug (0 buffers for 1s, then a 1.6s fresh-
         // engine rebuild). Warm the route in its final configuration instead.
         recorder.reduceNoise = settings.reduceBackgroundNoise
+        // Mac-mic rule before warmth. Idle must never open a bypassed mic.
+        switch MicSubstitution.decideNow(enabled: settings.useMacMicOnBluetooth, explicitPick: settings.inputDeviceUID) {
+        case .normal: recorder.preferredDeviceUID = settings.inputDeviceUID
+        case .macMic(let deviceUID, _): recorder.preferredDeviceUID = deviceUID
+        }
         // Only pre-open the mic when the user opted into keep-warm. With it off (the
         // default), the mic opens when a dictation starts and never before: launch and
         // app-foreground must not flash the recording indicator.

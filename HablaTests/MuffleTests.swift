@@ -140,6 +140,17 @@ final class MuffleTests: XCTestCase {
         XCTAssertFalse(SystemMuffle.isMusicLink(rate: 24000, channels: 2))
     }
 
+    func testRouteKindSplitsBluetoothByRunning() {
+        func kind(_ bluetooth: Bool, _ running: Bool) -> SystemMuffle.RouteKind {
+            SystemMuffle.OutputInfo(uid: "u", name: "n", isBluetooth: bluetooth,
+                                    nominalRate: 48000, physicalRate: 48000, channels: 2, isRunning: running).kind
+        }
+        XCTAssertEqual(kind(true, true), .bluetooth(running: true))
+        XCTAssertEqual(kind(true, false), .bluetooth(running: false))
+        XCTAssertEqual(kind(false, true), .other)
+        XCTAssertEqual(kind(false, false), .other)
+    }
+
     func testRouteSignatureTracksProfileFlip() {
         func output(rate: Double, channels: Int) -> SystemMuffle.OutputInfo {
             SystemMuffle.OutputInfo(uid: "buds", name: "Buds", isBluetooth: true,
