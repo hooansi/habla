@@ -93,6 +93,7 @@ struct StatsView: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .keyboardShortcut(.cancelAction)
         .accessibilityLabel("Close")
     }

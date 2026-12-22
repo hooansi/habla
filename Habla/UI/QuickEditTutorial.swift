@@ -200,6 +200,7 @@ struct WhatsNewView: View {
                 Spacer()
                 Button("Done") { dismiss() }
                     .buttonStyle(.borderedProminent)
+                    .pointerCursor()
                     .keyboardShortcut(.defaultAction)
             }
         }

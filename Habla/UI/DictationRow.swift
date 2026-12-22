@@ -121,6 +121,7 @@ struct DictationRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { copy() }
+        .pointerCursor()
     }
 
     private var modeNamePill: some View {
@@ -213,6 +214,7 @@ struct DictationRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .accessibilityLabel(showDetails ? String(localized: "Hide details") : String(localized: "Show details"))
     }
 
@@ -260,6 +262,7 @@ struct DictationRow: View {
                 .multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .help(String(localized: "Open audio saving in Settings"))
     }
 
@@ -373,6 +376,7 @@ struct DictationRow: View {
                 Image(systemName: "gobackward.5")
             }
             .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .clickableHover()
             .disabled(!current)
             .help(String(localized: "Back 5 seconds"))
             .accessibilityLabel(String(localized: "Back 5 seconds"))
@@ -382,6 +386,7 @@ struct DictationRow: View {
                     .foregroundStyle(NothingColor.ink)
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .accessibilityLabel(current && !player.isPaused ? String(localized: "Pause") : String(localized: "Play"))
             Text(current ? ShellStatusBar.clock(player.currentTime) : "0:00")
                 .font(NothingFont.mono(10.5)).foregroundStyle(NothingColor.soft).monospacedDigit()
@@ -396,6 +401,7 @@ struct DictationRow: View {
                 Image(systemName: "goforward.5")
             }
             .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+            .clickableHover()
             .disabled(!current)
             .help(String(localized: "Forward 5 seconds"))
             .accessibilityLabel(String(localized: "Forward 5 seconds"))
@@ -404,12 +410,14 @@ struct DictationRow: View {
                     NSWorkspace.shared.activateFileViewerSelecting([AudioStore.url(for: name)])
                 } label: { Image(systemName: "folder") }
                     .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                    .clickableHover()
                     .help(String(localized: "Show the recording in Finder"))
                     .accessibilityLabel(String(localized: "Show the recording in Finder"))
                 ShareLink(item: AudioStore.url(for: name)) {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .buttonStyle(.plain).foregroundStyle(NothingColor.soft)
+                .clickableHover()
                 .help(String(localized: "Share the recording"))
                 .accessibilityLabel(String(localized: "Share the recording"))
             }
@@ -447,6 +455,7 @@ struct DictationRow: View {
                     .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .pointerCursor()
             .help(String(localized: "Export this dictation"))
             .accessibilityLabel(String(localized: "Export this dictation"))
         }
@@ -679,6 +688,20 @@ struct FlatSmallButtonStyle: ButtonStyle {
     var destructive = false
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
+        FlatSmallButtonLabel(configuration: configuration, destructive: destructive,
+                             isEnabled: isEnabled)
+    }
+}
+
+/// The rendered `FlatSmallButtonStyle` label. Keep hover state here.
+/// A `ButtonStyle` value can hold no state.
+private struct FlatSmallButtonLabel: View {
+    let configuration: ButtonStyle.Configuration
+    let destructive: Bool
+    let isEnabled: Bool
+    @State private var hovering = false
+
+    var body: some View {
         configuration.label
             .font(NothingFont.ui(12, weight: .medium))
             .foregroundStyle(destructive ? Color.red : NothingColor.ink)
@@ -689,8 +712,12 @@ struct FlatSmallButtonStyle: ButtonStyle {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(RoundedRectangle(cornerRadius: NothingRadius.button)
-                .fill(configuration.isPressed ? NothingColor.cardHover : NothingColor.cardAlt))
+                .fill(configuration.isPressed || (hovering && isEnabled)
+                      ? NothingColor.cardHover : NothingColor.cardAlt))
             .overlay(RoundedRectangle(cornerRadius: NothingRadius.button).strokeBorder(NothingColor.line, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .pointerCursor()
+            .onHover { hovering = $0 && isEnabled }
     }
 }

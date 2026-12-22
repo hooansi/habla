@@ -147,6 +147,7 @@ struct MenuBarView: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
+                .pointerCursor()
                 .menuIndicator(.hidden)
                 .help("Switch how your words get formatted")
                 .accessibilityLabel("Mode: \(controller.activeMode.name)")
@@ -175,6 +176,7 @@ struct MenuBarView: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
+                .pointerCursor()
                 .menuIndicator(.hidden)
                 .help("Which microphone Habla listens to")
                 .accessibilityLabel("Microphone: \(currentInputName)")
@@ -207,7 +209,7 @@ struct MenuBarView: View {
         .padding(.horizontal, 10)
         .frame(height: 36)
         .frame(maxWidth: .infinity)
-        .innerWell(radius: 8)
+        .hoverWell(radius: 8)
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
@@ -301,10 +303,11 @@ struct MenuBarView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 62)
-            .innerWell(radius: 10)
+            .hoverWell(radius: 10)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .clickableHover(cornerRadius: 10)
         .help(title)
     }
 
@@ -410,10 +413,11 @@ struct MenuBarView: View {
                     .foregroundStyle(NothingColor.ink)
                     .padding(.horizontal, 10)
                     .frame(height: 26)
-                    .innerWell(radius: 6)
+                    .hoverWell(radius: 6)
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
+            .clickableHover(cornerRadius: 6)
             .help(String(localized: "Copy"))
             .accessibilityLabel(String(localized: "Copy dictation"))
         }
@@ -455,7 +459,6 @@ private struct FooterLink: View {
     let icon: String
     var iconTrailing: Bool = false
     let action: () -> Void
-    @State private var hovering = false
 
     private var symbol: some View {
         Image(systemName: icon)
@@ -484,27 +487,10 @@ private struct FooterLink: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hovering ? NothingColor.cardHover : Color.clear)
-            )
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
-        .onHover { inside in
-            hovering = inside
-            if inside {
-                NSCursor.pointingHand.push()
-            } else {
-                NSCursor.pop()
-            }
-        }
-        .onDisappear {
-            if hovering {
-                hovering = false
-                NSCursor.pop()
-            }
-        }
+        .clickableHover(cornerRadius: 6)
         .help(title)
         .accessibilityLabel(title)
     }

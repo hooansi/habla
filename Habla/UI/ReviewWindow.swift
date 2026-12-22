@@ -118,11 +118,13 @@ private struct ReviewSheet: View {
             HStack {
                 Button("Discard") { onDiscard() }
                     .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .clickableHover()
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text("Esc discards, \u{2318}Return inserts").font(.caption2).foregroundStyle(.tertiary)
                 Button("Insert") { onCommit(text) }
                     .buttonStyle(.borderedProminent)
+                    .pointerCursor()
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }

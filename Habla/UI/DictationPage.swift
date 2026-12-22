@@ -210,6 +210,7 @@ struct IntelligentInsertPerApp: View {
                         Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .clickableHover()
                     .help("Turn Intelligent Insert back on in \(AppCatalog.name(for: row.bundleID))").accessibilityLabel("Turn Intelligent Insert back on in \(AppCatalog.name(for: row.bundleID))")
                 }
                 .transition(.opacity)
@@ -233,6 +234,7 @@ struct IntelligentInsertPerApp: View {
                 Label("Turn off in another app", systemImage: "plus")
             }
             .menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+            .pointerCursor()
         }
         .padding(.top, 2)
     }

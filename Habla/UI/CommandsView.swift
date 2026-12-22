@@ -223,6 +223,7 @@ struct CommandsView: View {
                     Text(emojiGlyph(command)).font(.system(size: 13))
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help("Pick an emoji")
                 .popover(isPresented: Binding(get: { emojiTarget == command.id },
                                               set: { if !$0 { emojiTarget = nil } })) {
@@ -240,6 +241,7 @@ struct CommandsView: View {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .frame(width: 22)
             .help("Delete")
             .accessibilityLabel("Delete command")

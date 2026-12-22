@@ -212,6 +212,7 @@ struct UtilityView: View {
             .font(.callout).foregroundStyle(.secondary)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .pointerCursor()
         .help("Mode used for dictation")
     }
 
@@ -468,6 +469,7 @@ struct UtilityView: View {
                 Spacer(minLength: 0)
                 Button(role: .destructive, action: onClear) { Label("Clear", systemImage: "trash") }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .pointerCursor()
                     .disabled(!usable)
             }
             .font(.callout)

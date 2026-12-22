@@ -19,6 +19,7 @@ struct BeepNotice: View {
                 }
             }
             .controlSize(.small)
+            .pointerCursor()
         }
     }
 }

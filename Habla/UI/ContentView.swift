@@ -314,6 +314,7 @@ struct ContentView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .keyboardShortcut(MenuShortcuts.searchHistory.shortcut)
             .accessibilityLabel("Search history")
 
@@ -387,6 +388,7 @@ struct ContentView: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
+        .clickableHover()
         .onHover { hoveredRail = $0 ? dest : nil }
         .accessibilityLabel(Self.railAccessibilityLabel(for: dest, count: count))
         // The History label already carries its count. A second

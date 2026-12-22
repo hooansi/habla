@@ -139,6 +139,7 @@ struct HistorySettingsView: View {
                 // The label is a user mode name: cap it so a long one
                 // truncates instead of pushing the other chips out.
                 .menuStyle(.borderlessButton).fixedSize().frame(maxWidth: 200)
+                .pointerCursor()
                 .accessibilityLabel(String(localized: "Filter by mode"))
                 .accessibilityValue(modeFilter ?? String(localized: "All modes"))
 
@@ -149,6 +150,7 @@ struct HistorySettingsView: View {
                 if hasActiveFilters {
                     Button("Clear filters") { clearFilters() }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .font(NothingFont.ui(12)).foregroundStyle(NothingColor.soft)
                 }
             }
@@ -174,6 +176,7 @@ struct HistorySettingsView: View {
                             .contentShape(Rectangle())
                     }.accessibilityLabel("Clear search")
                         .buttonStyle(.plain)
+                        .clickableHover()
                 }
             }
             .padding(.horizontal, 10)
@@ -259,6 +262,7 @@ struct HistorySettingsView: View {
                     Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
                 }
                 .buttonStyle(.plain).foregroundStyle(NothingColor.faint)
+                .clickableHover()
                 .accessibilityLabel(String(localized: "Dismiss"))
             }
             .padding(.horizontal, 12).padding(.vertical, 8)

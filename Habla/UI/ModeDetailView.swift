@@ -290,6 +290,7 @@ struct ModeDetailView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .clickableHover()
                         .help("Stop using this mode in \(AppCatalog.name(for: bundleID))").accessibilityLabel("Stop using this mode in \(AppCatalog.name(for: bundleID))")
                     }
                     .transition(.opacity)
@@ -312,6 +313,7 @@ struct ModeDetailView: View {
                     Label("Add app", systemImage: "plus")
                 }
                 .menuStyle(.borderlessButton)
+                .pointerCursor()
                 .fixedSize()
                 Spacer()
             }

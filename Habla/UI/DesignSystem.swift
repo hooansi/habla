@@ -40,6 +40,79 @@ extension View {
     }
 }
 
+/// Push the pointing-hand cursor while the pointer is over a control.
+/// Pop the cursor on exit, on disable, and on disappear. Keep the push
+/// and pop counts equal.
+private struct PointerCursorModifier: ViewModifier {
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in setHovering(inside && isEnabled) }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled { setHovering(false) }
+            }
+            .onDisappear { setHovering(false) }
+    }
+
+    private func setHovering(_ inside: Bool) {
+        guard inside != hovering else { return }
+        hovering = inside
+        if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+    }
+}
+
+/// Show the pointing-hand cursor and a hover fill on a clickable control.
+/// The fill paints behind the label. The wash paints over a fill that the
+/// label already owns, such as `innerWell`. A disabled control shows
+/// neither effect.
+private struct ClickableHoverModifier: ViewModifier {
+    var cornerRadius: CGFloat = 8
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    private var active: Bool { hovering && isEnabled }
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(active ? NothingColor.cardHover : Color.clear)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(active ? NothingColor.ink.opacity(0.07) : Color.clear)
+                    .allowsHitTesting(false)
+            }
+            .animation(.easeOut(duration: 0.12), value: active)
+            .onHover { inside in setHovering(inside) }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled { setHovering(false) }
+            }
+            .onDisappear { setHovering(false) }
+    }
+
+    private func setHovering(_ inside: Bool) {
+        let next = inside && isEnabled
+        guard next != hovering else { return }
+        hovering = next
+        if next { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+    }
+}
+
+extension View {
+    /// Show the pointing-hand cursor on hover. Add no fill change.
+    func pointerCursor() -> some View { modifier(PointerCursorModifier()) }
+
+    /// Show the pointing-hand cursor and the shared hover fill on hover.
+    /// Use this on every plain button and custom clickable control.
+    func clickableHover(cornerRadius: CGFloat = 8) -> some View {
+        modifier(ClickableHoverModifier(cornerRadius: cornerRadius))
+    }
+}
+
 extension LinearGradient {
     static let yapAccent = LinearGradient(colors: [.accentColor, Color(white: 0.55)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -189,6 +262,24 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
+/// The hover-aware well fill. Keep hover state in the modifier.
+/// A disabled control keeps the rest fill.
+private struct HoverWellModifier: ViewModifier {
+    var radius: CGFloat = 8
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(hovering && isEnabled ? NothingColor.cardHover : NothingColor.cardAlt))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(NothingColor.line, lineWidth: 1))
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .onHover { hovering = $0 && isEnabled }
+    }
+}
+
 extension View {
     /// The flat standalone card surface (panel fill, hairline border) for
     /// one-off cards that are not CardSections.
@@ -209,6 +300,13 @@ extension View {
                 .fill(NothingColor.cardAlt))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .strokeBorder(NothingColor.line, lineWidth: 1))
+    }
+
+    /// The `innerWell` surface for a clickable label. The fill steps up
+    /// to `cardHover` while the pointer is over the label. Pair this
+    /// with `pointerCursor` or `clickableHover` on the control.
+    func hoverWell(radius: CGFloat = 8) -> some View {
+        modifier(HoverWellModifier(radius: radius))
     }
 
     /// Rounded well for TextEditors so they sit inside cards, in the shared surface style.
@@ -244,6 +342,7 @@ struct SearchField: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityLabel("Clear search")
+                .clickableHover(cornerRadius: 6)
             }
         }
         .padding(.horizontal, 10)
@@ -425,6 +524,7 @@ struct FeatureCardButton: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .onHover { hovering = $0 }
+        .pointerCursor()
         .help(detail)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
@@ -478,6 +578,7 @@ struct CapsuleSegments<Value: Hashable>: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .clickableHover(cornerRadius: 14)
                 .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
             }
         }
@@ -503,6 +604,7 @@ struct CapsuleToggleChip: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .clickableHover(cornerRadius: 14)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
     }
 }
@@ -528,15 +630,42 @@ struct SolidButton: ButtonStyle {
         let background: AnyShapeStyle = prominent
             ? AnyShapeStyle(tint ?? Color.yapProminentFill)
             : AnyShapeStyle(Color.secondary.opacity(0.16))
-        return configuration.label
+        return SolidButtonLabel(configuration: configuration, foreground: foreground,
+                                background: background, prominent: prominent,
+                                isEnabled: isEnabled)
+    }
+}
+
+/// The rendered `SolidButton` label. Keep hover state here. A
+/// `ButtonStyle` value can hold no state.
+private struct SolidButtonLabel: View {
+    let configuration: ButtonStyle.Configuration
+    let foreground: AnyShapeStyle
+    let background: AnyShapeStyle
+    let prominent: Bool
+    let isEnabled: Bool
+    @State private var hovering = false
+
+    var body: some View {
+        configuration.label
             .font(.body.weight(.medium))
             .foregroundStyle(foreground)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
             .background(background, in: Capsule())
-            .overlay { if prominent { Capsule().stroke(Color.primary.opacity(0.14), lineWidth: 0.5) } }
+            .overlay {
+                if prominent { Capsule().stroke(Color.primary.opacity(0.14), lineWidth: 0.5) }
+            }
+            .overlay {
+                Capsule()
+                    .fill(hovering && isEnabled ? NothingColor.ink.opacity(prominent ? 0.10 : 0.06) : Color.clear)
+                    .allowsHitTesting(false)
+            }
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.72 : 1.0) : 0.4)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .modifier(PointerCursorModifier())
+            .onHover { hovering = $0 && isEnabled }
     }
 }
 
@@ -801,6 +930,7 @@ struct FlatChip: View {
                     content
                 }
                 .buttonStyle(.plain)
+                .clickableHover(cornerRadius: NothingRadius.button)
                 .accessibilityAddTraits(selected ? [.isSelected] : [])
             } else {
                 content
@@ -861,7 +991,7 @@ struct FolderCaption: View {
             .onTapGesture { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            .onHover { inside in inside ? NSCursor.pointingHand.push() : NSCursor.pop() }
+            .pointerCursor()
             .help("Open in Finder")
     }
 }

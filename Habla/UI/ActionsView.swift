@@ -80,6 +80,7 @@ struct ActionsView: View {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(NothingColor.faint).frame(width: 22, height: 22).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .clickableHover()
                 .help("Delete action")
                 .accessibilityLabel("Delete \(action.name)")
             }
@@ -98,6 +99,7 @@ struct ActionsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .clickableHover()
             .accessibilityLabel(expandedActions.contains(action.id)
                                 ? "Hide instructions for \(action.name)"
                                 : "Show instructions for \(action.name)")
