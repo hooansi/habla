@@ -164,13 +164,6 @@ struct ShellStatusBar: View {
     /// Live Utility run word, read by the parent as a value like phase
     /// (QA22 L2). Nil when no Utility run is live.
     var utilityBusyWord: String?
-    /// Modes back button inputs. The parent reads and passes them like
-    /// phase (QA10 L1), so each push and pop re-renders the bar. A nil
-    /// title hides the button.
-    var modeBackTitle: String?
-    var onModeBack: (() -> Void)?
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var controller: DictationController { state.controller }
     private var live: LiveState {
@@ -182,16 +175,6 @@ struct ShellStatusBar: View {
         let context = contextText
         let ownLine = Self.contextOnOwnLine(live: live, contextText: context)
         return VStack(alignment: .leading, spacing: 3) {
-            if let modeBackTitle, let onModeBack {
-                HStack(spacing: 0) {
-                    modeBackButton(title: modeBackTitle, action: onModeBack)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: 36, alignment: .topLeading)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .top).combined(with: .opacity),
-                    removal: .move(edge: .top).combined(with: .opacity)))
-            }
             HStack(spacing: 10) {
                 PulsingDot(color: live.dotColor, pulses: live.pulses)
                 statusWord
@@ -206,9 +189,6 @@ struct ShellStatusBar: View {
                 Spacer(minLength: 12)
                 trailing
             }
-            // Give the Ready row height when the back row sits above
-            // it. The indicator then keeps clear of the hairline.
-            .frame(minHeight: modeBackTitle != nil ? 32 : nil)
             if ownLine {
                 // A long status gets the full width and wraps.
                 // The inline slot beside the word cut mid-sentence
@@ -224,13 +204,8 @@ struct ShellStatusBar: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, ownLine ? 7 : 0)
-        .padding(.bottom, ownLine ? 7 : (modeBackTitle != nil ? 6 : 0))
+        .padding(.vertical, ownLine ? 7 : 0)
         .frame(minHeight: 44)
-        // Animate the whole shell bar. The back row height, fade, and
-        // slide move together. The detail pane glides with the height.
-        // The sidebar sits outside this bar and does not move.
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: modeBackTitle != nil)
         .background(NothingColor.panelAlt)
         .overlay(FlatHairline(), alignment: .bottom)
         .accessibilityElement(children: .contain)
@@ -296,36 +271,6 @@ struct ShellStatusBar: View {
         }
         // At rest and while busy the bar stays clean: the strip carries the
         // wave, and the delivery banner below it carries the ending.
-    }
-
-    /// Back to the Modes list, in a row above the Ready indicator.
-    /// The button uses the transport chip surface. The row animates
-    /// with the bar, so show and hide read as one glide, not a jump.
-    private func modeBackButton(title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            if reduceMotion {
-                action()
-            } else {
-                withAnimation(.easeInOut(duration: 0.25)) { action() }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 10, weight: .semibold))
-                Text(title)
-                    .font(NothingFont.ui(12, weight: .medium))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(NothingColor.ink)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: NothingRadius.button).fill(NothingColor.cardAlt))
-            .overlay(RoundedRectangle(cornerRadius: NothingRadius.button).strokeBorder(NothingColor.line, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
-        }
-        .buttonStyle(.plain)
-        .help(String(localized: "Back to \(title)"))
-        .accessibilityLabel(String(localized: "Back to \(title)"))
     }
 
     private func transportButton(_ title: String, action: @escaping () -> Void) -> some View {

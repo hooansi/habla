@@ -182,7 +182,7 @@ final class QA13PolishTests: XCTestCase {
                        "ContentView body must read the starting flag it passes down")
         // QA22 L2 adds the Utility busy word input, read and passed
         // the same way. The pin gains it deliberately.
-        XCTAssertEqual(Source.count("ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord, modeBackTitle: modeBackTitle, onModeBack: { modePath.removeLast() })",
+        XCTAssertEqual(Source.count("ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord)",
                                     in: Source.contentView), 1,
                        "the bar must take the starting flag as a value input")
         XCTAssertEqual(Source.count("var phase: DictationController.Phase\n    var isPaused: Bool\n    var isStarting: Bool",
