@@ -95,6 +95,7 @@ struct ContentView: View {
     @Environment(AppState.self) private var state
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var destination: AppDestination = .home
     @State private var modePath: [UUID] = []
     // The last Settings tab, kept across launches like other window state.
@@ -129,10 +130,22 @@ struct ContentView: View {
         // never sets the dictation phase, so the header word must come
         // from the store, passed down like phase.
         let utilityBusyWord = state.utility.headerBusyWord
+        // Show the Modes back row only with a pushed mode editor.
+        let showsModeBack = destination == .modes && !modePath.isEmpty
         HStack(spacing: 0) {
             sidebar
             VStack(spacing: 0) {
-                ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord)
+                // Animate only this header stack. An animation on the
+                // outer stack also captures the detail stack push and
+                // leaves the mode list under the editor.
+                VStack(spacing: 0) {
+                    if showsModeBack {
+                        modeBackRow
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    ShellStatusBar(state: state, modeName: modeName, phase: phase, isPaused: paused, isStarting: starting, utilityBusyWord: utilityBusyWord)
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsModeBack)
                 // No scroll-fade mask. The status bar caps the pane now,
                 // so content cuts clean at its hairline.
                 detail
@@ -184,7 +197,7 @@ struct ContentView: View {
             Button("Open Settings") { destination = .modes }
             Button("Not Now", role: .cancel) { }
         } message: {
-            Text("Modes, Auto formatting, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
+            Text("Modes, voice quick edits, and AI cleanup all run on the post-transcription analysis stage. It's turned off right now, so dictation types your words exactly as spoken - the fastest path. Turn it on to use modes and formatting.")
         }
         .onReceive(publisher(.yapShowWelcome)) { _ in
             state.welcomeOpenedIntentionally = true
@@ -248,6 +261,35 @@ struct ContentView: View {
     /// Pages with no rail item live elsewhere now: Dictation folds into
     /// General, Quick Edit into Advanced, Models and Energy are tabs, and
     /// AI Actions and Voice Commands link from the mode editor.
+
+    /// Back to the Modes list. One row above the status bar. Show it
+    /// only while a mode editor is pushed.
+    private var modeBackRow: some View {
+        HStack(spacing: 0) {
+            Button { modePath.removeLast() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(AppDestination.modes.label)
+                        .font(NothingFont.ui(12, weight: .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(NothingColor.ink)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .hoverWell(radius: NothingRadius.button)
+                .contentShape(RoundedRectangle(cornerRadius: NothingRadius.button))
+            }
+            .buttonStyle(.plain)
+            .pointerCursor()
+            .help(String(localized: "Back to Modes"))
+            .accessibilityLabel(String(localized: "Back to Modes"))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 36, alignment: .topLeading)
+        .background(NothingColor.panelAlt)
+    }
 
     /// The rail item that owns a page. Every page lights exactly one rail
     /// item: its own, or the rail page that leads to it. Sub-pages keep

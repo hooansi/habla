@@ -42,10 +42,7 @@ struct ModeDetailView: View {
                          "bubble.left.and.bubble.right", "chevron.left.forwardslash.chevron.right",
                          "list.bullet", "checklist", "doc.text", "globe"]
 
-    private var isActive: Bool {
-        BuiltInModes.effectiveModeID(activeID: state.settings.activeModeID,
-                                     autoContextMode: state.settings.autoContextMode) == mode.id
-    }
+    private var isActive: Bool { state.settings.activeModeID == mode.id }
     private var isBuiltIn: Bool { BuiltInModes.isBuiltIn(mode.id) }
     private var defaultSpeechName: String {
         state.models.model(id: state.settings.selectedSpeechModelID)?.displayName ?? "Whisper"
@@ -66,6 +63,11 @@ struct ModeDetailView: View {
             voiceCommandsSection
             footerActions
         }
+        // Hide the system back button and the window toolbar. The
+        // status bar in the shell carries the back button. The system
+        // toolbar changed height on each push and moved the sidebar.
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .windowToolbar)
         .onChange(of: draft) {
             state.modeStore.update(draft)
             if state.settings.activeModeID == mode.id { state.controller.refreshActiveMode() }
@@ -429,7 +431,6 @@ struct ModeDetailView: View {
     private static let templates: [(String, String)] = [
         (String(localized: "Clean Up"), BuiltInModes.clean.instructions),
         (String(localized: "Note"), BuiltInModes.note.instructions),
-        (String(localized: "Email"), BuiltInModes.email.instructions),
         (String(localized: "Message"), BuiltInModes.message.instructions),
         (String(localized: "Code"), BuiltInModes.code.instructions),
     ]

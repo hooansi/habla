@@ -486,13 +486,10 @@ struct DictationRow: View {
         try? FileManager.default.copyItem(at: source, to: url)
     }
 
-    /// The deeper forensics, only when the record carries them: Auto verdict,
-    /// cleanup engine, and the per-stage latency split.
+    /// The deeper forensics, only when the record carries them: cleanup
+    /// engine and the per-stage latency split.
     private var extraFacts: String {
         var parts: [String] = []
-        if let verdict = record.autoVerdict {
-            parts.append(String(localized: "Auto: \(verdict)"))
-        }
         if let model = record.cleanupModel { parts.append(model) }
         var stages: [String] = []
         if let whisper = record.whisperSeconds {

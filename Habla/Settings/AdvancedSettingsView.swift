@@ -73,14 +73,6 @@ struct AdvancedSettingsView: View {
             PerAppModesSection()
 
 
-            CardSection("Your name") {
-                TextField("e.g. Ryleigh", text: $settings.userName)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .innerWell(radius: 7)
-                Caption("Used to sign your emails and personalize AI formatting. AI modes sign off with this instead of writing \u{201C}[Your Name]\u{201D}. Leave blank to skip sign-offs.")
-            }
-
             CardSection("History & audio") {
                 Toggle("Save dictation history", isOn: $settings.saveHistory)
                     .toggleStyle(.switch).controlSize(.small)

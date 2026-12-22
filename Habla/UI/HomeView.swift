@@ -114,8 +114,7 @@ struct HomeView: View {
     private var modeSelection: Binding<UUID> {
         Binding(get: { controller.activeMode.id },
                 set: { id in
-                    if let mode = state.modeStore.allModes.first(where: { $0.id == id })
-                        ?? (id == BuiltInModes.auto.id ? BuiltInModes.auto : nil) {
+                    if let mode = state.modeStore.allModes.first(where: { $0.id == id }) {
                         // Mid-dictation this is a one-off override for this session;
                         // at rest it is the persistent choice. switchMode handles both.
                         controller.switchMode(mode)
@@ -123,11 +122,7 @@ struct HomeView: View {
                 })
     }
 
-    /// Auto always leads the menu: it is virtual, so switchableModes only
-    /// contains it while Auto routing is already on.
-    private var menuModes: [Mode] {
-        [BuiltInModes.auto] + controller.switchableModes.filter { $0.id != BuiltInModes.auto.id }
-    }
+    private var menuModes: [Mode] { controller.switchableModes }
 
     private var modeMenu: some View {
         Menu {

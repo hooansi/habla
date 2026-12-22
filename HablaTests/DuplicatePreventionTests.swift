@@ -52,8 +52,8 @@ final class DuplicatePreventionTests: XCTestCase {
 
     func testDuplicateModeTwiceGivesUniqueNames() {
         let store = ModeStore()
-        _ = store.duplicate(BuiltInModes.email)
-        _ = store.duplicate(BuiltInModes.email)
+        _ = store.duplicate(BuiltInModes.clean)
+        _ = store.duplicate(BuiltInModes.clean)
         let names = store.modes.map { normalized($0.name) }
         XCTAssertEqual(Set(names).count, names.count, "mode names must stay unique")
     }
